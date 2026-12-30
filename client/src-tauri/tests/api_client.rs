@@ -74,7 +74,7 @@ async fn error_envelope_is_decoded() {
         .await;
     let api = Api::new(&server.uri(), Some(signed_in(&server, "at-1", 300).await));
     let body = SharingSettings {
-        sharing_enabled: true,
+        sharing_enabled: Some(true),
         limit_pct: Some(70),
         leftovers_enabled: Some(false),
     };

@@ -15,9 +15,19 @@ def r():
     return fakeredis.FakeAsyncRedis(decode_responses=True)
 
 
-async def test_missing_file_or_section_mirrors_the_defaults(r, tmp_path):
+async def test_no_config_file_keeps_what_another_server_mirrored(r, tmp_path):
+    """A keyconnect-api without the config folder never writes; the file without the section mirrors the defaults."""
+    f = tmp_path / "config.yaml"
+    f.write_text("compat:\n  claudeCode:\n    enabled: false\n")
+    assert await compat.mirror(r, f)
     assert await compat.mirror(r, tmp_path / "missing.yaml")
+    assert claude_code.parse(await r.get(keys.cfg_compat())).enabled is False
+    f.write_text("catalog: {}\n")
+    assert await compat.mirror(r, f)
     assert claude_code.parse(await r.get(keys.cfg_compat())) == claude_code.Settings()
+
+
+async def test_file_without_the_section_mirrors_the_defaults(r, tmp_path):
     (tmp_path / "c.yaml").write_text("catalog:\n  acceptNext: false\n")
     assert await compat.mirror(r, tmp_path / "c.yaml")
     assert json.loads(await r.get(keys.cfg_compat()))["enabled"] is True

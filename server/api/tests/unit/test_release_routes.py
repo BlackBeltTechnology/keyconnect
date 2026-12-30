@@ -2,8 +2,10 @@
 update manifest built with this server's URLs, update files only under /updates (release-deployment)."""
 
 import asyncio
+import dataclasses
+import hashlib
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import fakeredis
 import pytest
@@ -56,8 +58,6 @@ def env(tmp_path: Path):
     d.mkdir()
     for name, data in FILES.items():
         (d / name).write_bytes(data)
-    import hashlib
-
     sums = "".join(
         f"{hashlib.sha256(data).hexdigest()}  {n}\n"
         for n, data in FILES.items()
@@ -121,10 +121,48 @@ def test_downloads_lists_the_ten_installers_with_signed_urls(env):
     assert body["sha256sums_url"] == f"https://kc.test/updates/{V}/SHA256SUMS"
 
 
+@pytest.mark.parametrize(
+    ("public_url", "tail"),
+    [
+        ("https://kc.test", "@kc.test"),
+        ("https://KC.test:8443", "@kc.test_8443"),
+        ("http://localhost:8480", ""),  # test stacks: the app takes https servers only
+        ("https://[::1]:8443", ""),  # not a file name every system accepts
+    ],
+)
+def test_installer_names_end_in_the_server_address(env, public_url, tail):
+    """web-frontend "Installer names carry the server address": the configured origin (never the request's host) in the
+    listed name and in Content-Disposition; URL paths, SHA256SUMS, /updates and the server bundle keep release names."""
+    client, _, _ = env
+    rt = runtime.get()
+    rt.settings = dataclasses.replace(rt.settings, public_url=public_url)
+    body = client.get("/api/web/downloads", headers={"Host": "evil.example"}).json()
+    names = {i["format"] + i["arch"]: i["file_name"] for i in body["installers"]}
+    assert names["dmgarm64"] == f"KeyConnect-{V}-arm64{tail}.dmg"
+    assert names["exex64"] == f"KeyConnect-Setup-{V}-x64{tail}.exe"
+    assert names["zipx64"] == f"KeyConnect-{V}-x64-portable{tail}.zip"
+    assert names["AppImagearm64"] == f"KeyConnect-{V}-arm64{tail}.AppImage"
+    assert names["debx64"] == f"keyconnect_{V}_amd64{tail}.deb"
+    deb = next(i for i in body["installers"] if i["format"] == "deb" and i["arch"] == "x64")
+    assert f"/downloads/{V}/keyconnect_{V}_amd64.deb?" in deb["url"]
+    assert deb["sha256"] == hashlib.sha256(b"deb64").hexdigest()
+
+    def saved(url: str) -> str:
+        r = client.get(_path(url), headers={"Host": "evil.example"})
+        assert r.status_code == 200
+        return unquote(r.headers["content-disposition"])
+
+    assert f"keyconnect_{V}_amd64{tail}.deb" in saved(deb["url"])
+    assert f"keyconnect_{V}_amd64{tail}.deb.asc" in saved(deb["signature_url"])
+    bundle = body["server"][0]
+    assert bundle["file_name"] == BUNDLE and "@" not in saved(bundle["url"])
+    assert "@" not in client.get(f"/updates/{V}/SHA256SUMS").text
+    assert "@" not in client.get("/updates/latest.json").text
+
+
 def test_downloads_lists_the_server_bundle_and_the_offline_image_sets(env):
     """release-deployment "Server release artifacts": the bundle through a signed URL (size, sha256, .asc) and the
-    two image tarballs (amd64, arm64) at the GitHub release (too large for the installers image), each with a
-    one-line install instruction."""
+    two image tarballs (amd64, arm64) at the GitHub release (too large for the installers image)."""
     client, _, _ = env
     server = client.get("/api/web/downloads").json()["server"]
     assert [(f["kind"], f["arch"], f["file_name"]) for f in server] == [
@@ -136,11 +174,11 @@ def test_downloads_lists_the_server_bundle_and_the_offline_image_sets(env):
     assert bundle["url"].startswith(f"https://kc.test/downloads/{V}/{BUNDLE}?expires=") and "&sig=" in bundle["url"]
     assert bundle["size_bytes"] == 6 and len(bundle["sha256"]) == 64
     assert f"/downloads/{V}/{BUNDLE}.asc?" in bundle["signature_url"]
-    assert BUNDLE in bundle["install"] and "deploy.sh" in bundle["install"] and "install.sh" not in bundle["install"]
+    assert "install" not in bundle
     base = "https://github.com/o/r/releases/download/v0.9.0"
     assert amd64["url"] == f"{base}/keyconnect-server-images-{V}-amd64.tar.gz"
     assert amd64["signature_url"] == f"{amd64['url']}.asc"
-    assert amd64["size_bytes"] is None and amd64["sha256"] == "" and "KEYCONNECT_OFFLINE_IMAGES" in amd64["install"]
+    assert amd64["size_bytes"] is None and amd64["sha256"] == ""
     assert client.get(_path(bundle["url"])).content == b"server"
 
 
@@ -214,8 +252,6 @@ def test_update_manifest_public_with_own_urls(env):
 def test_no_release_files_yet(env, tmp_path):
     client, _, _ = env
     s = runtime.get().settings
-    import dataclasses
-
     runtime.get().settings = dataclasses.replace(s, version="dev")
     assert client.get("/api/web/downloads").json()["installers"] == []
     assert client.get("/updates/latest.json").status_code == 404

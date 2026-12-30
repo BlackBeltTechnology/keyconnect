@@ -4,16 +4,20 @@
 use crate::api::{Api, ApiError};
 use crate::events::{self, Footer, Out};
 use crate::session::{self, ConnectError, SignInError};
-use crate::settings::{refresh_key, revoke_key, PendingRevoke, Settings, SETTINGS_UNREADABLE};
+use crate::settings::{
+    refresh_key, revoke_key, PendingRevoke, Person, Settings, SETTINGS_UNREADABLE,
+};
 use crate::tokens::{self, Keychain, MemoryStore, SecretStore};
-use crate::{address, config, deeplink, device, login, notify, placement, tray, updates};
+use crate::{
+    address, config, deeplink, device, keepalive, login, notify, placement, tray, updates,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 #[cfg(not(target_os = "macos"))]
@@ -53,10 +57,18 @@ struct Shared {
     events_task: Option<JoinHandle<()>>,
     signin_task: Option<tokio::task::AbortHandle>,
     pending_link: Option<String>,
+    /// Server and `who` code of the last "Open in app" link: asked about while somebody else's account is open here.
+    link_who: Option<(String, String)>,
+    /// A `keyconnect://signin` link waiting for "Continue".
+    signin_link: deeplink::Waiting,
+    /// The page's sign-in in flight: it holds the provider's port.
+    page_login: Option<tokio::task::AbortHandle>,
     notices: Vec<String>,
     /// One connection (and so one `Tokens`) per account resumed or signed in during this run (design.md decision 2):
     /// screens, notification actions and switches all reuse it.
     pool: HashMap<String, Conn>,
+    /// Server named by the installer's file (`origin`), offered while the app knows no server; memory only.
+    suggested: Option<String>,
     /// Server chosen for the next sign-in (wizard Server step, a link) before any account exists for it; memory only.
     target: Option<String>,
     /// A link's account whose sign-in ended: the next plain sign-in fills that row.
@@ -69,6 +81,9 @@ struct Shared {
     signin_revokes: std::collections::HashSet<String>,
     /// Revokes that could not be put in the keychain (Linux without a secret service): retried while the app runs.
     mem_revokes: Vec<(PendingRevoke, String)>,
+    /// The active account could not resume yet (keychain unreadable, server unreachable without remembered values):
+    /// a background retry runs and the footer shows "Reconnecting…" (never-sign-users-out D6).
+    retrying: Option<String>,
 }
 
 type Shell = Arc<Mutex<Shared>>;
@@ -95,7 +110,8 @@ fn new_id() -> String {
 
 const MUST_UPDATE_TEXT: &str =
     "KeyConnect must be updated before it can talk to your server. The update installs by itself, or download it from the Desktop app page.";
-const SIGN_IN_FAILED: &str = "Sign-in did not finish: the server did not answer. Try again.";
+/// A sign-in that failed inside the app (issue #3: a keychain crash), not at the server.
+const SIGN_IN_BROKE: &str = "Sign-in did not finish because of an error in KeyConnect. Try again; if it keeps failing, restart the app.";
 
 /// One account row for the view (desktop-client "Account list in Settings").
 #[derive(Serialize)]
@@ -125,11 +141,15 @@ fn rows(s: &Shared, server: Option<&str>) -> Vec<AccountRow> {
 #[derive(Serialize)]
 struct Status {
     setup: bool,
-    /// A session is connected (the wizard then continues after its Sign in step).
+    /// A session is connected.
     signed_in: bool,
-    /// The wizard reached Done on this computer once: a sign-in needs no setup steps (keep-server-on-sign-in).
+    /// Someone signed in on this computer once: a sign-in needs no setup steps (keep-server-on-sign-in).
     onboarded: bool,
     server: Option<String>,
+    /// Address typed before an unfinished first sign-in (`Settings::typed`).
+    typed: Option<String>,
+    /// Address from the installer's name, only while no server is known (easy-first-sign-in).
+    suggested: Option<String>,
     host: String,
     footer: Footer,
     footer_text: String,
@@ -142,6 +162,8 @@ struct Status {
     os_name: String,
     autostart: bool,
     pending_link: Option<Value>,
+    /// Id of the page's sign-in to confirm; only while signed in to the server its link names.
+    signin_link: Option<String>,
     placed: Placed,
     accounts: Vec<AccountRow>,
 }
@@ -151,12 +173,42 @@ fn shown_server(s: &Shared) -> Option<String> {
     s.target.clone().or_else(|| s.settings.server.clone())
 }
 
+/// "You're signed in as Nora here" for an "Open in app" link of another person (easy-first-sign-in D8); `accounts`: theirs
+/// here, or none.
+fn other_person(s: &Shared) -> Option<Value> {
+    let (server, code) = s.link_who.as_ref()?;
+    let conn = s.conn.as_ref().filter(|c| &c.server == server)?;
+    let theirs = match s.settings.person(server, code) {
+        Person::Same => return None,
+        Person::Known(id) => Some(id),
+        Person::Unknown => None,
+    };
+    let accounts: Vec<_> = rows(s, Some(server))
+        .into_iter()
+        .filter(|a| Some(&a.id) == theirs.as_ref())
+        .collect();
+    let name = s.settings.accounts.get(&conn.account)?.name.clone();
+    let text = match &name {
+        Some(n) => format!("You're signed in as {n} here"),
+        None => "You're signed in to another account here".into(),
+    };
+    Some(
+        json!({"kind": "person", "host": address::host(server), "text": text, "name": name, "accounts": accounts}),
+    )
+}
+
+fn knows_server(s: &Shared) -> bool {
+    shown_server(s).is_some() || !s.settings.accounts.is_empty()
+}
+
 fn status_of(app: &AppHandle, s: &Shared) -> Status {
     let host = shown_server(s)
         .as_deref()
         .map(address::host)
         .unwrap_or_default();
-    let footer = if s.conn.is_none() {
+    let footer = if s.conn.is_none() && s.retrying.is_some() {
+        Footer::Reconnecting
+    } else if s.conn.is_none() {
         Footer::SignedOut
     } else {
         s.footer.unwrap_or(Footer::Reconnecting)
@@ -181,11 +233,14 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
             _ => Value::Null,
         }
     });
+    let pending_link = pending_link.or_else(|| other_person(s));
     Status {
         setup: needs_setup(s),
         signed_in: s.conn.is_some(),
         onboarded: s.settings.onboarded,
         server: shown_server(s),
+        typed: s.settings.typed.clone(),
+        suggested: s.suggested.clone().filter(|_| !knows_server(s)),
         footer_text: events::footer_text(footer, &host),
         host,
         footer,
@@ -202,6 +257,10 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
         os_name: device::os_name(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         pending_link,
+        signin_link: s
+            .signin_link
+            .here(s.conn.as_ref().map(|c| c.server.as_str()), Instant::now())
+            .map(|l| l.login.clone()),
         placed: base_look(),
         accounts: rows(s, None),
     }
@@ -220,7 +279,7 @@ fn err_text(e: &ApiError) -> Value {
         ApiError::Http { status, detail } => {
             json!({"status": status, "message": detail.as_ref().map(|d| d.message.clone()), "type": detail.as_ref().map(|d| d.type_.clone())})
         }
-        ApiError::MustUpdate => json!({"status": 426, "message": "KeyConnect must be updated"}),
+        ApiError::MustUpdate => json!({"status": 426, "message": session::MUST_UPDATE}),
         ApiError::SignedOut => json!({"status": 401, "message": "Signed out"}),
         ApiError::Network(_) => json!({"status": 0, "message": "The server cannot be reached"}),
         ApiError::Decode(m) => json!({"status": 0, "message": m}),
@@ -344,6 +403,11 @@ static NSPOPOVER: AtomicBool = AtomicBool::new(false);
 /// Linux start-up decision (GNOME panel, X11 backend), made before GTK starts.
 static LINUX_LOOK: OnceLock<placement::LinuxLook> = OnceLock::new();
 
+/// Where the GNOME panel was placed last: the window manager places a window anew each time it is shown (issue #4), so
+/// `front` moves it back there.
+#[cfg(not(target_os = "macos"))]
+static GNOME_SPOT: std::sync::Mutex<Option<(f64, f64)>> = std::sync::Mutex::new(None);
+
 fn gnome() -> bool {
     LINUX_LOOK.get().is_some_and(|l| l.gnome)
 }
@@ -365,10 +429,10 @@ fn base_look() -> Placed {
 }
 
 /// Windows: flyout at the tray icon (positioner `TrayCenter`; bottom right before the first tray click), kept off
-/// the taskbar. GNOME: positioner `TopRight`, under the top bar. Other Linux desktops, or GNOME on Wayland without
+/// the taskbar. GNOME: `placement::gnome_spot`, under the top bar. Other Linux desktops, or GNOME on Wayland without
 /// XWayland: centred.
 #[cfg(not(target_os = "macos"))]
-fn place(w: &WebviewWindow) {
+fn place(w: &WebviewWindow, from_tray: bool) {
     use tauri_plugin_positioner::{Position, WindowExt as _};
     let gap = if cfg!(target_os = "windows") {
         if w.move_window_constrained(Position::TrayCenter).is_err() {
@@ -376,8 +440,43 @@ fn place(w: &WebviewWindow) {
         }
         placement::WIN_GAP
     } else if gnome() && LINUX_LOOK.get().is_some_and(|l| l.can_position) {
-        let _ = w.move_window(Position::TopRight);
-        0.0 // the view's transparent padding is the margin
+        // Opened from the tray menu: under the tray icon (the pointer is on its menu). Any other open (a link, a
+        // second start, the first run) or no usable pointer: top right of the primary monitor.
+        // The size comes from the window's config: GTK reports a wrong one until the window was shown once (issue #4).
+        let config = w.app_handle().config().app.windows.first();
+        if let (Some(c), Ok(scale), Ok(mut ms)) = (config, w.scale_factor(), w.available_monitors())
+        {
+            let size = (c.width * scale, c.height * scale);
+            if let Ok(Some(p)) = w.primary_monitor() {
+                ms.sort_by_key(|m| m.position() != p.position());
+            }
+            let area = |a: &tauri::PhysicalRect<i32, u32>| {
+                placement::Rect::new(
+                    a.position.x as f64,
+                    a.position.y as f64,
+                    a.size.width as f64,
+                    a.size.height as f64,
+                )
+            };
+            let mons: Vec<_> = ms
+                .iter()
+                .map(|m| {
+                    let f = placement::Rect::new(
+                        m.position().x as f64,
+                        m.position().y as f64,
+                        m.size().width as f64,
+                        m.size().height as f64,
+                    );
+                    (f, area(m.work_area()))
+                })
+                .collect();
+            let pointer = w.cursor_position().ok().map(|c| (c.x, c.y));
+            if let Some((x, y)) = placement::gnome_spot(from_tray, pointer, &mons, size) {
+                let _ = w.set_position(PhysicalPosition::new(x, y)); // the view's transparent padding is the margin
+                *GNOME_SPOT.lock().unwrap_or_else(|e| e.into_inner()) = Some((x, y));
+            }
+        }
+        return;
     } else {
         let _ = w.center();
         return;
@@ -429,6 +528,10 @@ fn front(app: &AppHandle) {
     }
     if let Some(w) = popover(app) {
         let _ = w.show();
+        #[cfg(not(target_os = "macos"))]
+        if let Some((x, y)) = *GNOME_SPOT.lock().unwrap_or_else(|e| e.into_inner()) {
+            let _ = w.set_position(PhysicalPosition::new(x, y));
+        }
         let _ = w.set_focus();
     }
 }
@@ -533,18 +636,132 @@ fn apply_theme(app: &AppHandle, theme: Option<&str>) {
     }
 }
 
+/// The panel's web process ended (crash, out of memory, killed): the page is gone and the window shows its last picture.
+/// Load it again, a few times in a row at most; after that the next opening does (`check_panel`).
+fn web_process_ended(app: &AppHandle, why: &str) {
+    static PAST: std::sync::Mutex<Vec<Instant>> = std::sync::Mutex::new(Vec::new());
+    let again = keepalive::may_reload(
+        &mut PAST.lock().unwrap_or_else(|e| e.into_inner()),
+        Instant::now(),
+    );
+    eprintln!(
+        "panel: its web process ended ({why}), {}",
+        if again {
+            "loading it again"
+        } else {
+            "too often: loading it again when it is opened"
+        }
+    );
+    if again {
+        reload_panel(app);
+    }
+}
+
+fn reload_panel(app: &AppHandle) {
+    if let Some(Err(e)) = popover(app).map(|w| w.reload()) {
+        eprintln!("panel: could not load again: {e}");
+    }
+}
+
+/// Linux and Windows: tells `web_process_ended` (macOS: `on_web_content_process_terminate` in `run`).
+#[cfg(target_os = "linux")]
+fn watch_web_process(app: &AppHandle, w: &WebviewWindow) {
+    use webkit2gtk::{WebProcessTerminationReason, WebViewExt as _};
+    let app = app.clone();
+    let _ = w.with_webview(move |v| {
+        v.inner().connect_web_process_terminated(move |_, why| {
+            // `check_panel` ended it and loads the panel itself
+            if why != WebProcessTerminationReason::TerminatedByApi {
+                web_process_ended(&app, &format!("{why:?}"));
+            }
+        });
+    });
+}
+
+#[cfg(target_os = "windows")]
+fn watch_web_process(app: &AppHandle, w: &WebviewWindow) {
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
+    let app = app.clone();
+    let _ = w.with_webview(move |v| {
+        let ended = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            if let Some(a) = args {
+                // SAFETY: WebView2 calls this on the main thread with valid arguments; `kind` outlives the call.
+                unsafe { a.ProcessFailedKind(&mut kind)? };
+            }
+            // The other kinds (GPU, utility, a frame) come back by themselves.
+            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                web_process_ended(&app, "render process exited");
+            }
+            Ok(())
+        }));
+        // SAFETY: main thread, a live controller; WebView2 keeps its own reference to the handler.
+        let added = unsafe {
+            v.controller()
+                .CoreWebView2()
+                .and_then(|c| c.add_ProcessFailed(&ended, &mut 0))
+        };
+        if let Err(e) = added {
+            eprintln!("panel: its web process is not watched: {e}");
+        }
+    });
+}
+
+/// The panel was opened: its page must answer within 5 s, else its web process is gone or stuck and it loads again.
+fn check_panel(app: &AppHandle) {
+    static CHECKING: AtomicBool = AtomicBool::new(false);
+    if CHECKING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let alive = Arc::new(AtomicBool::new(false));
+        for _ in 0..5 {
+            let (Some(w), a) = (popover(&app), alive.clone()) else {
+                break;
+            };
+            let _ = w.eval_with_callback("1", move |r| {
+                a.fetch_or(r == "1", Ordering::SeqCst);
+            });
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if alive.load(Ordering::SeqCst) {
+                break;
+            }
+        }
+        if !alive.load(Ordering::SeqCst) {
+            eprintln!("panel: it does not answer, loading it again");
+            #[cfg(target_os = "linux")]
+            if let Some(w) = popover(&app) {
+                // A stuck process would not load anything.
+                use webkit2gtk::WebViewExt as _;
+                let _ = w.with_webview(|v| v.inner().terminate_web_process());
+            }
+            reload_panel(&app);
+        }
+        CHECKING.store(false, Ordering::SeqCst);
+    });
+}
+
 /// Show the popover in its platform place (macOS: NSPopover under the menu-bar icon; Windows: at the tray icon;
 /// GNOME: top right; other Linux desktops: centred).
 fn show(app: &AppHandle, screen: Option<&str>) {
+    show_at(app, screen, false)
+}
+
+/// `from_tray`: opened from the tray menu (GNOME places the panel under the pointer, which is on that menu).
+fn show_at(app: &AppHandle, screen: Option<&str>, from_tray: bool) {
     let Some(w) = popover(app) else { return };
     let _ = app.emit("kc://placed", base_look());
     #[cfg(not(target_os = "macos"))]
-    place(&w);
+    place(&w, from_tray);
+    #[cfg(target_os = "macos")]
+    let _ = from_tray;
     #[cfg(target_os = "macos")]
     if !NSPOPOVER.load(Ordering::SeqCst) {
         let _ = w.center(); // no tray icon: a plain window
     }
     front(app);
+    check_panel(app);
     if let Some(s) = screen {
         let _ = app.emit("kc://go", s);
     }
@@ -575,14 +792,14 @@ fn show_gated(app: &AppHandle, screen: &'static str) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if !needs_setup(&*shell.lock().await) {
-            show(&app, Some(screen));
+            show_at(&app, Some(screen), true);
         }
     });
 }
 
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
-        "open" => show(app, None),
+        "open" => show_at(app, None, true),
         "asks" => show_gated(app, "requests"),
         "ask" => show_gated(app, "ask"),
         "connect" => show_gated(app, "connect"),
@@ -617,12 +834,12 @@ async fn resume(app: &AppHandle) {
         s.settings.drop_orphan_revokes(&*store);
         s.settings.mark_missing_ended(&*store);
         if s.settings.unreadable {
-            s.notices.push(SETTINGS_UNREADABLE.into());
+            notify::add_notice(&mut s.notices, SETTINGS_UNREADABLE);
             s.settings.unreadable = false;
         }
         if s.settings.accounts_v == 0 && s.settings.server.is_some() {
             // The conversion waits for a readable keychain (Migration Plan step 5).
-            s.notices.push(tokens::KEYCHAIN_UNREADABLE.into());
+            notify::add_notice(&mut s.notices, tokens::KEYCHAIN_UNREADABLE);
         }
         save(&s);
     }
@@ -630,11 +847,117 @@ async fn resume(app: &AppHandle) {
     let active = shell.lock().await.settings.active.clone();
     if let Some(id) = active {
         if let Err(e) = connect_account(app, &id).await {
-            if e != "signin" {
-                shell.lock().await.notices.push(e);
+            let retry = e == "signin";
+            if !retry {
+                notify::add_notice(&mut shell.lock().await.notices, &e);
             }
             push_status(app).await;
+            if retry {
+                start_retry(app, id);
+            }
         }
+    }
+    start_keepalive(app);
+}
+
+/// The active account did not resume at start although its row does not show "Sign in" (its token is kept: the
+/// keychain was unreadable or the server unreachable without remembered values). Retry 5 s doubling to 5 min until it
+/// resumes, the row shows "Sign in" (definitive), or someone signs in or switches meanwhile (never-sign-users-out D6).
+fn start_retry(app: &AppHandle, id: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let shell = app.state::<Shell>().inner().clone();
+        let mut n = 0;
+        loop {
+            {
+                let mut s = shell.lock().await;
+                let ended = s.settings.accounts.get(&id).is_none_or(|a| a.ended);
+                if ended || s.conn.is_some() || s.settings.active.as_deref() != Some(&id) {
+                    s.retrying = None;
+                    break;
+                }
+                s.retrying = Some(id.clone());
+            }
+            push_status(&app).await;
+            tokio::time::sleep(keepalive::retry_delay(n)).await;
+            n += 1;
+            if connect_account(&app, &id).await.is_ok() {
+                let mut s = shell.lock().await;
+                s.retrying = None;
+                s.notices.retain(|m| m != tokens::KEYCHAIN_UNREADABLE);
+                drop(s);
+                push_status(&app).await;
+                break;
+            }
+        }
+    });
+}
+
+/// Refresh every remembered account's session at start and whenever `keepalive::EVERY` has passed, so a running app
+/// never reaches Keycloak's offline idle timeout (never-sign-users-out D4). `invalid_grant` marks the row "Sign in";
+/// other failures wait for the next check.
+fn start_keepalive(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut last: HashMap<String, std::time::SystemTime> = HashMap::new();
+        loop {
+            keepalive_pass(&app, &mut last).await;
+            tokio::time::sleep(keepalive::CHECK).await;
+        }
+    });
+}
+
+async fn keepalive_pass(app: &AppHandle, last: &mut HashMap<String, std::time::SystemTime>) {
+    let shell = app.state::<Shell>().inner().clone();
+    let ids: Vec<String> = {
+        let s = shell.lock().await;
+        s.settings
+            .accounts
+            .iter()
+            .filter(|(_, a)| !a.ended)
+            .map(|(id, _)| id.clone())
+            .collect()
+    };
+    for id in ids {
+        if !keepalive::due(last.get(&id).copied(), std::time::SystemTime::now()) {
+            continue;
+        }
+        let conn = {
+            let _one = ACCOUNTS.lock().await;
+            account_conn(app, &id).await
+        };
+        let Some(tokens) = conn.ok().and_then(|c| c.api.tokens().cloned()) else {
+            continue;
+        };
+        match tokens.refresh_now().await {
+            Ok(()) => {
+                last.insert(id, std::time::SystemTime::now());
+            }
+            Err(ApiError::SignedOut) => session_gone(app, &id).await,
+            Err(_) => {}
+        }
+    }
+}
+
+/// Keycloak refused account `id`'s refresh (`invalid_grant`): the active one goes to the signed-out screen, another
+/// one only shows "Sign in".
+async fn session_gone(app: &AppHandle, id: &str) {
+    let shell = app.state::<Shell>().inner().clone();
+    let gen = {
+        let mut s = shell.lock().await;
+        match s.conn.as_ref().filter(|c| c.account == id).map(|c| c.gen) {
+            Some(gen) => Some(gen),
+            None => {
+                s.pool.remove(id);
+                s.settings.mark_ended(id);
+                save(&s);
+                None
+            }
+        }
+    };
+    match gen {
+        Some(gen) => forget_session(app, gen).await,
+        None => push_status(app).await,
     }
 }
 
@@ -680,7 +1003,7 @@ async fn account_conn(app: &AppHandle, id: &str) -> Result<Conn, String> {
                 save(&s);
             }
             if keychain_unreadable {
-                s.notices.push(tokens::KEYCHAIN_UNREADABLE.into());
+                notify::add_notice(&mut s.notices, tokens::KEYCHAIN_UNREADABLE);
             }
             Err("signin".into())
         }
@@ -748,6 +1071,8 @@ async fn attach(app: &AppHandle, mut conn: Conn) {
         }
         s.pool.insert(account.clone(), conn.clone());
         s.conn = Some(conn);
+        s.settings.signed_in();
+        save(&s);
         s.footer = Some(Footer::Reconnecting);
         s.waiting = 0;
         s.settings
@@ -920,7 +1245,8 @@ async fn forget_session(app: &AppHandle, gen: u64) {
             .cloned()
             .map(|a| (c.account, a))
     };
-    // A 401 may come from the server while the Keycloak session lives on: revoke it rather than drop it.
+    // `SignedOut` only follows Keycloak's `invalid_grant` (never-sign-users-out D2), so the session is already gone;
+    // the queued revoke is cleanup and never ends a live session.
     if let Some((id, acc)) = tokens {
         let queued = retire(app, &id, &acc).await;
         {
@@ -979,7 +1305,6 @@ fn drop_entry(id: &str, queued: bool) {
 
 /* ---------- pending revokes (desktop-client "Sign out while offline", design.md decision 5) ---------- */
 
-const REVOKE_GIVE_UP: i64 = 30 * 24 * 3600;
 static REVOKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Queue a revoke of `refresh` (keychain, else memory while the app runs); the revoker runs it.
@@ -1030,22 +1355,13 @@ async fn revoke_pass(app: &AppHandle) {
             s.signin_revokes.clone(),
         )
     };
-    let store = store();
-    for (r, p) in pending {
-        if skip.contains(&r) {
-            continue;
+    let done = session::revoke_pass(&pending, &skip, store(), now()).await;
+    if !done.is_empty() {
+        let mut s = shell.lock().await;
+        for r in &done {
+            s.settings.pending_revokes.remove(r);
         }
-        let done = if now() - p.since > REVOKE_GIVE_UP {
-            let _ = store.delete(&revoke_key(&r));
-            true
-        } else {
-            session::revoke_pending(&p, store.clone(), &revoke_key(&r)).await
-        };
-        if done {
-            let mut s = shell.lock().await;
-            s.settings.pending_revokes.remove(&r);
-            save(&s);
-        }
+        save(&s);
     }
     let mut keep = Vec::new();
     for (p, refresh) in mem {
@@ -1132,9 +1448,13 @@ fn raise_notification(app: &AppHandle, account: &str, ev: &crate::api::EventOut)
             }
         }
         "ask.answered" => b.body(format!("{} said no.", name("owner"))),
-        "login.expiring" | "login.needed" => {
-            b.body("A login is about to expire. Click to sign in again.")
-        }
+        // The click opens the "Sign in again to <name>" sheet for this provider account (desktop-client 9.11).
+        "login.expiring" | "login.needed" => b
+            .body("A login is about to expire. Click to sign in again.")
+            .extra(
+                "relogin",
+                d.get("account_id").cloned().unwrap_or(Value::Null),
+            ),
         "gift.almost_gone" => b.body("Tokens someone gives you are almost gone."),
         "queue.low" | "queue.out" => {
             let Some((title, body)) =
@@ -1191,6 +1511,9 @@ enum Updated {
     Failed(String),
 }
 
+/// Set for the restart after an update: the new version starts like the login item, without the popover.
+const QUIET_START: &str = "KEYCONNECT_QUIET_START";
+
 async fn check_updates(app: &AppHandle) {
     let shell = app.state::<Shell>().inner().clone();
     let Some(api) = shell.lock().await.conn.as_ref().map(|c| c.api.clone()) else {
@@ -1198,14 +1521,13 @@ async fn check_updates(app: &AppHandle) {
     };
     match update(app, &api).await {
         Updated::Notice => {
-            shell
-                .lock()
-                .await
-                .notices
-                .push(updates::DEB_RPM_NOTICE.into());
+            notify::add_notice(&mut shell.lock().await.notices, updates::DEB_RPM_NOTICE);
             push_status(app).await;
         }
-        Updated::Installed(_) => app.restart(),
+        Updated::Installed(_) => {
+            std::env::set_var(QUIET_START, "1"); // nobody asked for the panel
+            app.restart()
+        }
         Updated::Nothing | Updated::Failed(_) => {}
     }
 }
@@ -1311,8 +1633,16 @@ async fn status(app: AppHandle, shell: State<'_, Shell>) -> Result<Status, ()> {
     Ok(status_of(&app, &*shell.lock().await))
 }
 
-/// Typed address or confirmed link: normalise, read and check `/api/public/config`. Nothing is stored: the server
-/// is kept in memory for the next sign-in and stored on its account only when that sign-in counts.
+fn connect_text(e: ConnectError) -> String {
+    match e {
+        ConnectError::Unusable(why) => why.to_string(),
+        ConnectError::Mismatch => config::VERSION_MISMATCH.to_string(),
+    }
+}
+
+/// Typed address or confirmed link: normalise, read and check `/api/public/config`. The server is kept in memory for
+/// the next sign-in and stored on its account only when that sign-in counts; before the first one the address is kept
+/// to fill the field again.
 #[tauri::command]
 async fn check_server(
     app: AppHandle,
@@ -1321,10 +1651,15 @@ async fn check_server(
 ) -> Result<Value, String> {
     let server = address::normalise(&address)
         .map_err(|_| "Enter the https address of your KeyConnect server".to_string())?;
-    let d = session::discover(&server).await.map_err(|e| match e {
-        ConnectError::Unusable => config::SERVER_UNUSABLE.to_string(),
-        ConnectError::Mismatch => config::VERSION_MISMATCH.to_string(),
-    })?;
+    {
+        // Quitting before the first sign-in finishes keeps the address for the next start.
+        let mut s = shell.lock().await;
+        if s.settings.server.is_none() {
+            s.settings.typed = Some(server.clone());
+            save(&s);
+        }
+    }
+    let d = session::discover(&server).await.map_err(connect_text)?;
     shell.lock().await.target = Some(server.clone());
     push_status(&app).await;
     Ok(json!({"server": server, "host": address::host(&server), "must_update": d.must_update}))
@@ -1363,10 +1698,7 @@ async fn sign_in(
     };
     let server = server.ok_or("No server")?;
     let _flow = BrowserFlow::start(&app);
-    let d = session::discover(&server).await.map_err(|e| match e {
-        ConnectError::Unusable => config::SERVER_UNUSABLE.to_string(),
-        ConnectError::Mismatch => config::VERSION_MISMATCH.to_string(),
-    })?;
+    let d = session::discover(&server).await.map_err(connect_text)?;
     let opener = app.clone();
     // The popover would cover the browser's sign-in page: it hides once the browser opens (the view and its state stay)
     // and `BrowserFlow`'s drop brings it back when the sign-in ends.
@@ -1441,12 +1773,15 @@ async fn sign_in(
         Err(msg)
     };
     let si = match res {
+        // A panicking task must end visibly, not look like a cancel (issue #3).
+        Err(e) if e.is_panic() => return fail(SIGN_IN_BROKE.into()).await,
         Err(_) => return fail("Sign-in cancelled".into()).await,
         Ok(Err(e)) => {
             return fail(match e {
                 SignInError::Port(p) => p.to_string(),
-                SignInError::Refused => "Sign-in was refused".into(),
-                SignInError::Browser(_) | SignInError::Network(_) => login::COULD_NOT_START.into(),
+                SignInError::Refused => session::SIGN_IN_REFUSED.into(),
+                SignInError::Browser(_) => login::COULD_NOT_START.into(),
+                SignInError::Network(_) => session::SIGN_IN_FAILED.into(),
             })
             .await
         }
@@ -1470,7 +1805,7 @@ async fn sign_in(
             let msg = if matches!(e, ApiError::MustUpdate) {
                 MUST_UPDATE_TEXT
             } else {
-                SIGN_IN_FAILED
+                session::SIGN_IN_FAILED
             };
             return fail(msg.into()).await;
         }
@@ -1535,7 +1870,6 @@ async fn sign_in(
             now(),
             &mut id_once,
         );
-        s.settings.signed_in();
         save(&s);
         up
     };
@@ -1555,8 +1889,11 @@ async fn sign_in(
         s.signin_revokes.remove(&r);
         s.target = None;
         s.target_account = None;
-        if !c.tokens.remembered() {
-            s.notices.push(tokens::NOT_REMEMBERED.into());
+        s.link_who = None; // this account was chosen just now
+        if c.tokens.remembered() {
+            s.notices.retain(|m| m != tokens::KEYCHAIN_UNREADABLE);
+        } else {
+            notify::add_notice(&mut s.notices, tokens::NOT_REMEMBERED);
         }
         save(&s);
     }
@@ -1651,17 +1988,6 @@ async fn sign_in_cancel(shell: State<'_, Shell>) -> Result<(), ()> {
     if let Some(t) = shell.lock().await.signin_task.take() {
         t.abort();
     }
-    Ok(())
-}
-
-#[tauri::command]
-async fn finish_setup(app: AppHandle, shell: State<'_, Shell>) -> Result<(), ()> {
-    {
-        let mut s = shell.lock().await;
-        s.settings.finished_setup();
-        save(&s);
-    }
-    push_status(&app).await;
     Ok(())
 }
 
@@ -1766,6 +2092,7 @@ async fn connect_login(
         .as_ref()
         .map(|c| c.api.clone())
         .ok_or(json!({"status": 401}))?;
+    stop_page_login(&shell).await;
     let _flow = BrowserFlow::start(&app);
     let open = |url: &str| {
         // The view offers "Open browser" again and "Copy sign-in link" (a private window for another account).
@@ -1776,16 +2103,65 @@ async fn connect_login(
     };
     login::provider_login(&api, body, open)
         .await
-        .map_err(|e| match e {
-            login::ProviderLoginError::Api(e) => err_text(&e),
-            login::ProviderLoginError::CouldNotStart => json!({"message": login::COULD_NOT_START}),
-            login::ProviderLoginError::PortBusy(busy) => {
-                login::port_busy_state(&busy, device_code.unwrap_or(false))
-            }
-            login::ProviderLoginError::TimedOut => {
-                json!({"message": "Sign-in timed out, start again"})
-            }
-        })
+        .map_err(|e| login_error(e, device_code.unwrap_or(false)))
+}
+
+fn login_error(e: login::ProviderLoginError, device_code: bool) -> Value {
+    match e {
+        login::ProviderLoginError::Api(e) => err_text(&e),
+        login::ProviderLoginError::CouldNotStart => json!({"message": login::COULD_NOT_START}),
+        login::ProviderLoginError::PortBusy(busy) => login::port_busy_state(&busy, device_code),
+        login::ProviderLoginError::TimedOut => {
+            json!({"message": "Sign-in timed out, start again"})
+        }
+    }
+}
+
+/// End the page's sign-in in flight and wait until its port is free.
+async fn stop_page_login(shell: &Shell) {
+    let Some(task) = shell.lock().await.page_login.take() else {
+        return;
+    };
+    task.abort();
+    while !task.is_finished() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Answer to "Sign in to <provider>?" (desktop-client "Sign-in started on the website"). Yes: the provider's page
+/// opens, its redirect goes to the server this app is signed in to, which is the one the link names. The browser page
+/// and the website show the result, so the popover stays away.
+#[tauri::command]
+async fn answer_signin(app: AppHandle, shell: State<'_, Shell>, yes: bool) -> Result<Value, Value> {
+    let here = {
+        let mut s = shell.lock().await;
+        let conn = s.conn.clone();
+        let current = conn.as_ref().map(|c| c.server.as_str());
+        let link = s.signin_link.answer(current, Instant::now());
+        link.zip(conn.map(|c| c.api))
+    };
+    push_status(&app).await;
+    if !yes {
+        return Ok(json!({}));
+    }
+    let (link, api) =
+        here.ok_or(json!({"message": "This sign-in expired. Start again on the website."}))?;
+    stop_page_login(&shell).await;
+    let task = tokio::spawn(async move {
+        let open = |url: &str| {
+            app.opener()
+                .open_url(url, None::<&str>)
+                .map_err(|e| e.to_string())?;
+            dismiss(&app);
+            Ok(())
+        };
+        login::page_login(&api, &link.login, open).await
+    });
+    shell.lock().await.page_login = Some(task.abort_handle());
+    match task.await {
+        Ok(r) => r.map_err(|e| login_error(e, false)),
+        Err(_) => Ok(json!({"status": "cancelled"})), // a newer sign-in took its place
+    }
 }
 
 #[tauri::command]
@@ -1838,7 +2214,7 @@ async fn dismiss_notice(app: AppHandle, shell: State<'_, Shell>, text: String) -
     Ok(())
 }
 
-/// Answer to "Connect to <host>?" / "Switch to <host>?" (desktop-client "Switching to another server"). No: nothing
+/// Answer to "Connect to <host>?" / "Switch to <host>?" / "You're signed in as Nora here" (desktop-client "Switching to another server"). No: nothing
 /// changes and the host is never contacted. Yes with `account` (or the only account there): switch to it;
 /// otherwise `{"signin": server}`: the view starts the sign-in there, the current account stays active meanwhile.
 #[tauri::command]
@@ -1848,12 +2224,26 @@ async fn answer_link(
     yes: bool,
     account: Option<String>,
 ) -> Result<Value, String> {
-    let pending = shell.lock().await.pending_link.take();
+    // "You're signed in as Nora here" (`other_person`): asked only while no link waits; its yes means their account.
+    let (pending, person) = {
+        let mut s = shell.lock().await;
+        let person = other_person(&s);
+        let pending = s.pending_link.take();
+        let person = person.filter(|_| pending.is_none());
+        let who = if person.is_some() || !yes || account.is_some() {
+            s.link_who.take()
+        } else {
+            None
+        };
+        let server = pending.or(who.filter(|_| person.is_some()).map(|w| w.0));
+        (server, person)
+    };
     let Some(server) = pending else {
         push_status(&app).await;
         return Ok(json!({}));
     };
     if !yes {
+        shell.lock().await.signin_link.clear();
         push_status(&app).await;
         return Ok(json!({}));
     }
@@ -1866,9 +2256,12 @@ async fn answer_link(
             .filter(|(_, a)| a.server == server)
             .map(|(id, _)| id.clone())
             .collect();
-        let pick = account
-            .filter(|a| on.contains(a))
-            .or_else(|| (on.len() == 1).then(|| on[0].clone()));
+        let pick = match &person {
+            Some(p) => p["accounts"][0]["id"].as_str().map(str::to_string),
+            None => account
+                .filter(|a| on.contains(a))
+                .or_else(|| (on.len() == 1).then(|| on[0].clone())),
+        };
         (pick, s.conn.is_some())
     };
     if let Some(id) = pick {
@@ -1906,18 +2299,34 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         for u in urls {
-            let Ok(server) = deeplink::parse(u.as_str()) else {
+            let signin = deeplink::parse_signin(u.as_str()).ok();
+            let server = match &signin {
+                Some(l) => l.server.clone(),
+                None => match deeplink::parse(u.as_str()) {
+                    Ok(server) => server,
+                    Err(_) => continue,
+                },
+            };
+            // Read by the package checks (.github/scripts). The host only: a link may carry more.
+            println!("keyconnect:// link for {}", address::host(&server));
+            let next = {
+                let mut s = shell.lock().await;
+                let s = &mut *s;
+                s.link_who = deeplink::who(u.as_str()).map(|w| (server.clone(), w));
+                let current = s.conn.as_ref().map(|c| c.server.as_str());
+                let used = &s.settings.used_servers;
+                let next = s
+                    .signin_link
+                    .receive(&server, signin, current, used, Instant::now());
+                next.map_err(|note| notify::add_notice(&mut s.notices, &note))
+            };
+            let Ok(next) = next else {
+                push_status(&app).await;
+                show_placed(&app).await;
                 continue;
             };
-            let next = {
-                let s = shell.lock().await;
-                deeplink::decide(
-                    &server,
-                    s.conn.as_ref().map(|c| c.server.as_str()),
-                    &s.settings.used_servers,
-                )
-            };
             if next == deeplink::Next::Nothing {
+                push_status(&app).await;
                 show(&app, None);
                 continue;
             }
@@ -1945,7 +2354,7 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
                             Err(e) => {
                                 let mut s = shell.lock().await;
                                 if e != "signin" {
-                                    s.notices.push(e);
+                                    notify::add_notice(&mut s.notices, &e);
                                 }
                                 s.target = Some(server);
                                 s.target_account = Some(id.clone());
@@ -1962,6 +2371,82 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
             show_placed(&app).await;
         }
     });
+}
+
+/// Linux AppImage: nothing installed it, so it registers `keyconnect://` itself, again after the file moved. Without
+/// the xdg tools links do not work and the app starts all the same.
+fn register_appimage_links(app: &AppHandle) {
+    if !LINUX {
+        return;
+    }
+    let Ok(exe) = tauri::utils::platform::current_exe() else {
+        return;
+    };
+    let Some(appimage) = deeplink::appimage_target(
+        std::env::var_os("APPIMAGE").map(Into::into),
+        std::env::var_os("APPDIR").map(Into::into),
+        &exe,
+        std::path::Path::new("/usr/share/applications/KeyConnect.desktop"),
+    ) else {
+        return;
+    };
+    let (Ok(data), Ok(own), Some(name)) = (
+        app.path().data_dir(),
+        app.path().app_data_dir(),
+        exe.file_name().and_then(|n| n.to_str()),
+    ) else {
+        return;
+    };
+    // The plugin's file name.
+    let entry = data
+        .join("applications")
+        .join(format!("{name}-handler.desktop"));
+    let current =
+        std::fs::read_to_string(&entry).is_ok_and(|e| deeplink::entry_opens(&e, &appimage));
+    if current && app.deep_link().is_registered("keyconnect").unwrap_or(false) {
+        return;
+    }
+    if let Err(e) = app.deep_link().register("keyconnect") {
+        println!("keyconnect:// links are not registered: {e}"); // stdout, whole lines: the package checks read it
+    }
+    // The plugin writes the entry before it asks the xdg tools, so it gets its command and icon either way.
+    let icon = own.join("icon.png");
+    let Some(text) = std::fs::read_to_string(&entry)
+        .ok()
+        .and_then(|e| deeplink::dress_entry(&e, &appimage, &icon))
+    else {
+        return;
+    };
+    let saved = std::fs::create_dir_all(&own)
+        .and_then(|()| std::fs::write(&icon, include_bytes!("../icons/128x128.png")))
+        .and_then(|()| std::fs::write(&entry, text));
+    if let Err(e) = saved {
+        eprintln!("keyconnect:// entry is incomplete: {e}");
+    }
+}
+
+/// First start: the server named by the installer. Shown only; nothing is contacted before the user's click.
+async fn suggest(app: &AppHandle) {
+    let shell = app.state::<Shell>().inner().clone();
+    if knows_server(&*shell.lock().await) {
+        return;
+    }
+    // Linux desktops without XDG user folders still download to ~/Downloads.
+    let path = app.path();
+    let downloads = path
+        .download_dir()
+        .or_else(|_| path.home_dir().map(|h| h.join("Downloads")))
+        .ok();
+    let find = tauri::async_runtime::spawn_blocking(move || crate::origin::find(downloads));
+    if let Ok(Ok(found)) = tokio::time::timeout(Duration::from_secs(5), find).await {
+        // Read by the package checks (.github/scripts); "none" proves the lookup ran.
+        let host = found.as_deref().map(crate::address::host);
+        println!(
+            "server address from the installer's name: {}",
+            host.as_deref().unwrap_or("none")
+        );
+        shell.lock().await.suggested = found;
+    }
 }
 
 /* ---------- app ---------- */
@@ -2011,7 +2496,10 @@ pub fn run() {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let builder = builder.plugin(tauri_plugin_positioner::init());
     #[cfg(target_os = "macos")]
-    let builder = builder.plugin(tauri_plugin_nspopover::init());
+    let builder = builder
+        .plugin(tauri_plugin_nspopover::init())
+        // Instead of Tauri's own reload, which has no limit and no log line.
+        .on_web_content_process_terminate(|w| web_process_ended(w.app_handle(), "WebKit"));
     builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
@@ -2027,7 +2515,6 @@ pub fn run() {
             sign_in,
             sign_in_cancel,
             local_server,
-            finish_setup,
             rerun_setup,
             sign_out,
             switch_account,
@@ -2041,6 +2528,7 @@ pub fn run() {
             open_page,
             dismiss_notice,
             answer_link,
+            answer_signin,
             quit
         ])
         .setup(|app| {
@@ -2057,7 +2545,6 @@ pub fn run() {
                 settings_path: path,
                 ..Default::default()
             };
-            let first_run = shared.settings.server.is_none();
             let theme = shared.settings.theme.clone();
             app.manage::<Shell>(Arc::new(Mutex::new(shared)));
 
@@ -2108,6 +2595,8 @@ pub fn run() {
             }
 
             if let Some(w) = popover(&handle) {
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                watch_web_process(&handle, &w);
                 // macOS: the view moves into a native NSPopover at the menu-bar icon (its material is behind).
                 #[cfg(target_os = "macos")]
                 if tray.is_ok() {
@@ -2139,6 +2628,9 @@ pub fn run() {
             }
 
             let h = handle.clone();
+            tauri::async_runtime::spawn_blocking(move || register_appimage_links(&h));
+
+            let h = handle.clone();
             app.deep_link().on_open_url(move |e| on_link(&h, e.urls()));
             if let Ok(Some(urls)) = app.deep_link().get_current() {
                 on_link(&handle, urls);
@@ -2147,17 +2639,15 @@ pub fn run() {
             let h = handle.clone();
             tauri::async_runtime::spawn(async move {
                 resume(&h).await;
+                suggest(&h).await;
                 STARTED.store(true, Ordering::SeqCst);
                 push_status(&h).await;
-                let shell = h.state::<Shell>().inner().clone();
-                let needs_setup = {
-                    let s = shell.lock().await;
-                    s.conn.is_none() || !s.settings.setup_done
-                };
                 let args: Vec<String> = std::env::args().collect();
+                let updated = std::env::var_os(QUIET_START).is_some();
+                std::env::remove_var(QUIET_START);
                 if smoke() {
                     show(&h, None);
-                } else if placement::open_at_start(&args, first_run, needs_setup) {
+                } else if placement::open_at_start(&args) && !updated {
                     show_placed(&h).await;
                 }
                 // Update check every 6 hours.
@@ -2168,8 +2658,24 @@ pub fn run() {
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running KeyConnect");
+        .build(tauri::generate_context!())
+        .expect("error while running KeyConnect")
+        .run(|_app, _event| {
+            // macOS: opening the app again reaches the running one (Linux and Windows: the single-instance plugin).
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show(_app, None);
+            }
+        });
+}
+
+/// A "needs login" notification's click: the view's `kc://go` target "relogin:<provider account id>".
+fn relogin_screen(extra: &std::collections::HashMap<String, Value>) -> Option<String> {
+    extra
+        .get("relogin")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(|id| format!("relogin:{id}"))
 }
 
 /// Notification buttons: "Yes, give" answers on the server (which re-checks the room); Open shows the Asks tab.
@@ -2220,6 +2726,29 @@ async fn on_notification_action(
         }
         "later" => {}
         "ask-pick" => show(app, Some("ask")),
-        _ => show(app, Some("requests")),
+        _ => match relogin_screen(&extra) {
+            Some(screen) => show(app, Some(&screen)),
+            None => show(app, Some("requests")),
+        },
+    }
+}
+
+#[cfg(test)]
+mod relogin_tests {
+    use super::relogin_screen;
+    use serde_json::{json, Value};
+    use std::collections::HashMap;
+
+    #[test]
+    fn needs_login_click_opens_the_relogin_sheet() {
+        let extra: HashMap<String, Value> = [("relogin".to_string(), json!("a1"))].into();
+        assert_eq!(relogin_screen(&extra).as_deref(), Some("relogin:a1"));
+    }
+
+    #[test]
+    fn other_notifications_keep_their_screen() {
+        assert_eq!(relogin_screen(&HashMap::new()), None);
+        let empty: HashMap<String, Value> = [("relogin".to_string(), Value::Null)].into();
+        assert_eq!(relogin_screen(&empty), None);
     }
 }

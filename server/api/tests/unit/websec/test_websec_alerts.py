@@ -133,33 +133,83 @@ async def test_disconnected_accounts_do_not_count(art, ws):
     assert hook.posts[0][1]["detail"]["rate_pct"] == 100
 
 
+def login_errors(keycloak, client: str, times_ms: list[int]) -> None:
+    """Failed sign-ins as Keycloak stores them (realm `eventsEnabled`, `LOGIN_ERROR`)."""
+    for t in times_ms:
+        keycloak.events.append({"id": f"e{len(keycloak.events)}", "time": t, "type": "LOGIN_ERROR", "clientId": client})
+
+
 # 10.49 (a) 9 in 5 min: none; (b) 10 in 4:59: one; (c) 10 over 5:01: none; 10.75 kc-web errors: none
 @pytest.mark.parametrize(
     ("client", "n", "span_s", "expected"),
     [("kc-gate", 9, 240, 0), ("kc-gate", 10, 299, 1), ("kc-gate", 10, 301, 0), ("kc-web", 10, 60, 0)],
 )
-async def test_gate_login_error_burst(art, client, n, span_s, expected):
+async def test_gate_login_error_burst(art, keycloak, client, n, span_s, expected):
     hook = Hook()
-    t0 = int(time.time() * 1000) - 3_600_000
-    for i in range(n):
-        await alerts.login_error(client, t0 + round(i * span_s * 1000 / (n - 1)))
-    await alerts.send_pending(hook.post, hook.sleep)
-    assert len(hook.posts) == expected
+    t0 = int(time.time() * 1000) - 30 * 60_000
+    login_errors(keycloak, client, [t0 + round(i * span_s * 1000 / (n - 1)) for i in range(n)])
+    for _ in range(3):  # Keycloak keeps the events: later ticks read the same ones again and count none twice
+        await alerts.tick(hook.post, hook.sleep)
+    # the last 5 minutes are quiet, so the burst is told once and resolved once
+    assert [b["status"] for _, b in hook.posts] == ["open", "resolved"][: 2 * expected]
     if expected:
         assert hook.posts[0][1]["title"] == "Admin host sign-in failures"
-        await alerts.tick(hook.post, hook.sleep)  # the last 5 minutes are quiet: resolved once
-        await alerts.tick(hook.post, hook.sleep)
-        assert [b["status"] for _, b in hook.posts] == ["open", "resolved"]
 
 
-async def test_burst_stays_open_while_errors_continue(art):
+async def test_burst_grows_over_several_ticks(art, keycloak):
+    """9 failures over several ticks are no burst however often they are read; the 10th is."""
     hook = Hook()
     now = int(time.time() * 1000)
-    for i in range(12):
-        await alerts.login_error("kc-gate", now - 60_000 + i * 1000)
+    login_errors(keycloak, "kc-gate", [now - 60_000 + i * 1000 for i in range(9)])
+    for _ in range(3):
+        await alerts.tick(hook.post, hook.sleep)
+    assert hook.posts == []
+    login_errors(keycloak, "kc-gate", [now])
+    await alerts.tick(hook.post, hook.sleep)
+    assert titles(hook) == ["Admin host sign-in failures"]
+
+
+async def test_burst_stays_open_while_errors_continue(art, keycloak):
+    hook = Hook()
+    now = int(time.time() * 1000)
+    login_errors(keycloak, "kc-gate", [now - 60_000 + i * 1000 for i in range(12)])
     await alerts.tick(hook.post, hook.sleep)
     await alerts.tick(hook.post, hook.sleep)
     assert [b["status"] for _, b in hook.posts] == ["open"]
+
+
+async def test_burst_larger_than_one_read(art, keycloak):
+    hook = Hook()
+    now = int(time.time() * 1000)
+    login_errors(keycloak, "kc-gate", [now - 60_000 + i * 100 for i in range(500)])
+    await alerts.tick(hook.post, hook.sleep)
+    assert titles(hook) == ["Admin host sign-in failures"]
+
+
+async def test_events_of_long_ago_are_not_alerted(art, keycloak):
+    """Keycloak keeps events for 30 days: a first start (or an upgrade) says nothing about an old burst."""
+    hook = Hook()
+    t0 = int(time.time() * 1000) - 2 * 3_600_000
+    login_errors(keycloak, "kc-gate", [t0 + i * 1000 for i in range(20)])
+    await alerts.tick(hook.post, hook.sleep)
+    assert hook.posts == []
+
+
+@pytest.mark.parametrize("broken", ["down", "forbidden"])
+async def test_unreadable_events_do_not_stop_the_other_alerts(art, keycloak, caplog, broken):
+    """Keycloak down, or `kc-sessions` without `view-events` (realm not synced yet): logged, the tick goes on, and
+    the failures are counted once Keycloak answers again."""
+    hook = Hook()
+    now = int(time.time() * 1000)
+    login_errors(keycloak, "kc-gate", [now - 60_000 + i * 1000 for i in range(10)])
+    await catalog_at(art.db, datetime.now(UTC) - timedelta(hours=7))
+    keycloak.down, keycloak.events_status = broken == "down", 403 if broken == "forbidden" else 200
+    await alerts.tick(hook.post, hook.sleep)
+    assert titles(hook) == ["Model catalog is stale"]
+    assert "sign-in failures not read" in caplog.text
+    keycloak.down, keycloak.events_status = False, 200
+    await alerts.tick(hook.post, hook.sleep)
+    assert titles(hook) == ["Model catalog is stale", "Admin host sign-in failures"]
 
 
 # 10.80: webhook 500 -> 4 POSTs (1 + 3 retries) with increasing gaps, then no more for this incident
@@ -205,3 +255,77 @@ async def test_no_webhook_configured_sends_nothing(rt):
         await alerts.open_incident(s, "backup_failure", {})
     await alerts.tick(hook.post, hook.sleep)
     assert hook.posts == []
+
+
+# ---- D30: sign-ins shared with all groups ("Many sign-ins end at once", "One more ends while ...")
+async def shared_accounts(db, *labels: str) -> list:
+    async with db() as s, s.begin():
+        rows = [
+            models.Account(
+                shared_all=True,
+                provider_id="claude",
+                provider_version=1,
+                family="anthropic",
+                plan="subscription_window",
+                label=x,
+                provider_account_id=x,
+                status="needs_login",
+            )
+            for x in labels
+        ]
+        s.add_all(rows)
+        await s.flush()
+        return [a.id for a in rows]
+
+
+@pytest.fixture
+def outbox(art, monkeypatch):
+    sent = []
+
+    async def send(settings, to, subject, body):
+        sent.append((to, subject, body))
+        return outbox_ok[0]
+
+    outbox_ok = [True]
+    monkeypatch.setattr(alerts.mail, "configured", lambda s: True)
+    monkeypatch.setattr(alerts.mail, "send", send)
+    sent_box = type("Box", (list,), {})()
+    sent_box.sent, sent_box.ok = sent, outbox_ok
+    return sent_box
+
+
+async def test_shared_accounts_signed_out_one_message_for_all(art, ws, outbox):
+    hook = Hook()
+    await ws.add_user(art.db, "u-boss", admin=True)
+    await ws.add_user(art.db, "u-sue", admin=True)
+    await ws.add_user(art.db, "u-ana")  # no admin: not told
+    ids = await shared_accounts(art.db, *[f"Company {i}" for i in range(10)])
+    for _ in range(3):
+        await alerts.tick(hook.post, hook.sleep)
+    assert sorted(to for to, _, _ in outbox.sent) == ["u-boss@example.com", "u-sue@example.com"]
+    assert outbox.sent[0][1] == "KeyConnect: 10 shared accounts are signed out" and "- Company 9" in outbox.sent[0][2]
+    shared_posts = [b for _, b in hook.posts if b["incident"] == "shared_signed_out"]
+    assert len(shared_posts) == 1 and len(shared_posts[0]["detail"]["accounts"]) == 10
+    assert "mailed" not in shared_posts[0]["detail"]
+
+    await shared_accounts(art.db, "Company late")  # one more: told once more, naming all
+    for _ in range(2):
+        await alerts.tick(hook.post, hook.sleep)
+    assert len(outbox.sent) == 4 and "11 shared accounts" in outbox.sent[-1][1]
+    await set_status(art.db, ids[0], "active")  # one fixed: no message
+    await alerts.tick(hook.post, hook.sleep)
+    assert len(outbox.sent) == 4
+    await set_status(art.db, ids[0], "needs_login")  # signed out again: told again
+    await alerts.tick(hook.post, hook.sleep)
+    assert len(outbox.sent) == 6
+
+
+async def test_shared_signed_out_mail_is_tried_again_when_nobody_was_reached(art, ws, outbox):
+    await ws.add_user(art.db, "u-boss", admin=True)
+    await shared_accounts(art.db, "Company Claude")
+    outbox.ok[0] = False
+    await alerts.tick(Hook().post, Hook().sleep)
+    outbox.ok[0] = True
+    await alerts.tick(Hook().post, Hook().sleep)
+    await alerts.tick(Hook().post, Hook().sleep)
+    assert len(outbox.sent) == 2 and outbox.sent[-1][1] == "KeyConnect: a shared account is signed out"

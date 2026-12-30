@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- Admin-host front door (design D14): first visit opens LiteLLM in the KeyConnect workspace; afterwards LiteLLM's
+     own remembered choice wins. Served by keyconnect-api at /kc-plugin/start; LiteLLM's own ROOT_REDIRECT_URL sends the admin host's "/" here
+     (DOCS_URL=/docs moves Swagger off "/"). Same origin as /ui, because the choice lives
+     in LiteLLM's localStorage key "litellm_plugin_mode" (LiteLLM 1.109.1, conformance-checked). No visible UI. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>KeyConnect admin</title>
+  <meta name="robots" content="noindex">
+  <script>
+    try {
+      if (localStorage.getItem("litellm_plugin_mode") === null) localStorage.setItem("litellm_plugin_mode", "keyconnect");
+    } catch (e) { /* storage blocked: LiteLLM opens AI Gateway, the switcher still works */ }
+    location.replace("/ui/");
+  </script>
+</head>
+<body><noscript><a href="/ui/">Open the admin site</a></noscript></body>
+</html>

@@ -57,7 +57,7 @@ def ci_ca(tmp_path_factory) -> pathlib.Path:
     ssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=kc.localhost", "-config", "ca.cnf",
         "-keyout", "privkey.pem", "-out", "c.csr")  # fmt: skip
     (d / "san.ext").write_text(
-        "subjectAltName=DNS:kc.localhost,DNS:gateway.kc.localhost,DNS:kcadmin.kc.localhost\n"
+        "subjectAltName=DNS:kc.localhost,DNS:gateway.kc.localhost\n"
         "basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n"
         "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n"
     )
@@ -101,6 +101,9 @@ class Leg:
             "KEYCONNECT_IMAGE_TAG": os.environ.get("KC_EXAMPLE_TAG", "s1"),
             "KEYCONNECT_VERSION": "dev",
             "KEYCONNECT_INSTALLERS": "none",
+            # sign-up mail (keyconnect-owns-membership): required by the Keycloak modules; nothing is sent in a leg
+            "KEYCLOAK_SMTP_HOST": "smtp.example.com",
+            "KEYCLOAK_SMTP_FROM": "keyconnect@example.com",
             "KEYCONNECT_PUBLIC_URL": f"https://kc.localhost:{self.port}",
             "KEYCONNECT_VERIFY_CONNECT": f"127.0.0.1:{self.port}",
             "KEYCONNECT_VERIFY_CA": str(ca / "ca.pem"),
@@ -277,7 +280,7 @@ def deployed(leg: Leg) -> None:
         leg.run("up", setup=leg.infra)
     leg.run("check")
     up = leg.run("up")
-    assert "verify: all 9 rules passed" in up.stdout, up.stdout[-3000:]
+    assert "verify: all 12 rules passed" in up.stdout, up.stdout[-3000:]
     failed = leg.verify_with_gate_down()
     assert not failed, failed
 
@@ -310,6 +313,14 @@ def test_own_certs(leg):
     lg = leg("own-certs")
     lg.edge_published("files")
     deployed(lg)
+    # no port 80 here: LiteLLM's own redirect in the admin sign-in must stay on https
+    code = (
+        "import http.client as h; c = h.HTTPConnection('127.0.0.1', 4000); "
+        "c.request('GET', '/sso/key/generate/', headers={'Host': 'gateway.test', 'X-Forwarded-Proto': 'https'}); "
+        "print(c.getresponse().headers['location'])"
+    )
+    out = lg.compose("exec", "-T", "litellm", "python", "-c", code)
+    assert out.stdout.strip().startswith("https://"), out
 
 
 def test_caddy_edge_import(leg):
@@ -453,25 +464,26 @@ def test_external_keycloak(leg):
     deployed(lg)
 
 
-def test_external_keycloak_without_the_listener_fails_check(leg):
-    """8.1: a Keycloak without KeyConnect's listener is named at check, before anything starts."""
+def test_external_keycloak_without_the_theme_fails_check(leg):
+    """identity "External Keycloak prerequisites": a Keycloak without the KeyConnect login theme is named at check,
+    before anything starts (no event listener is needed any more, keyconnect-owns-membership)."""
     lg = leg("external-keycloak")
     services(lg, "keycloak")
     compose = lg.tmp / "_fixtures/corp-keycloak/compose.yaml"
     alias = "    networks: {default: {aliases: [idp.corp.internal]}}\n"
-    no_listener = (
+    no_theme = (
         # the final image has no KC_DB/... ENV (only the builder stage had them): rebuild with the same options
-        "rm -f /opt/keycloak/providers/keyconnect-events.jar && /opt/keycloak/bin/kc.sh build --db=postgres"
+        "rm -rf /opt/keycloak/themes/keyconnect && /opt/keycloak/bin/kc.sh build --db=postgres"
         " --health-enabled=true --http-relative-path=/auth"
         " && exec /opt/keycloak/bin/kc.sh start --optimized --import-realm"
     )
-    entry = f'    entrypoint: ["sh", "-c", "{no_listener}"]\n'
+    entry = f'    entrypoint: ["sh", "-c", "{no_theme}"]\n    user: root\n'  # the theme files belong to root
     compose.write_text(compose.read_text().replace(alias, alias + entry, 1))
     lg.edge_published("internal")
     lg._write_setup()
     lg.run("up", setup=lg.infra)
     r = lg.run("check", check=False)
-    assert r.returncode == 1 and "keyconnect-events" in r.stderr, r.stderr
+    assert r.returncode == 1 and "login theme keyconnect missing" in r.stderr, r.stderr
 
 
 def test_all_external(leg):

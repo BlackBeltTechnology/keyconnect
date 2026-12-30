@@ -19,8 +19,8 @@ const WINDOW_LABEL = { "5h": "5-hour window", "1d": "Daily window", "7d": "Weekl
 /** One split bar, labelled in place: owner (named), Gifts, Group, Outside KeyConnect. */
 export function splitBar(a, w, { compact, meId } = {}) {
   const s = splitWindow(w);
-  const who = a.owner.user_id === meId ? "You" : a.owner.name.split(" ")[0];
-  const items = [{ kind: "owner", label: compact ? who : `${who} (owner)`, pct: s.owner }, { kind: "grant", label: "Gifts", pct: s.gifts },
+  const who = !a.owner ? (a.shared_all ? "All groups" : "The group") : a.owner.user_id === meId ? "You" : a.owner.name.split(" ")[0];
+  const items = [{ kind: "owner", label: compact || !a.owner ? who : `${who} (owner)`, pct: s.owner }, { kind: "grant", label: "Gifts", pct: s.gifts },
     { kind: "public", label: "Group", pct: s.group }, { kind: "outside", label: "Outside KeyConnect", pct: s.outside }];
   const label = WINDOW_LABEL[w.window] || w.window;
   // stale or missing snapshot (usage-kpis "Usage unknown"): no percentage anywhere, owner-only use

@@ -20,6 +20,12 @@ _PATTERNS = [
     (re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"), REDACTED),
     (re.compile(r"\bya29\.[\w.-]+"), REDACTED),
     (re.compile(r"\btid=[^\s\"',}]+"), "tid=" + REDACTED),
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@]+@"), r"\1" + REDACTED + "@"),  # URL user:password@
+    # join tokens in paths (group-administration "Invite link tokens are secrets"); link ids (uuids) stay readable
+    (
+        re.compile(r"(/join/|/api/web/invite-links/)(?![0-9a-fA-F]{8}-[0-9a-fA-F]{4}-)[A-Za-z0-9_-]{16,}"),
+        r"\1" + REDACTED,
+    ),
     (
         re.compile(
             r"(?i)\b((?:access_token|refresh_token|id_token|logout_token|client_secret|code_verifier|code|state|nonce"
@@ -43,9 +49,10 @@ def _strip_query(path: Any) -> Any:
 
 def scrub_record(record: logging.LogRecord) -> None:
     if record.name == "uvicorn.access" and isinstance(record.args, tuple) and len(record.args) >= 3:
+        # in place, one arg at a time: uvicorn's formatter unpacks all of them
         args = list(record.args)
         args[2] = _strip_query(args[2])
-        record.args = tuple(args)
+        record.args = tuple(scrub(a) if isinstance(a, str) else a for a in args)
     try:
         message = record.getMessage()
     except Exception:

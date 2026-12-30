@@ -1,0 +1,30 @@
+{
+  "schema": "sim/1",
+  "id": "a-01m9fwwzvph534gy7hxtg1ydk6",
+  "problemId": "p-a3ceaaf71109",
+  "problemName": "Test Docker resources left behind",
+  "problemDescription": "Agents start test stacks (ops/test-stack.sh slots) and one-off containers (gitleaks) and leave containers, volumes and networks behind, especially after aborted or timed-out runs.",
+  "at": "2026-12-10T11:54:58.295Z",
+  "what": "Root AGENTS.md (Commands section) gains an always-on rule: clean up test Docker resources at the end, including after aborted/failed runs: test-stack down per slot, remove keyconnect-sN-* containers and keyconnect-sN_* volumes/networks, ops/test-containers.sh --clean, stop one-off containers; never touch keyconnect-staging or others' containers.",
+  "files": [
+    "AGENTS.md"
+  ],
+  "rationale": "No standing instruction required cleanup; agents only ran `down` on the happy path, so aborted commands, timed-out docker runs and subagent slots left containers/volumes/networks (found s1/s2/s3/s5/s6 leftovers and a running gitleaks container).",
+  "predicted": [
+    {
+      "kind": "oracle",
+      "value": "test -z \"$(docker ps -a --format '{{.Names}}' | grep -E '^keyconnect-s[0-9]+-')$(docker volume ls -q | grep -E '^keyconnect-s[0-9]+_')$(docker network ls --format '{{.Name}}' | grep -E '^keyconnect-s[0-9]+_')\""
+    }
+  ],
+  "provenance": {
+    "projectName": "keyconnect",
+    "cwdRel": ".",
+    "headSha": "d3ae724c1aa867daa3c833594574176a181044d7",
+    "branch": "develop",
+    "model": "claude-opus-5-5",
+    "provider": "anthropic",
+    "sessionId": "01a25aed-a85b-72ce-8e0d-a5cc3bf5e609"
+  },
+  "trust": "agent",
+  "backfilled": false
+}

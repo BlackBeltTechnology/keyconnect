@@ -1,6 +1,6 @@
 services:
   litellm:
-    environment: { KEYCONNECT_TEST_CLOCK: "1" }
+    environment: { KEYCONNECT_TEST_CLOCK: "1", KEYCONNECT_TEST_PROMPT_CACHE_HOSTS: fake-anthropic }
     ports: ["127.0.0.1:${KC_PORT_LITELLM_A:-14000}:4000"]
     networks:  # a name for replica a alone ("litellm" also names litellm-b)
       default:

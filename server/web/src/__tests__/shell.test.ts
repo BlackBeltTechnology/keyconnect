@@ -1,6 +1,6 @@
 // L1: sign-in gate, history routing, sidebar, devices, open asks, themes (spec web-frontend).
 import { afterEach, expect, test, vi } from "vitest";
-import { browser } from "../api/client.js";
+import { api, browser } from "../api/client.js";
 import { state } from "../app.js";
 import { open, text, click, byText, settle } from "./harness";
 import { setMedia } from "./setup";
@@ -18,16 +18,16 @@ test("no session: /api/web/me 401 sends the browser to sign in and renders no da
 
 test("parallel 401s (me and the page's KPI call) start one sign-in navigation, never a second that aborts it", async () => {
   const go = vi.spyOn(browser, "go").mockImplementation(() => {});
-  await open("/metrics", { me: unauth, overview: unauth });
+  await open("/metrics", { me: unauth, usage: unauth });
   await settle();
   expect(go).toHaveBeenCalledTimes(1);
 });
 
-test("unknown path shows Page not found with Go to overview", async () => {
+test("unknown path shows Page not found with Go to Usage", async () => {
   await open("/metrics/nothing-here");
   expect(text()).toContain("Page not found");
   expect(text()).toContain("This address does not exist.");
-  expect(byText("a", "Go to overview")?.getAttribute("href")).toBe("/metrics");
+  expect(byText("a", "Go to Usage")?.getAttribute("href")).toBe("/metrics");
 });
 
 test("/api redirects to /api-access in the client too", async () => {
@@ -37,23 +37,31 @@ test("/api redirects to /api-access in the client too", async () => {
 
 test("F402 navigation uses real paths and Back shows the previous tab", async () => {
   await open("/metrics");
-  await click(byText("a.nav-link", "Cost and tokens"));
-  expect(location.pathname).toBe("/metrics/cost");
+  await click(byText("a.nav-link", "Performance"));
+  expect(location.pathname).toBe("/metrics/performance");
   expect(location.hash).toBe("");
-  expect(document.querySelector("h1")?.textContent).toBe("Cost and tokens");
+  expect(document.querySelector("h1")?.textContent).toBe("Performance");
   history.back();
   await new Promise((r) => setTimeout(r, 20));
   await settle();
   expect(location.pathname).toBe("/metrics");
-  expect(document.querySelector("h1")?.textContent).toBe("Overview");
+  expect(document.querySelector("h1")?.textContent).toBe("Usage");
 });
 
-test("E406 sidebar: members get the 8 entries; admins also an Admin section with LiteLLM admin (new tab)", async () => {
+// web-frontend "Old address"
+test.each([["/metrics/cost", "/metrics", "Usage"], ["/metrics/overview", "/metrics", "Usage"], ["/metrics/reliability", "/metrics/performance", "Performance"], ["/group/order", "/group/sharing", "Sharing rules"]])(
+  "the old address %s opens %s", async (old, now, heading) => {
+    await open(old, { me: { is_group_admin: true } });
+    expect(location.pathname).toBe(now);
+    expect(document.querySelector("h1")?.textContent).toBe(heading);
+  });
+
+test("E406 sidebar: members get the 6 entries; admins also an Admin section with LiteLLM admin (new tab)", async () => {
   const entries = () => [...document.querySelectorAll("nav.sidebar a.nav-link")].map((a) => a.textContent?.trim());
   const adminHrefs = () => [...document.querySelectorAll("[href]")].map((a) => a.getAttribute("href") ?? "").filter((h) => /gateway\.|kcadmin\./.test(h));
   await open("/metrics");
   const member = entries();
-  expect(member).toEqual(["API access", "Desktop app", "Overview", "Cost and tokens", "Performance", "Reliability", "Accounts", "People"]);
+  expect(member).toEqual(["API access", "Desktop app", "Usage", "Performance", "Accounts", "People"]);
   expect(text()).toContain("Member");
   expect(adminHrefs()).toEqual([]);
   await open("/metrics", { me: { is_admin: true, litellm_admin_url: "https://gateway.kc.test/ui/" } });
@@ -126,4 +134,49 @@ test("Add a passkey: account menu link starts Keycloak's passkey registration an
   const link = byText("nav.sidebar a", "Add a passkey")!;
   expect(link.getAttribute("href")).toBe("/api/web/auth/passkey?return_to=%2Fapi-access");
   expect(link.className).toContain("btn");
+});
+
+// keyconnect-owns-membership: membership "No group, no data" and "Suspension"
+test("signed in without a home group: the invite notice and no data", async () => {
+  await open("/metrics", { me: { is_admin: false, group: null, group_state: "none" } });
+  expect(text()).toContain("You need an invite to join KeyConnect");
+  expect(text()).toContain("Ask a group admin for an invite link.");
+  expect(text()).not.toContain("Cached input"); // no usage numbers
+});
+
+test("suspended: Your access is suspended and no data", async () => {
+  const suspended = () => ({ status: 403, body: { error: { type: "keyconnect_suspended", message: "Your access is suspended", code: 403 } } });
+  await open("/metrics", { me: suspended, usage: suspended });
+  expect(text()).toContain("Your access is suspended");
+  expect(text()).not.toContain("Cached input"); // no usage numbers
+});
+
+test("somebody else signed in in another tab: the open page says who, keeps its own CSRF token and never becomes theirs quietly", async () => {
+  const go = vi.spyOn(browser, "go").mockImplementation(() => {});
+  let who: Record<string, unknown> | null = null;
+  const mock = await open("/api-access");
+  const real = globalThis.fetch;
+  const sent: (string | null)[] = [];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") sent.push(new Headers(init.headers).get("X-CSRF-Token"));
+    const r = await real(url, init);
+    return who && String(url) === "/api/web/me" ? new Response(JSON.stringify({ ...(await r.json()), ...who })) : r;
+  }) as typeof fetch;
+  const own = state.me.csrf_token;
+  who = { user_id: "u-nora", name: "Nora Park", csrf_token: "noras" };
+  await click(byText("a.nav-link", "Desktop app"));
+  expect(text()).toContain("Nora Park is signed in now");
+  expect(text()).toContain("This page was open for Ana Lima.");
+  expect(text()).not.toContain("Get the desktop app");
+  expect(state.me.name).toBe("Ana Lima");
+  await api.createKey("from-the-old-page").catch(() => {});
+  expect(sent).toEqual([own]);
+  await click(byText("button", "Continue as Nora"));
+  expect(go).toHaveBeenCalledWith("/download");
+  expect(mock.state.calls.length).toBeGreaterThan(0);
+});
+
+test("the person's role, without the name of the sign-in software", async () => {
+  await open("/metrics");
+  expect(document.querySelector(".sidebar-foot")!.textContent).not.toContain("Keycloak");
 });

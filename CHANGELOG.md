@@ -1,5 +1,77 @@
 # Changelog
 
+## 0.5.0 (2026-12-30)
+
+- fix(desktop): a panel whose web process ended comes back by itself, at the latest when it is opened. The remembered
+  account returns as soon as the keychain is unlocked, also during a sign-in. Enter works in the server address.
+- fix(web): on phones the website's menu keeps the keyboard inside, and Escape or a tap beside it closes it.
+- fix(deploy): the admin sign-in works on an edge without port 80 (`own-certs`): LiteLLM takes `https` from the edge.
+- fix(security): the website never becomes another person quietly. When somebody else signs in in the same browser, for
+  example through the desktop app, the sign-in page names them and asks; an open page says who is signed in now.
+- feat(desktop): starting the app opens its panel, also when signed in. **Open in app** says when the app is open for
+  somebody else. A server that cannot be used says why; an error keeps what you typed.
+- fix(security): the gateway image replaces `orjson` 3.13.0 (GHSA-8w9h-qcf8-jg86, GHSA-gxwc-9pfr-x84p,
+  GHSA-x24x-6cph-g679; no fixed release) with `meteorjson` 3.13.0, Trail of Bits' fork, maintained until 2027-05-31.
+  LiteLLM itself is unchanged (1.109.1).
+- **BREAKING** feat(sign-in): Keycloak sends no confirmation or password reset mail, and the sign-in page has no
+  **Forgot password?**. SMTP is optional (security notices only). Make the first admin's account with
+  `jobs admin-password`; a lost password or second check is the same command (`--lost-second-check`).
+- feat(invites): **Invite person** gives one link that works once, with no email address; **Team link** is for several
+  people; **Used by** shows who joined. Emails typed at sign-up are marked "(not confirmed)". Invitation cards and
+  invites by email are gone.
+- feat(sign-in): someone who just created an account can add a passkey at once, without typing the new password again.
+  `deploy.sh up` gives existing servers the new sign-up flow. A passkey sign-in no longer asks for the passkey twice.
+  The offer comes at most once every 30 days, and passkeys get their name by themselves ("Chrome on macOS, ...").
+- feat(web): someone who signs up through an invite link lands on the **Desktop app** page.
+- feat(sign-in): signing up no longer asks for a username; people sign in with their email. Older usernames keep working
+  until the person's Keycloak profile is edited. `deploy.sh up` brings this to existing servers.
+- fix(api): a second keyconnect-api without the config folder no longer clears the allowed base hosts and other values
+  of `config.yaml`; an API base without a model list is refused; adding a provider while LiteLLM is down says "Try
+  again"; API keys show when they were last used; a double-clicked **Create group** no longer logs an error.
+- feat(accounts): connecting your own server asks for its input and output price (0 if it costs nothing), so it no longer
+  uses up its budget at the highest catalog price. Connect servers added earlier again to enter the price.
+- fix(accounts): an API base where nobody answers is refused.
+- fix(deploy): after you correct `seed.yaml`, the first `deploy.sh up` works; a YAML mistake says its line and why.
+- fix(plugin): the admin site works in two tabs; the audit log shows names and dates instead of ids and timestamps.
+- fix(deploy): a mistake in `seed.yaml` is the last log line, and `deploy.sh` prints the error of an unhealthy module.
+- fix(plugin): on a server set up from `seed.yaml`, the first admin chooses their group and is listed on People.
+- feat(seed): a new server can start from `config/seed.yaml`; `jobs settings-export` writes that file from a running
+  server. New docs page "Move to a new server".
+- feat(web): metrics are Usage, Performance, Accounts and People; every table sorts and filters from its headings.
+- feat(plugin): menu is Groups, People, Accounts, Models, Health, Audit log and Usage; API keys are on People, moved
+  and refused requests on Health; group admins are chosen on the person's row.
+- **BREAKING** feat(membership): KeyConnect owns people, groups, memberships and roles; Keycloak only signs people
+  in. Keycloak groups, the `keyconnect-admin`/`keyconnect-group-admin` realm roles and the `keyconnect.homeGroup` /
+  `keyconnect.sharing` attributes are no longer read; changes made in Keycloak's console have no effect.
+- **BREAKING** The upgrade imports the existing records once (a database migration; no Keycloak read). Before
+  upgrading: stop changing people in Keycloak and wait 5 minutes, and set `KEYCONNECT_FIRST_ADMIN_EMAIL`.
+- **BREAKING** Disabling a user in Keycloak no longer blocks their keys: suspend them in the KeyConnect plugin.
+  Users disabled before the upgrade become suspended.
+- fix(alerts): the "Admin host sign-in failures" alert reads Keycloak's stored login errors through `kc-sessions`
+  (new `view-events` realm-management role, applied by realm-sync on `up`/`upgrade`), every `KEYCONNECT_ALERT_INTERVAL_S`.
+- fix(litellm): one account deployment deleted by an admin is always recreated paused; the restore rule (recreated
+  unpaused, alert) needs 2 or more missing and more than 20%.
+- **BREAKING** The Keycloak admin host (`kcadmin.<domain>`, `KEYCONNECT_KC_ADMIN_HOST`), the `keyconnect-events`
+  event listener, the 5-minute Keycloak sync and the `kc-sync` service account are removed; two hosts remain.
+- feat(group-admins): group admins run their own group in the web client ("My group": Members, Accounts,
+  Sharing rules and Activity); realm admins work in the KeyConnect plugin inside LiteLLM. Ships in the same
+  release as the membership change above: neither is released alone (the plugin pages replace Keycloak's people
+  management).
+- feat(sharing): the default spare order is now "Expiring tokens first": the group's spare tokens come from the
+  account whose window resets first, then the one with the most room left (0.4 took the most room left only).
+  Rollback config: a group admin selects **Most room left first** in My group > Sharing rules (needs the realm admin
+  to keep **Most room left** ticked on the plugin's Groups page); no server setting changes.
+- fix(accounts): with several api replicas, a failed account removal in LiteLLM is retried once per wait instead of by
+  every replica at the same moment.
+- Rollback: restore the backup the upgrade took (all three databases), then run 0.4; changes made after the
+  upgrade are lost. See docs/deploy.md, "Upgrading to the release that makes KeyConnect the owner of people and
+  groups".
+- feat(plugin): Models page at scale: sections per maker, search and filters, model drawer, model and route
+  connection settings (whole-answer and first-byte timeouts; write-only route headers). Admin model timeouts apply
+  per request; client timeouts are ignored.
+- feat(plugin): person drawer roles are tag rows; a realm admin replaces group admin in the list, and the last realm
+  admin cannot be removed.
+
 ## 0.4.0 (2026-12-10)
 
 - fix(deploy): keycloak image waits out Maven Central rate limits (429) on CI

@@ -104,7 +104,7 @@ async def test_me_returns_user_group_and_csrf_token(ws, client, keycloak, db):
     r = await client.get("/api/web/me", headers=ws.web(sid))
     assert r.status_code == 200, r.text
     me = r.json()
-    assert me["user_id"] == "u-ana" and me["name"] == "Ana Lee" and me["email"] == "u-ana@kc.test"
+    assert me["user_id"] == "u-ana" and me["name"] == "Ana Lee" and me["email"] == "u-ana@example.com"
     assert me["group"] == {"id": "g-platform", "name": "platform"} and me["group_state"] == "one"
     assert me["is_admin"] is False and me["groups"] is None and me["open_asks"] == 0 and me["csrf_token"]
 
@@ -465,36 +465,74 @@ async def test_backchannel_logout_token_replay_is_refused(ws, client, keycloak, 
     assert (await client.get("/api/web/me", headers=ws.web(sid))).status_code == 401
 
 
-async def test_user_unknown_to_the_store_is_synced_once_at_sign_in(ws, client, keycloak, db):
-    from keyconnect_api.identity import service
-
-    calls = []
-
-    class FakeSync:
-        async def user(self, user_id):
-            calls.append(user_id)
-            await ws.add_user(db, user_id)
-
-    service.set_sync(FakeSync())  # type: ignore[arg-type]
-    try:
-        sid = await ws.sign_in(client, keycloak, "u-new")
-    finally:
-        service.set_sync(None)
-    assert calls == ["u-new"]
-    assert (await client.get("/api/web/me", headers=ws.web(sid))).json()["user_id"] == "u-new"
-
-
-async def test_disabled_user_cannot_sign_in(ws, client, keycloak, db):
-    await ws.add_user(db, enabled=False)
+async def test_first_sign_in_creates_the_user_without_a_group(ws, client, keycloak, db):
+    """membership "Users are created at first sign-in" (D3): the record comes from `sub`, the verified email and the
+    name; no group, no role; the web client gets "You need an invite"."""
     start = await client.get("/api/web/auth/login")
-    code, state = keycloak.authorize(start.headers["location"], "u-ana")
+    code, state = keycloak.authorize(
+        start.headers["location"], "u-lea", email="lea@example.com", email_verified=True, name="Lea Park"
+    )
     login = ws.cookie_of(start, sessions.LOGIN_COOKIE)["value"]
-    r = await client.get(
+    done = await client.get(
         "/api/web/auth/callback",
         params={"code": code, "state": state},
         headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}"},
     )
-    assert r.status_code == 401 and ws.cookie_of(r, sessions.SESSION_COOKIE) is None
+    sid = ws.cookie_of(done, sessions.SESSION_COOKIE)["value"]
+    me = (await client.get("/api/web/me", headers=ws.web(sid))).json()
+    assert (me["user_id"], me["email"], me["name"], me["group"], me["is_admin"]) == (
+        "u-lea",
+        "lea@example.com",
+        "Lea Park",
+        None,
+        False,
+    )
+    r = await client.get("/api/web/accounts", headers=ws.web(sid))
+    assert r.status_code == 403
+    assert (
+        r.json()["error"]["message"] == "You need an invite to join KeyConnect. Ask a group admin for an invite link."
+    )
+
+
+async def test_unverified_email_is_shown_but_marked(ws, client, keycloak, db):
+    await ws.add_user(db, "u-eve")
+    sid = await _sign_in_with(ws, client, keycloak, "u-eve", email="eve@example.com", email_verified=False)
+    assert (await client.get("/api/web/me", headers=ws.web(sid))).json()["email"] == "eve@example.com"
+    async with db() as s:
+        from keyconnect_api.db.models import User
+
+        assert (await s.get(User, "u-eve")).email_verified is False
+
+
+async def test_email_changed_in_keycloak_keeps_the_user(ws, client, keycloak, db):
+    await ws.add_user(db)
+    sid = await _sign_in_with(ws, client, keycloak, "u-ana", email="ana.new@example.com", email_verified=True)
+    me = (await client.get("/api/web/me", headers=ws.web(sid))).json()
+    assert (me["user_id"], me["email"], me["group"]["id"]) == ("u-ana", "ana.new@example.com", "g-platform")
+
+
+async def _sign_in_with(ws, client, keycloak, sub, **claims):
+    start = await client.get("/api/web/auth/login")
+    code, state = keycloak.authorize(start.headers["location"], sub, **claims)
+    login = ws.cookie_of(start, sessions.LOGIN_COOKIE)["value"]
+    done = await client.get(
+        "/api/web/auth/callback",
+        params={"code": code, "state": state},
+        headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}"},
+    )
+    return ws.cookie_of(done, sessions.SESSION_COOKIE)["value"]
+
+
+async def test_suspended_user_signs_in_and_sees_access_suspended(ws, client, keycloak, db):
+    """membership "Suspension": Keycloak still signs them in; KeyConnect answers "Your access is suspended"."""
+    await ws.add_user(db, enabled=False)
+    sid = await ws.sign_in(client, keycloak)
+    r = await client.get("/api/web/me", headers=ws.web(sid))
+    assert r.status_code == 403 and r.json()["error"] == {
+        "type": "keyconnect_suspended",
+        "message": "Your access is suspended",
+        "code": 403,
+    }
 
 
 def test_authlib_hooks_overridden_by_oidc_client_still_exist():
@@ -548,6 +586,24 @@ async def test_fresh_browser_sign_in_is_offered_a_passkey_then_signed_in(ws, cli
     assert ws.cookie_of(done, sessions.SESSION_COOKIE)
 
 
+async def test_the_passkey_offer_comes_at_most_once_in_30_days_per_person(ws, client, keycloak, db, redis):
+    """After an offer ("Not now", or the tab was closed) the person's sign-ins show none for 30 days, in any browser;
+    then it comes again."""
+    await ws.add_user(db)
+
+    async def offered() -> bool:
+        start = await client.get("/api/web/auth/login")
+        r = await _callback(client, keycloak, ws, start)
+        return "kc_action=" in r.headers["location"]
+
+    assert await offered()
+    assert not await offered()
+    key = "kc:api:passkeyoffered:u-ana"
+    assert 30 * 86400 - 60 < await redis.ttl(key) <= 30 * 86400
+    await redis.delete(key)  # 30 days later
+    assert await offered()
+
+
 async def test_sso_sign_in_and_scripted_clients_get_no_passkey_offer(ws, client, keycloak, db):
     """No offer on a silent SSO sign-in (Keycloak would ask for the password again before the action: its
     max_auth_age is 5 minutes) nor outside a browser navigation (only a browser can register a passkey)."""
@@ -557,6 +613,19 @@ async def test_sso_sign_in_and_scripted_clients_get_no_passkey_offer(ws, client,
     assert sso.status_code == 302 and sso.headers["location"] == "/metrics"
     assert ws.cookie_of(sso, sessions.SESSION_COOKIE)
     assert await ws.sign_in(client, keycloak)  # no Sec-Fetch-Mode: signed in at once
+
+
+async def test_a_new_person_is_offered_a_passkey_right_after_the_sign_up(ws, client, keycloak, db):
+    """First sign-in (no record yet): the realm's registration flow records level 1, so Keycloak does not ask for the
+    password they just chose; "Not now" or registered lands them on the page they came from."""
+    start = await client.get("/api/web/auth/login", params={"return_to": "/join", "create": "1"})
+    offer = await _callback(client, keycloak, ws, start)
+    assert offer.status_code == 302 and ws.cookie_of(offer, sessions.SESSION_COOKIE) is None
+    q = {k: v[0] for k, v in parse_qs(urlparse(offer.headers["location"]).query).items()}
+    assert q["kc_action"] == PASSKEY_OFFER and "prompt" not in q
+    done = await _callback(client, keycloak, ws, offer)
+    assert done.status_code == 302 and done.headers["location"] == "/join"
+    assert ws.cookie_of(done, sessions.SESSION_COOKIE)
 
 
 async def test_silent_sign_in_right_after_another_sign_in_gets_no_passkey_offer(ws, client, keycloak, db):
@@ -571,14 +640,90 @@ async def test_silent_sign_in_right_after_another_sign_in_gets_no_passkey_offer(
     assert ws.cookie_of(sso, sessions.SESSION_COOKIE)
 
 
+@pytest.mark.parametrize(("kind", "down"), [("otp", False), ("webauthn-passwordless", False), ("otp", True)])
+async def test_no_passkey_offer_for_a_user_with_an_authenticator_app_or_a_passkey(ws, client, keycloak, db, kind, down):
+    """Keycloak asks for level 2 before the action for a user who has a code or a passkey, and looks at
+    `skip_if_exists` only after that: the offer would ask a realm admin for a code in the web client (8.3) and someone
+    who just used their passkey for the passkey again. They are signed in at once; the menu's "Add a passkey" stays.
+    Credentials unreadable: no offer either."""
+    await ws.add_user(db)
+    keycloak.credentials["u-ana"] = [{"id": "c1", "type": kind, "createdDate": 0}, {"id": "c2", "type": "password"}]
+    keycloak.credentials_down = down
+    start = await client.get("/api/web/auth/login", params={"return_to": "/metrics/cost"})
+    done = await _callback(client, keycloak, ws, start)
+    assert done.status_code == 302 and done.headers["location"] == "/metrics/cost"
+    assert ws.cookie_of(done, sessions.SESSION_COOKIE)
+
+
 async def test_add_a_passkey_starts_the_registration_action(ws, client, keycloak, db):
     """The web client's "Add a passkey" (`/api/web/auth/passkey`): Keycloak's registration action (not skipped for a
     user who has one: a second passkey; Keycloak re-asks for the sign-in if it is older than 5 minutes); the callback
     signs in without offering again."""
     await ws.add_user(db)
     start = await client.get("/api/web/auth/passkey", params={"return_to": "/api-access"})
-    q = {k: v[0] for k, v in parse_qs(urlparse(start.headers["location"]).query).items()}
-    assert start.status_code == 302 and q["kc_action"] == "webauthn-register-passwordless"
-    done = await _callback(client, keycloak, ws, start)
+    register = await _callback(client, keycloak, ws, start, auth_time=int(time.time()) - 600)  # silent: who is there
+    q = {k: v[0] for k, v in parse_qs(urlparse(register.headers["location"]).query).items()}
+    assert register.status_code == 302 and q["kc_action"] == "webauthn-register-passwordless"
+    done = await _callback(client, keycloak, ws, register)
     assert done.status_code == 302 and done.headers["location"] == "/api-access"
     assert ws.cookie_of(done, sessions.SESSION_COOKIE)
+
+
+# --- Another person's Keycloak session in the same browser (easy-first-sign-in D7) ---
+
+
+async def _as(client, keycloak, ws, start, user, **claims):
+    login = ws.cookie_of(start, sessions.LOGIN_COOKIE)["value"]
+    code, state = keycloak.authorize(start.headers["location"], user, **claims)
+    return await client.get(
+        "/api/web/auth/callback",
+        params={"code": code, "state": state},
+        headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}", **NAV},
+    )
+
+
+@pytest.mark.parametrize("ended", [True, False])
+async def test_a_silent_sign_in_as_somebody_else_asks_instead_of_switching(ws, client, keycloak, db, ended):
+    """Ben's website session ended (or still runs) and Keycloak's browser session is Nora's (she signed in through the
+    desktop app): no session for Nora; Keycloak's form asks. A sign-in on that form counts, whoever does it."""
+    await ws.add_user(db, "u-ben")
+    await ws.add_user(db, "u-nora")
+    sid = await ws.sign_in(client, keycloak, "u-ben")
+    if ended:
+        async with db() as s:
+            await s.execute(update(models.WebSession).values(revoked_at=sessions.dt(time.time())))
+            await s.commit()
+    start = await client.get("/api/web/auth/login", params={"return_to": "/api-access"}, headers=ws.web(sid))
+    ask = await _as(client, keycloak, ws, start, "u-nora", auth_time=int(time.time()) - 600)
+    q = {k: v[0] for k, v in parse_qs(urlparse(ask.headers["location"]).query).items()}
+    assert ask.status_code == 302 and q["prompt"] == "login"
+    assert ws.cookie_of(ask, sessions.SESSION_COOKIE) is None
+    done = await _as(client, keycloak, ws, ask, "u-nora")  # she typed her password: her choice
+    while "kc_action=" in done.headers["location"]:
+        done = await _as(client, keycloak, ws, done, "u-nora")
+    assert done.headers["location"] == "/api-access" and ws.cookie_of(done, sessions.SESSION_COOKIE)
+
+
+async def test_a_silent_sign_in_as_the_same_person_stays_silent(ws, client, keycloak, db):
+    await ws.add_user(db)
+    sid = await ws.sign_in(client, keycloak)
+    start = await client.get("/api/web/auth/login", headers=ws.web(sid))
+    done = await _as(client, keycloak, ws, start, "u-ana", auth_time=int(time.time()) - 600)
+    assert done.headers["location"] == "/metrics" and ws.cookie_of(done, sessions.SESSION_COOKIE)
+
+
+async def test_add_a_passkey_never_reaches_another_persons_registration(ws, client, keycloak, db):
+    """Ben clicks "Add a passkey" while Keycloak's browser session is Nora's: Keycloak's form asks, no registration (it
+    would put Ben's fingerprint on Nora's account). Another person at the registration's own callback asks as well."""
+    await ws.add_user(db, "u-ben")
+    await ws.add_user(db, "u-nora")
+    sid = await ws.sign_in(client, keycloak, "u-ben")
+    start = await client.get("/api/web/auth/passkey", headers=ws.web(sid))
+    assert "kc_action=" not in start.headers["location"]  # who is there comes first
+    ask = await _as(client, keycloak, ws, start, "u-nora", auth_time=int(time.time()) - 600)
+    assert "prompt=login" in ask.headers["location"] and "kc_action=" not in ask.headers["location"]
+    start = await client.get("/api/web/auth/passkey", headers=ws.web(sid))
+    register = await _as(client, keycloak, ws, start, "u-ben", auth_time=int(time.time()) - 600)
+    assert "kc_action=" in register.headers["location"]
+    late = await _as(client, keycloak, ws, register, "u-nora", auth_time=int(time.time()) - 600)
+    assert "prompt=login" in late.headers["location"] and ws.cookie_of(late, sessions.SESSION_COOKIE) is None

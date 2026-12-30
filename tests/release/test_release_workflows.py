@@ -150,7 +150,7 @@ def test_tag_is_the_whole_release_stamp_first():
     names = [s.get("name", "") for s in desktop]
     i = names.index("Version stamp (a tag build is already stamped; dry run - this workspace only)")
     assert desktop[i]["if"] == "inputs.set_version" and i < next(
-        n for n, s in enumerate(desktop) if s.get("run") == "npm ci --prefix client"
+        n for n, s in enumerate(desktop) if s.get("run", "").startswith("npm ci --prefix client ")
     )
 
 
@@ -398,18 +398,28 @@ def test_only_ci_and_release_workflows():
     """simplify-ci-workflows: ci.yml (push / PR) and release.yml (tag, dry run) plus the two reusable workflows the
     release calls; no nightly, live, desktop-only, drill or deploy workflow."""
     names = sorted(p.name for p in WORKFLOWS.glob("*.y*ml"))
-    assert names == ["_desktop-build.yml", "_examples.yml", "ci.yml", "release.yml"]
+    assert names == ["_desktop-build.yml", "_examples.yml", "ci.yml", "codeql.yml", "release.yml"]
     for f in ("_desktop-build.yml", "_examples.yml"):
         assert set(triggers(load(f))) == {"workflow_call"}, f
 
 
 def test_ci_is_fast_tests_only_and_the_release_runs_every_stack_test():
-    """Push and PR run lint, types, L1, the pi package, release scripts and the secret scan: no stack, no schedule.
+    """Push and PR run lint, types, L1, the pi package, release scripts, the secret scan and the no-stack L3 suites
+    (admin mock, built plugin against a fake API): no stack, no schedule.
     The release `integration` job runs every L2 shard, the overlays and `checks` (image scans, recorded
     conformance, previous api, L3) on the tagged code; images and publish need it; examples gate publish."""
     ci = load("ci.yml")
     assert set(triggers(ci)) == {"pull_request", "push", "workflow_dispatch"}
-    assert set(ci["jobs"]) == {"lint", "types", "unit", "pi-provider", "release", "secrets"}
+    assert set(ci["jobs"]) == {
+        "lint",
+        "types",
+        "unit",
+        "pi-provider",
+        "release",
+        "secrets",
+        "admin-mock",
+        "plugin-built",
+    }
     assert "KC_STACK_UP" not in (WORKFLOWS / "ci.yml").read_text()
     unit = " ".join(s.get("run", "") for s in ci["jobs"]["unit"]["steps"])
     assert "cargo build --release" not in unit and "scan-binary" not in unit
@@ -421,8 +431,28 @@ def test_ci_is_fast_tests_only_and_the_release_runs_every_stack_test():
     assert checkout["with"]["ref"] == "${{ needs.prepare.outputs.sha }}"
     run = run_steps(job)
     for piece in ("KC_STACK_UP=1 uv run pytest", "image_secret_scan.py", "test_release_supply_chain.py",
-                  "pytest tests/conformance", "previous-api-compat.sh", "npx playwright test"):  # fmt: skip
+                  "pytest tests/conformance", "previous-api-compat.sh", "npx playwright test ||",
+                  "playwright test -c stack-state.config.ts"):  # fmt: skip
         assert piece in run, piece
     for need in ("images", "publish"):
         assert "integration" in jobs[need]["needs"], need
     assert "examples" in jobs["publish"]["needs"]
+
+
+def test_codeql_runs_security_and_quality_for_python_and_javascript():
+    """group-admins-and-admin-plugin 8.5 (web-security "CodeQL runs in CI"): CodeQL with the security-and-quality
+    suites for Python and JavaScript/TypeScript on every pull request and on the work branch, results uploaded
+    (security-events: write) so a new high or critical alert blocks the pull request through code scanning merge
+    protection; vendored and built files are not scanned."""
+    wf = load("codeql.yml")
+    on = triggers(wf)
+    assert "pull_request" in on and "develop" in on["push"]["branches"]
+    assert wf["permissions"] == {"contents": "read"}
+    job = wf["jobs"]["analyze"]
+    assert job["permissions"] == {"contents": "read", "security-events": "write"}
+    assert sorted(job["strategy"]["matrix"]["language"]) == ["javascript-typescript", "python"]
+    init = next(s for s in job["steps"] if s.get("uses", "").startswith("github/codeql-action/init@"))
+    assert init["with"]["queries"] == "security-and-quality" and init["with"]["languages"] == "${{ matrix.language }}"
+    ignored = yaml.safe_load(init["with"]["config"])["paths-ignore"]
+    assert {"**/node_modules/**", "**/dist/**"} <= set(ignored)
+    assert any(s.get("uses", "").startswith("github/codeql-action/analyze@") for s in job["steps"])

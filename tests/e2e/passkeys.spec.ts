@@ -1,15 +1,16 @@
 // Passkeys as the main sign-in (realm `keyconnect`, real stack, Chromium virtual authenticator over CDP).
 // Keycloak's passkeys (passwordless WebAuthn policy, passkeys on): autofill in the email field and "Use a passkey" on
-// the sign-in form; a passkey sign-in reaches level 2 (acr) on its own; a password sign-in asks OTP if configured and
-// level 2 needs OTP or a passkey. After a fresh password sign-in the web client has Keycloak offer a passkey
-// ("Add a passkey", skippable, offered again next time). Admin parts on the gateway host: light project only (LiteLLM
+// the sign-in form; a passkey sign-in reaches level 2 (acr) on its own; level 1 is one check (never a code) and
+// level 2 needs OTP or a passkey (asked by the admin gate once per period: second-check.spec.ts). After a fresh
+// password sign-in the web client has Keycloak offer a passkey ("Add a passkey", skippable, once in 30 days). Admin parts on the gateway host: light project only (LiteLLM
 // admin seats are stack-wide, tests/integration/websec_seats.py).
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import type { CDPSession, Page } from "@playwright/test";
-import { expect, expectAccessible, resetSigninLimit, skipPasskeyOffer, test } from "./fixtures";
+import { expect, expectAccessible, passkeyOfferDue, resetRateLimits, skipPasskeyOffer, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
 import { admin, type Api, totp } from "./keycloak-admin";
+import { place } from "./membership";
 
 const BASE = process.env.KC_BASE_URL ?? `http://localhost:${process.env.KEYCONNECT_HTTP_PORT ?? 8480}`;
 const ISSUER = `${BASE}/auth/realms/${REALM}`;
@@ -41,14 +42,13 @@ async function credentialTypes(api: Api, username: string): Promise<string[]> {
 
 /** A member of GROUP with a password only. */
 async function newMember(api: Api): Promise<User> {
-  const user = { username: `pk-${randomBytes(4).toString("hex")}`, password: randomBytes(12).toString("hex") };
+  const user = { username: `pk-${randomBytes(4).toString("hex")}@test.invalid`, password: randomBytes(12).toString("hex") };
   const made = await api("POST", `/${REALM}/users`, {
-    username: user.username, email: `${user.username}@test.invalid`, firstName: "Pa", lastName: "Skey", enabled: true, emailVerified: true,
+    username: user.username, email: user.username, firstName: "Pa", lastName: "Skey", enabled: true, emailVerified: true,
     credentials: [{ type: "password", value: user.password, temporary: false }],
   });
   expect(made.status).toBe(201);
-  const [g] = await (await api("GET", `/${REALM}/groups?exact=true&search=${GROUP}`)).json();
-  expect((await api("PUT", `/${REALM}/users/${made.headers.get("location")!.split("/").pop()}/groups/${g.id}`)).status).toBe(204);
+  place(made.headers.get("location")!.split("/").pop()!, GROUP);
   return user;
 }
 
@@ -66,7 +66,7 @@ async function password(page: Page, user: User) {
 
 /** The web client's sign-in with a password, then Keycloak's passkey offer ("Add a passkey" page). */
 async function toOffer(page: Page, user: User) {
-  await resetSigninLimit();
+  await resetRateLimits();
   await page.goto("/metrics");
   await password(page, user);
   await expect(page.locator("#kc-page-title")).toHaveText("Add a passkey");
@@ -80,7 +80,7 @@ test("sign-in page: passkey autofill on the email field, a Use a passkey button 
     const res = await route.fetch();
     await route.fulfill({ response: res, headers: { ...res.headers(), "content-security-policy": CSP } });
   });
-  await resetSigninLimit();
+  await resetRateLimits();
   await page.goto("/metrics");
   await expect(page.locator("#username")).toHaveAttribute("autocomplete", "username webauthn");
   const button = page.getByRole("button", { name: "Use a passkey" });
@@ -99,7 +99,7 @@ test("sign-in page: passkey autofill on the email field, a Use a passkey button 
   expect(violations).toEqual([]);
 });
 
-test("Add a passkey is offered after a password sign-in, can be skipped, and is offered again next time", async ({ page }) => {
+test("Add a passkey is offered after a password sign-in, can be skipped, and comes again 30 days later", async ({ page }) => {
   const api = await admin();
   const user = await newMember(api);
   await toOffer(page, user);
@@ -111,13 +111,20 @@ test("Add a passkey is offered after a password sign-in, can be skipped, and is 
   await expect(page.locator("main h1")).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/auth\/realms\//);
+  await resetRateLimits();
+  await page.goto("/metrics");
+  await password(page, user);
+  await page.waitForURL((u) => u.pathname === "/metrics"); // straight in: "Not now" holds for 30 days
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL(/\/auth\/realms\//);
+  await passkeyOfferDue(await userId(api, user.username));
   await toOffer(page, user); // offered again
   await page.getByRole("button", { name: "Not now" }).click();
   await page.waitForURL((u) => u.pathname === "/metrics");
   expect(await credentialTypes(api, user.username)).toEqual(["password"]);
 });
 
-test.describe("passkey sign-in and the admin gate (light project only)", () => {
+test.describe("passkey sign-in and the admin gate (light project only)", { tag: "@stack-state" }, () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "light", "admin seats are shared by the whole stack"));
   test.setTimeout(180_000);
 
@@ -126,7 +133,7 @@ test.describe("passkey sign-in and the admin gate (light project only)", () => {
     const user = newAdmin();
     await authenticator(page);
     await toOffer(page, user);
-    await page.getByRole("button", { name: "Add a passkey" }).click(); // the label prompt is dismissed: default label
+    await page.getByRole("button", { name: "Add a passkey" }).click();
     await page.waitForURL((u) => u.pathname === "/metrics");
     expect(await credentialTypes(api, user.username)).toEqual(["password", "webauthn-passwordless"]);
 
@@ -152,15 +159,20 @@ test.describe("passkey sign-in and the admin gate (light project only)", () => {
     const id = JSON.parse(Buffer.from((await tok.json()).id_token.split(".")[1], "base64url").toString());
     expect(id.acr).toBe("mfa"); // level 2 of acr.loa.map {"pwd": 1, "mfa": 2}
 
-    // the admin gate (acr level 2 required): passkey only, this time with the "Use a passkey" button (a browser
-    // without autofill for passkeys)
+    // the admin gate: passkey only, this time with the "Use a passkey" button (a browser without autofill for
+    // passkeys). A browser the gate does not know asks for one check first; with no second check recorded yet
+    // Keycloak may ask for the passkey once more (8.3, second-check.spec.ts), never a password or a code
     await page.context().clearCookies();
     await page.addInitScript(() => { PublicKeyCredential.isConditionalMediationAvailable = async () => false; });
-    await resetSigninLimit();
+    await resetRateLimits();
     await page.goto(`${GW}/ui/`);
     await page.waitForLoadState("load");
     await page.getByRole("button", { name: "Use a passkey" }).click();
-    await page.waitForURL((u) => u.host === new URL(GW).host);
+    const onAdminSite = (u: URL) => u.host === new URL(GW).host && !u.pathname.startsWith("/api/");
+    const again = page.getByRole("button", { name: "Sign in with Passkey" });
+    await Promise.race([page.waitForURL(onAdminSite), again.waitFor()]);
+    if (await again.isVisible()) await again.click();
+    await page.waitForURL(onAdminSite);
     await expect(page.locator("body")).not.toContainText("two-step verification");
   });
 
@@ -174,7 +186,7 @@ test.describe("passkey sign-in and the admin gate (light project only)", () => {
       credentials: [{ type: "otp", userLabel: "Phone", secretData: JSON.stringify({ value: OTP }), credentialData: JSON.stringify({ subType: "totp", digits: 6, period: 30, algorithm: "HmacSHA1", counter: 0 }) }],
     })).status).toBe(204);
     expect(await credentialTypes(api, user.username)).toEqual(["otp", "password"]);
-    await resetSigninLimit();
+    await resetRateLimits();
     await page.goto(`${GW}/ui/`);
     await password(page, user);
     await page.locator("#otp").fill(totp(OTP));
@@ -185,7 +197,7 @@ test.describe("passkey sign-in and the admin gate (light project only)", () => {
 
   test("a password alone does not pass the admin gate: an admin without a second factor must set up an authenticator app", async ({ page }) => {
     const user = newAdmin();
-    await resetSigninLimit();
+    await resetRateLimits();
     await page.goto(`${GW}/ui/`);
     await password(page, user);
     await page.waitForLoadState("load");

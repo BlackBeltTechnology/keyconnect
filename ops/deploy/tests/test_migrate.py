@@ -37,6 +37,8 @@ def old_install(tmp_path: pathlib.Path, extra: str = "", replicas: bool = False)
         "KEYCONNECT_VERSION=0.8.0",
         "KEYCONNECT_DOMAIN=kc.example.org",
         "BACKUP_AGE_RECIPIENT=age1pub",
+        "KEYCLOAK_SMTP_HOST=smtp.example.org",  # required since keyconnect-owns-membership (sign-up verification)
+        "KEYCLOAK_SMTP_FROM=keyconnect@example.org",
         *(f"{k}={v}" for k, v in SECRETS.items()),
     ]
     (ops / ".env").write_text("\n".join(lines) + "\n" + extra)
@@ -62,8 +64,11 @@ def test_production_env_becomes_a_single_host_setup(tmp_path, capsys):
     assert s["KEYCONNECT_VERSION"] == "0.8.0"
     assert s["KEYCONNECT_BACKUP_PATH"] == "/var/backups/keyconnect"  # the production default before
     assert s["KEYCONNECT_CONFIG_DIR"] == str(env.parent / "config")
+    assert s["KEYCLOAK_SMTP_HOST"] == "smtp.example.org"
     new_env = resolve.read_env_file(target / "single-host/.env")
     assert all(new_env[k] == v for k, v in SECRETS.items()) and new_env["BACKUP_AGE_RECIPIENT"] == "age1pub"
+    # LiteLLM's stored models were encrypted with the master key: the salt key keeps that value
+    assert new_env["LITELLM_SALT_KEY"] == SECRETS["LITELLM_MASTER_KEY"]
     toml = (target / "single-host/setup.toml").read_text()
     assert not any(v in toml for v in SECRETS.values())
     assert (target / "_shared/modules/postgres/module.toml").exists()
@@ -201,16 +206,6 @@ def test_old_signing_settings_do_not_override_the_new_release(tmp_path):
     s = settings_of(tmp_path / "new")
     assert s["KEYCONNECT_COSIGN_KEY"] == str((env.parent / "keys/mirror.pub").resolve())
     assert s.get("KEYCONNECT_COSIGN_IDENTITY") != "^old$"
-
-
-def test_internal_ca_without_port_80_gets_the_litellm_forwarded_proto_overlay(tmp_path):
-    """No port 80 (old local staging): LiteLLM's SSO trailing-slash redirect needs FORWARDED_ALLOW_IPS, as the
-    staging example sets through its overlay; migrate carries it over."""
-    env = old_install(tmp_path, extra="KEYCONNECT_TLS_LOCAL_CERTS=local_certs\nKEYCONNECT_HTTPS_PORT=18943\n")
-    assert cli.main(["migrate", str(env), str(tmp_path / "new")]) == 0
-    s = settings_of(tmp_path / "new")
-    overlay = tmp_path / "new/single-host" / s["KEYCONNECT_COMPOSE_OVERLAYS"] / "litellm.yaml"
-    assert "FORWARDED_ALLOW_IPS" in overlay.read_text()
 
 
 def test_migrated_env_is_private_and_keeps_every_secret_exactly(tmp_path):

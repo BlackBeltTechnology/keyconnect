@@ -18,8 +18,8 @@ Differences from `single-host`, all in this directory:
 | What | Where |
 |---|---|
 | Local images, version `dev`, no installers image, plain HTTP on 127.0.0.1 | `setup.toml` `[settings]` |
-| Test clock, internal ports on 127.0.0.1, Keycloak access log, rate limits off | `overlays/<module>.yaml` (`KEYCONNECT_COMPOSE_OVERLAYS`) |
-| Fake provider, second LiteLLM replica, opt-in second keyconnect-api (`KC_EXTRA_PROFILE=api-replica`) | `modules/` |
+| Test clock, internal ports on 127.0.0.1, Keycloak access log, rate limits off, the fake provider's `fake-anthropic` alias as Anthropic's host for prompt caching | `overlays/<module>.yaml` (`KEYCONNECT_COMPOSE_OVERLAYS`) |
+| Fake provider (also as `fake-anthropic`), second LiteLLM replica, opt-in second keyconnect-api (`KC_EXTRA_PROFILE=api-replica`) | `modules/` |
 
 Each module's resolved compose config is exported to `.kc-stack/keyconnect-sN/` (`KEYCONNECT_COMPOSE_EXPORT`);
 `ops/test-stack.sh N <compose args>` and the tests' `kcstack.COMPOSE` address the services through it.

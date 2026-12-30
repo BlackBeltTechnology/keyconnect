@@ -1,7 +1,7 @@
 """L1: the queue (8.19, 8.20, 8.48 and reorder), stopping a gift, and the redis-kc mirror the strategy reads."""
 
 from keyconnect_api.db.models import Account, AuditEvent
-from keyconnect_api.sharing import hooks, queue, refresh_queue, rules
+from keyconnect_api.sharing import apply_bounds, hooks, queue, refresh_queue, rules
 from keyconnect_plugin.ledger import keys
 from sqlalchemy import select
 
@@ -49,6 +49,48 @@ def test_order_must_be_exact_permutation_with_spare_last():
     rules.check_order(current, ["gift:B", "own:1", "gift:A", "spare"])
 
 
+def test_spare_movable_keeps_its_place_and_new_items_follow_their_kind():
+    """desktop-client "Your queue" (9.1): with the spare tokens movable, the stored place is kept; a new gift goes
+    right after the last gift, a new own account right after the last own account."""
+    # "Group's spare tokens, Own A, Gift from Ana" + Kenji's gift
+    assert rules.normalize_queue(["spare", "own:a", "gift:ana"], ["a"], ["ana", "kenji"], spare_movable=True) == [
+        "spare",
+        "own:a",
+        "gift:ana",
+        "gift:kenji",
+    ]
+    # "Gift from Ana, Own A, Gift from Kenji, spare" + own B
+    assert rules.normalize_queue(
+        ["gift:ana", "own:a", "gift:kenji", "spare"], ["a", "b"], ["ana", "kenji"], spare_movable=True
+    ) == ["gift:ana", "own:a", "own:b", "gift:kenji", "spare"]
+    # first gift: before the spare tokens when they are last, else at the end
+    assert rules.normalize_queue(["own:a", "spare"], ["a"], ["g"], spare_movable=True) == ["own:a", "gift:g", "spare"]
+    assert rules.normalize_queue(["spare", "own:a"], ["a"], ["g"], spare_movable=True) == ["spare", "own:a", "gift:g"]
+    # not movable: an order saved elsewhere is shown with the spare tokens last
+    assert rules.normalize_queue(["spare", "own:a", "gift:ana"], ["a"], ["ana"], spare_movable=False) == [
+        "own:a",
+        "gift:ana",
+        "spare",
+    ]
+
+
+def test_order_check_with_movable_spare_tokens():
+    """share-requests "Reorder the queue" (9.1): any permutation while allowed, spare last otherwise."""
+    current = ["own:1", "gift:A", "spare"]
+    rules.check_order(current, ["spare", "own:1", "gift:A"], spare_movable=True)
+    for order in (["spare", "own:1"], ["spare", "own:1", "gift:A", "gift:A"], ["spare", "own:1", "gift:X"]):
+        try:
+            rules.check_order(current, order, spare_movable=True)
+        except rules.Invalid:
+            continue
+        raise AssertionError(order)
+    try:
+        rules.check_order(current, ["spare", "own:1", "gift:A"], spare_movable=False)
+    except rules.Invalid:
+        return
+    raise AssertionError("spare first accepted while not movable")
+
+
 def _items(q):
     out = []
     for i in q:
@@ -78,8 +120,7 @@ async def test_reorder_route_rejects_and_keeps_order(api, world):
         [items[0], items[1], items[3]],
         [items[0], items[1], items[1], items[3]],
         [items[0], items[1], foreign, items[3]],
-        [items[0], items[1], items[3], items[2]],
-    ):
+    ):  # spare tokens before a gift: allowed by default (spareMovable), see the tests below
         r = await api.put("/api/app/queue", json={"items": order})
         assert r.status_code == 400, order
     assert _items((await api.get("/api/app/queue")).json()["items"]) == items
@@ -194,3 +235,58 @@ async def test_mirror_writes_never_reorder_with_a_later_commit(world, monkeypatc
     go.set()
     await asyncio.gather(yes, gone)
     assert not await world.redis.exists(keys.gift(gift_id=str(gid)))
+
+
+async def test_spare_tokens_moved_first_when_allowed(api, world):
+    """share-requests "Spare tokens moved first" (9.1): stored, mirrored, and reported movable."""
+    await world.account("ben", label="Claude Max 20x")
+    k = await world.account("kenji")
+    await world.gift(k, "ben", 10)
+    api.as_("ben")
+    q = (await api.get("/api/app/queue")).json()
+    assert q["spare_movable"] is True
+    items = _items(q["items"])
+    order = [items[2], items[0], items[1]]
+    r = await api.put("/api/app/queue", json={"items": order})
+    assert r.status_code == 200 and _items(r.json()["items"]) == order
+    await hooks.drain()
+    assert (await world.redis.lrange(keys.queue(user_id="ben"), 0, -1))[0] == "spare"
+    assert _items((await api.get("/api/app/queue")).json()["items"]) == order
+
+
+async def test_spare_tokens_stay_last_when_not_allowed(api, world):
+    """share-requests "Spare tokens stay last" (9.1): 400 and the stored queue unchanged."""
+    await world.rules(spareMovable=False)
+    await world.account("ben", label="Claude Max 20x")
+    k = await world.account("kenji")
+    await world.gift(k, "ben", 10)
+    api.as_("ben")
+    q = (await api.get("/api/app/queue")).json()
+    assert q["spare_movable"] is False
+    items = _items(q["items"])
+    r = await api.put("/api/app/queue", json={"items": [items[2], items[0], items[1]]})
+    assert r.status_code == 400
+    assert _items((await api.get("/api/app/queue")).json()["items"]) == items
+
+
+async def test_turning_off_moves_spare_last_in_every_queue(api, world):
+    """share-requests "Realm admin turns it off" (9.1): every member's stored queue ends with the spare tokens,
+    the other items keep their order, one audit row for the group."""
+    o = await world.account("ben", label="Claude Max 20x")
+    k = await world.account("kenji")
+    g = await world.gift(k, "ben", 10)
+    await world.account("priya")
+    for who in ("ben", "priya"):
+        api.as_(who)
+        items = _items((await api.get("/api/app/queue")).json()["items"])
+        await api.put("/api/app/queue", json={"items": [items[-1], *items[:-1]]})
+    await world.rules(spareMovable=False)
+    async with world.sessions() as s:
+        await apply_bounds(s, "g-platform")
+        await s.commit()
+    await hooks.drain()
+    assert await world.redis.lrange(keys.queue(user_id="ben"), 0, -1) == [f"own:{o}", f"gift:{g}", "spare"]
+    assert (await world.redis.lrange(keys.queue(user_id="priya"), 0, -1))[-1] == "spare"
+    async with world.sessions() as s:
+        rows = (await s.execute(select(AuditEvent).where(AuditEvent.action == "queue.spare_last"))).scalars().all()
+    assert len(rows) == 1 and rows[0].group_id == "g-platform" and rows[0].after == {"queues": 2}

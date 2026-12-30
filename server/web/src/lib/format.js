@@ -7,12 +7,15 @@ export const tokens = (n) => {
   return String(Math.round(n));
 };
 export const ctx = (n) => (n == null ? "unknown" : n >= 1e6 ? `${(n / 1e6).toFixed(n % 1e6 ? 2 : 0)}M` : `${Math.round(n / 1024)}k`);
+/** "1 model", "3 models"; `many` when it is not one + "s". */
+export const count = (n, one, many = `${one}s`) => `${int(n)} ${n === 1 ? one : many}`;
 export const pct = (n, d = 0) => `${n.toFixed(d)}%`;
 export const ms = (n) => (n >= 1000 ? `${(n / 1000).toFixed(2)} s` : `${Math.round(n)} ms`);
 export const int = (n) => Math.round(n).toLocaleString("en-US");
-export const duration = (mins) => {
-  if (mins < 60) return `${Math.round(mins)}m`;
-  const h = Math.floor(mins / 60), m = Math.round(mins % 60);
+export const duration = (exact) => {
+  const mins = Math.round(exact);
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60), m = mins % 60;
   if (h < 24) return m ? `${h}h ${m}m` : `${h}h`;
   const d = Math.floor(h / 24);
   return `${d}d ${h % 24}h`;

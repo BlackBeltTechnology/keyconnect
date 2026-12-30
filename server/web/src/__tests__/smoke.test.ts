@@ -6,10 +6,10 @@ import { splitBar, splitWindow } from "../views/accounts.js";
 import { toString } from "../lib/html.js";
 import { open, text } from "./harness";
 
-test("signed-in user on / lands on the metrics Overview", async () => {
+test("signed-in user on / lands on the metrics Usage page", async () => {
   await open("/");
   expect(location.pathname).toBe("/metrics");
-  expect(document.querySelector("h1")?.textContent).toBe("Overview");
+  expect(document.querySelector("h1")?.textContent).toBe("Usage");
   expect(text()).toContain("Ana Lima");
 });
 
@@ -25,6 +25,8 @@ test("E416 snippets: pi uses openai-responses on /v1, Claude Code has no /v1, on
   expect(s.pi.code).toContain("pi install npm:@blackbelt-technology/pi-keyconnect");
   expect(s.pi.login).toContain('/login keyconnect → "KeyConnect"');
   expect(s.pi.login).toContain("https://kc.test.example/v1");
+  expect(s.pi.login).toContain('"Sign in with the browser"'); // device sign-in creates the key (9.7)
+  expect(s.pi.login).toContain('"Paste an API key"');
   expect(s.pi.env.code).toContain("KEYCONNECT_BASE_URL=https://kc.test.example/v1");
   expect(s.pi.env.code).toContain("KEYCONNECT_API_KEY");
   expect(s.pi).not.toHaveProperty("dashboard");

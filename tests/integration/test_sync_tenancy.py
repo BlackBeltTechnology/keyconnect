@@ -12,11 +12,11 @@ import subprocess
 import time
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from kcstack import LITELLM, REDIS_KC_PORT, ROOT, wait_until
 from test_sharing_api import Person, account, people
-from test_sync_admin import _admin_role
 from test_sync_deployments import connect, dep_id, live, reconcile, settled
 from test_sync_events import admin_client, full_sync, mirror_group, new_group
 from test_sync_keys import _py, models_status, route
@@ -126,12 +126,11 @@ def team(kca, *names: str) -> tuple[str, dict[str, Person]]:
 
 
 def test_second_group_suspends_key_pauses_account_ends_gift(kca, rkc):
-    """E307 (5.22): admin Ben added to a 2nd group -> key 401 on /v1/responses within 60 s, own account paused
-    with 1 owner notification, gift ended."""
+    """E307 (5.22): admin Ben's home group removed (he stays ask-only in a 2nd group) -> key 401 on /v1/responses
+    within 60 s, own account paused with 1 owner notification, gift ended."""
     _, t = team(kca, "Ben", "Cid")
     ben, cid = t["ben"], t["cid"]
-    role = _admin_role(kca)
-    kca.post(f"/users/{ben.id}/role-mappings/realm", json=[role]).raise_for_status()
+    members.grant(ben.id)
     try:
         secret = key(ben)
         assert responses(secret).status_code != 401
@@ -139,13 +138,14 @@ def test_second_group_suspends_key_pauses_account_ends_gift(kca, rkc):
         gift(ben, cid, acct)
         assert len(facts(accounts=[acct])["active_gifts"]) == 1
         data = new_group(kca, "tenancy-data")
-        kca.put(f"/users/{ben.id}/groups/{data}").raise_for_status()
+        members.join(ben.id, data)
+        members.home(ben.id, None)
         assert wait_until(lambda: responses(secret).status_code == 401, timeout=60)
         f = facts(accounts=[acct], users=[ben.id])
         assert f["accounts"] == {acct: "paused"} and f["active_gifts"] == []
         assert f["events"][ben.id].get("accounts.paused") == 1
     finally:
-        kca.request("DELETE", f"/users/{ben.id}/role-mappings/realm", json=[role]).raise_for_status()
+        members.drop_admin(ben.id)
 
 
 def test_no_group_clears_pins_queue_and_closes_asks(kca, rkc):
@@ -163,7 +163,7 @@ def test_no_group_clears_pins_queue_and_closes_asks(kca, rkc):
     h = hashlib.sha256(secret.encode()).hexdigest()
     rkc.hset(f"kc:pin:{h}:conv1", mapping={"account_id": b1, "model": "m", "created_ms": int(time.time() * 1000)})
     rkc.zadd(f"kc:acct:{b1}:pins", {f"{h}:conv1": time.time() * 1000})
-    kca.delete(f"/users/{ana.id}/groups/{gid}").raise_for_status()
+    members.leave(ana.id, gid)
     assert wait_until(lambda: out_of_group(rkc, ana), timeout=10)
     assert wait_until(lambda: list(rkc.scan_iter(f"kc:pin:{h}:*")) == [], timeout=10)
     assert wait_until(lambda: queued(rkc, ana.id) == [], timeout=10)
@@ -180,7 +180,7 @@ def test_rejoining_restores_keys_and_keeps_ties_ended(kca, rkc, kc, fake):
     b1, b2 = account(ben), account(ben)
     g = gift(ben, ana, b1)
     ask = open_ask(ana, b2)
-    kca.delete(f"/users/{ana.id}/groups/{gid}").raise_for_status()
+    members.leave(ana.id, gid)
     assert wait_until(lambda: responses(laptop).status_code == 401, timeout=60)
     f = facts(accounts=[b1, b2], users=[ana.id])
     assert f["gifts"][g] == "ended" and f["asks"][ask] == "closed"
@@ -188,7 +188,7 @@ def test_rejoining_restores_keys_and_keeps_ties_ended(kca, rkc, kc, fake):
     p = kc.account("P", ben.id, "platform")
     rkc.hset(f"kc:acct:{p}", "group", gid)
     rkc.sadd(f"kc:group:{gid}:accounts", p)
-    kca.put(f"/users/{ana.id}/groups/{gid}").raise_for_status()
+    members.join(ana.id, gid)
     assert wait_until(lambda: mirror_group(rkc, ana.id) == ("one", gid), timeout=10)
     try:
         for secret in (laptop, ci):
@@ -212,7 +212,7 @@ def test_group_delete_shuts_the_tenant_down(kca, rkc):
     ask = open_ask(cid, b1)
     secrets = [key(p) for p in (ana, ben, cid)]
     assert len(facts(accounts=[a1, a2, b1])["active_gifts"]) == 3
-    kca.delete(f"/groups/{gid}").raise_for_status()
+    members.delete_group(gid)
     for s in secrets:
         assert wait_until(lambda s=s: responses(s).status_code == 401, timeout=60)
     f = facts(accounts=[a1, a2, b1], users=[ana.id, ben.id, cid.id])
@@ -223,10 +223,10 @@ def test_group_delete_shuts_the_tenant_down(kca, rkc):
     assert "accounts.paused" not in f["events"][cid.id]
 
 
-def test_admin_delete_leaves_every_queue_and_stops_polls(kca, rkc, litellm_admin, clock):
-    """X139 (5.81): Ana's deployment in the queues of Ben, Cara and Dan (one gift each); admin deletes it ->
-    out of all 3 queues, 0 active gifts, nothing due for refresh or usage polls in the next hour, Ana notified.
-    Five more connected accounts keep the delete under the 20 % restore threshold."""
+def test_admin_delete_pauses_the_account_and_keeps_its_gifts(kca, rkc, litellm_admin):
+    """X139 (5.81), never-sign-users-out D7: Ana's deployment in the queues of Ben, Cara and Dan (one gift each); an
+    admin deletes it in LiteLLM -> recreated paused by an admin, the 3 gifts stay (paused with the account, not ended),
+    Ana notified. Five more connected accounts keep the delete under the 20 % restore threshold."""
     gid, t = team(kca, "Ana", "Ben", "Cara", "Dan")
     ana = t["ana"]
     ids = connect((ana.id, gid), n=6)
@@ -236,22 +236,22 @@ def test_admin_delete_leaves_every_queue_and_stops_polls(kca, rkc, litellm_admin
         gift(ana, t[name], acct)
     others = [t[n].id for n in ("ben", "cara", "dan")]
     assert all(len(q) == 1 for q in (facts(users=others)["queue"][u] for u in others))
+    gifts_before = facts(accounts=[acct], users=[ana.id, *others])["active_gifts"]
     litellm_admin["a"].post("/model/delete", json={"id": dep_id(acct)}).raise_for_status()
     settled(litellm_admin, lambda d: dep_id(acct) not in d)
     report = reconcile(ids)
-    assert report["accounts"][acct][0] == "removed"
+    assert report["accounts"][acct][:2] == ["paused", True]
     f = facts(accounts=[acct], users=[ana.id, *others])
-    assert all(f["queue"][u] == [] for u in others) and f["active_gifts"] == []
-    assert wait_until(lambda: all(queued(rkc, u) == [] for u in others), timeout=10)
+    assert f["active_gifts"] == gifts_before
     assert f["events"][ana.id].get("account.changed", 0) >= 1
-    clock.advance(3600)
-    assert acct not in facts("due")
-    assert all(dep_id(i) in live(litellm_admin) for i in ids[1:])
+    assert wait_until(lambda: rkc.hget(f"kc:acct:{acct}", "status") == "paused", timeout=10)
+    settled(litellm_admin, lambda d: dep_id(acct) in d)
+    assert all(dep_id(i) in live(litellm_admin) for i in ids)
 
 
 def test_two_groups_block_both_keys_and_one_group_unblocks_them(kca, litellm_admin):
-    """E136 (3.33): Ben in "platform" with 2 keys and 1 gift received; added to "research" -> both keys
-    `blocked` in LiteLLM; removed from "research" -> both unblocked; the gift stays ended."""
+    """E136 (3.33): Ben in "platform" with 2 keys and 1 gift received; home group removed -> both keys `blocked` in
+    LiteLLM; home group set again -> both unblocked; the gift stays ended."""
     _, t = team(kca, "Ben", "Cid")
     ben, cid = t["ben"], t["cid"]
     secrets = [key(ben, "laptop"), key(ben, "ci")]
@@ -264,10 +264,10 @@ def test_two_groups_block_both_keys_and_one_group_unblocks_them(kca, litellm_adm
         return [bool(i.get("blocked")) for i in infos]
 
     assert blocked() == [False, False]
-    research = new_group(kca, "tenancy-research")
-    kca.put(f"/users/{ben.id}/groups/{research}").raise_for_status()
+    home = members.show(ben.id)["home_group"]
+    members.home(ben.id, None)
     assert wait_until(lambda: blocked() == [True, True], timeout=60)
-    kca.delete(f"/users/{ben.id}/groups/{research}").raise_for_status()
+    members.home(ben.id, home)
     assert wait_until(lambda: blocked() == [False, False], timeout=60)
     assert facts(accounts=[acct])["active_gifts"] == []
 
@@ -290,16 +290,15 @@ def slow_litellm(stack):
 
 
 def test_second_group_with_slow_litellm_api_rejects_the_key_within_60s(kca, rkc, slow_litellm):
-    """X305 (5.98): LiteLLM's management API delayed 30 s; Ben added to a second group -> his key is 401 on every
-    LiteLLM replica within 60 s of the event."""
+    """X305 (5.98): LiteLLM's management API delayed 30 s; Ben's home group removed -> his key is 401 on every
+    LiteLLM replica within 60 s of the change."""
     _, t = team(kca, "Ben")
     ben = t["ben"]
     secret = key(ben)
     assert models_status(secret, "a") == 200 and models_status(secret, "b") == 200
     slow_litellm.post("/_fault/delay", json={"seconds": 30}).raise_for_status()
-    research = new_group(kca, "tenancy-slow")
-    kca.put(f"/users/{ben.id}/groups/{research}").raise_for_status()
     start = time.monotonic()
+    members.home(ben.id, None)
     assert wait_until(lambda: models_status(secret, "a") == 401 and models_status(secret, "b") == 401, timeout=60)
     assert time.monotonic() - start <= 60
     assert any(c["path"].startswith("/key/") for c in slow_litellm.get("/_fault/calls").json())  # went via the proxy

@@ -27,7 +27,7 @@ def test_split_against_header_60(est, want):
 
 
 async def account(
-    sessions, redis, owner: str, group: str = "g-platform", plan: str = "subscription_window", **kw
+    sessions, redis, owner: str | None, group: str = "g-platform", plan: str = "subscription_window", **kw
 ) -> str:
     aid = uuid.uuid4()
     dep = f"dep-{aid.hex[:8]}"
@@ -41,7 +41,7 @@ async def account(
                 provider_version=1,
                 family="anthropic",
                 plan=plan,
-                label=f"{owner.title()}'s Max",
+                label=f"{(owner or 'team').title()}'s Max",
                 provider_account_id=f"{owner}-{aid.hex[:6]}",
                 deployment_id=dep,
                 **kw,
@@ -49,7 +49,14 @@ async def account(
         )
     a = str(aid)
     await redis.sadd(keys.group_accounts(group_id=group), a)
-    head = {"owner": owner, "group": group, "plan": plan, "status": "active", "deployment_id": dep, "sharing": "1"}
+    head = {
+        "owner": owner or "",
+        "group": group,
+        "plan": plan,
+        "status": "active",
+        "deployment_id": dep,
+        "sharing": "1",
+    }
     head["limit_pct"] = "100"
     if kw.get("weekly_budget_usd"):
         head["weekly_budget_usd"] = str(kw["weekly_budget_usd"])
@@ -133,3 +140,10 @@ async def test_room_one_figure_per_account(api, sessions, redis):
         (25, "pct"),
         (30, "pct"),
     ]  # spare room, no taper above 20%
+
+
+async def test_accounts_without_an_owner_are_listed(api, sessions, redis):
+    team = await account(sessions, redis, None)
+    r = await api.get("/api/web/kpi/accounts", params={"scope": "group"})
+    assert r.status_code == 200, r.text
+    assert [(x["id"], x["owner"], x["shared_all"]) for x in r.json()["accounts"]] == [(team, None, False)]

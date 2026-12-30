@@ -5,14 +5,14 @@ same code. Admin-role state is reset first so the 5-seat cap is not filled by ea
 """
 
 import json
-import subprocess
 from datetime import UTC, datetime, timedelta
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
-from kcstack import COMPOSE, REDIS_KC_PORT, ROOT, wait_until
-from test_sync_events import admin_client, full_sync, mirror_group, new_group
+from kcstack import REDIS_KC_PORT, wait_until
+from test_sync_events import admin_client, full_sync, mirror_group, new_group, new_user
 from test_sync_keys import _member, _py, models_status, route
 
 RECONCILE = """
@@ -71,14 +71,8 @@ def rkc(stack) -> redis.Redis:
     return redis.Redis(port=REDIS_KC_PORT, decode_responses=True)
 
 
-def _admin_role(kc):
-    return kc.get("/roles/keyconnect-admin").json()
-
-
 def _clear_admins(kc):
-    role = _admin_role(kc)
-    for u in kc.get("/roles/keyconnect-admin/users", params={"max": 1000}).json():
-        kc.request("DELETE", f"/users/{u['id']}/role-mappings/realm", json=[role]).raise_for_status()
+    members.clear_admins()
 
 
 def _litellm_user(litellm_admin, uid: str) -> dict | None:
@@ -96,12 +90,13 @@ def test_admin_grant_and_removal_create_and_delete_the_litellm_user(kc, rkc, lit
     full_sync()
     uid = _member(kc, rkc, "ben", gid)
     secret = route("create", uid, "laptop")["body"]["secret"]
-    kc.post(f"/users/{uid}/role-mappings/realm", json=[_admin_role(kc)]).raise_for_status()
+    members.grant(uid)
     assert wait_until(lambda: rkc.hget(f"kc:user:{uid}", "is_admin") == "1", timeout=10)
     full_sync()
     u = _litellm_user(litellm_admin, uid)
     assert u is not None and u["user_role"] == "proxy_admin"
-    kc.request("DELETE", f"/users/{uid}/role-mappings/realm", json=[_admin_role(kc)]).raise_for_status()
+    members.grant(new_user(kc, "keeper"))  # the last active admin cannot lose the role ("Appoint another admin first")
+    members.revoke(uid)
     assert wait_until(lambda: rkc.hget(f"kc:user:{uid}", "is_admin") == "0", timeout=10)
     full_sync()
     assert _litellm_user(litellm_admin, uid) is None
@@ -115,7 +110,7 @@ def test_admin_unblock_of_suspended_key_is_reverted(kc, rkc, litellm_admin):
     full_sync()
     uid = _member(kc, rkc, "ana", gid)
     created = route("create", uid, "laptop")["body"]
-    kc.delete(f"/users/{uid}/groups/{gid}").raise_for_status()
+    members.leave(uid, gid)
     assert wait_until(lambda: mirror_group(rkc, uid)[0] == "none", timeout=10)
     assert wait_until(lambda: models_status(created["secret"], "a") == 401, timeout=70)
     litellm_admin["a"].post("/key/unblock", json={"key": created["secret"]}).raise_for_status()
@@ -206,25 +201,15 @@ asyncio.run(main())
 """
 
 
-def _sharing(kc, gid: str, name: str, raw: str) -> None:
-    kc.put(f"/groups/{gid}", json={"name": name, "attributes": {"keyconnect.sharing": [raw]}}).raise_for_status()
-
-
-def test_unparseable_rules_and_keycloak_down_keep_last_valid_rules(kc):
-    """X143 (5.85): unparseable `keyconnect.sharing` -> last valid rules stay + alert; Keycloak down -> same."""
+def test_invalid_rules_are_refused_and_the_last_valid_rules_stay(kc):
+    """X143 (5.85) / litellm-admin "Sharing rules validation": KeyConnect stores the rules; an invalid value is refused
+    (400) and the last valid rules stay in force. Keycloak's state does not matter any more."""
     gid = new_group(kc, "platform")
-    name = kc.get(f"/groups/{gid}").json()["name"]
-    _sharing(kc, gid, name, json.dumps({"highestLimit": 70}))
-    full_sync()
+    members.rules(gid, {"highestLimit": 70})
     assert json.loads(_py(RULES, gid, "0"))["rules"]["highestLimit"] == 70
-    _sharing(kc, gid, name, "{not json")
-    full_sync()
-    state = json.loads(_py(RULES, gid, "0"))
-    assert state["rules"]["highestLimit"] == 70 and f"sharing_rules_invalid:{gid}" in state["alerts"]
-    subprocess.run([*COMPOSE, "stop", "keycloak"], cwd=ROOT, check=True, capture_output=True)
     try:
-        state = json.loads(_py(RULES, gid, "1"))
-        assert state["rules"]["highestLimit"] == 70 and "keycloak_unreachable" in state["alerts"]
-    finally:
-        subprocess.run([*COMPOSE, "up", "-d", "--wait", "keycloak"], cwd=ROOT, check=True, capture_output=True)
-    assert "keycloak_unreachable" not in json.loads(_py(RULES, gid, "1"))["alerts"]
+        members.rules(gid, {"highestLimit": 73})
+        raise AssertionError("invalid rules accepted")
+    except members.MembershipError as e:
+        assert e.status == 400 and "Invalid sharing rules" in e.message
+    assert json.loads(_py(RULES, gid, "1"))["rules"]["highestLimit"] == 70

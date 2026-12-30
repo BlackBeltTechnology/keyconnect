@@ -1,6 +1,6 @@
 // L1: API access and Desktop app pages (spec web-frontend).
 import { afterEach, expect, test, vi } from "vitest";
-import { detectOS, verifyCommands } from "../views/download.js";
+import { detectArch, detectOS, pickInstaller } from "../views/download.js";
 import { DOWNLOADS } from "../api/mock.js";
 import { open, text, click, byText } from "./harness";
 
@@ -193,20 +193,46 @@ test("E417/E4012 OS detection: macOS both CPUs, Windows ARM64, Linux aarch64, ph
 
 const ua = (s: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(s);
 
-test("E417 Windows ARM64 gets the x64 installer with an ARM64 link; Linux aarch64 gets the x86_64 AppImage; macOS Apple silicon with an Intel link", async () => {
+test("E417 Windows ARM64 gets the ARM64 installer with an x64 link; Linux aarch64 gets the arm64 AppImage; macOS Apple silicon with an Intel link", async () => {
   ua("Mozilla/5.0 (Windows NT 10.0; ARM64)");
   await open("/download");
-  expect(byText("a", "Download for Windows")?.getAttribute("href")).toMatch(/^\/downloads\/0\.9\.0\/KeyConnect-Setup-0\.9\.0-x64\.exe\?/);
-  expect(byText("a", "Download the ARM64 installer")?.getAttribute("href")).toContain("KeyConnect-Setup-0.9.0-arm64.exe");
-  expect(text()).toContain("KeyConnect-0.9.0-arm64-portable.zip");
+  expect(byText("a", "Download for Windows")?.getAttribute("href")).toMatch(/^\/downloads\/0\.9\.0\/KeyConnect-Setup-0\.9\.0-arm64\.exe\?/);
+  expect(byText("a", "Download the x64 installer")?.getAttribute("href")).toContain("KeyConnect-Setup-0.9.0-x64.exe");
+  expect(text()).toContain("KeyConnect-0.9.0-arm64-portable@keyconnect.example.com.zip");
   ua("Mozilla/5.0 (X11; Linux aarch64)");
   await open("/download");
-  expect(byText("a", "Download for Linux")?.getAttribute("href")).toContain("KeyConnect-0.9.0-x64.AppImage");
-  for (const f of ["keyconnect_0.9.0_arm64.deb", "KeyConnect-0.9.0-arm64.AppImage"]) expect(text()).toContain(f);
+  expect(byText("a", "Download for Linux")?.getAttribute("href")).toContain("KeyConnect-0.9.0-arm64.AppImage");
+  for (const f of ["keyconnect_0.9.0_arm64@keyconnect.example.com.deb", "KeyConnect-0.9.0-arm64@keyconnect.example.com.AppImage"]) expect(text()).toContain(f);
   ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
   await open("/download");
   expect(byText("a", "Download for macOS")?.getAttribute("href")).toContain("KeyConnect-0.9.0-arm64.dmg");  // Safari reports "Intel" on Apple silicon too
   expect(byText("a", "Download the Intel .dmg")?.getAttribute("href")).toContain("KeyConnect-0.9.0-x64.dmg");
+});
+
+test("the offered installer fits the processor; a server with only ARM files still offers one", async () => {
+  const nav = (userAgent: string, architecture?: string) => ({ userAgent, userAgentData: architecture && { getHighEntropyValues: async () => ({ architecture }) } });
+  expect(await detectArch(nav("X11; Linux x86_64", "arm") as any)).toBe("arm64"); // Chrome's fixed user agent
+  expect(await detectArch(nav("X11; Linux aarch64") as any)).toBe("arm64");
+  expect(await detectArch(nav("Windows NT 10.0", "x86") as any)).toBe("x64");
+  expect(await detectArch(nav("Macintosh; Intel Mac OS X 10_15_7") as any)).toBeNull();
+  const f = (os: string, format: string, arch: string) => ({ os, format, arch });
+  const all = [f("macos", "dmg", "x64"), f("macos", "dmg", "arm64"), f("linux", "deb", "arm64"), f("linux", "AppImage", "x64"), f("linux", "AppImage", "arm64")];
+  expect(pickInstaller(all, "macos", null)).toEqual(all[1]);
+  expect(pickInstaller(all, "macos", "x64")).toEqual(all[0]);
+  expect(pickInstaller(all, "linux", "arm64")).toEqual(all[4]);
+  expect(pickInstaller([all[2]], "linux", "x64")).toEqual(all[2]);
+  expect(pickInstaller(all, null, null)).toBeUndefined();
+});
+
+test("just signed up through an invite link: one welcome line with the next step, only then; on a phone it names a computer", async () => {
+  ua("Mozilla/5.0 (X11; Linux x86_64)");
+  await open("/download?welcome");
+  expect(byText(".alert", /You're in platform\./)?.textContent).toContain("Next: get the desktop app.");
+  await open("/download");
+  expect(text()).not.toContain("You're in platform");
+  ua("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)");
+  await open("/download?welcome");
+  expect(byText(".alert", /You're in platform\./)?.textContent).toContain("Next: open this page on your computer to get the desktop app.");
 });
 
 test("E4012 unsupported OS: no OS selected, note above the table, all 10 installers", async () => {
@@ -220,35 +246,54 @@ test("E4012 unsupported OS: no OS selected, note above the table, all 10 install
   expect(table.querySelectorAll("tbody tr").length).toBe(10);
 });
 
-test("E419 Linux verify commands and E420 Open in app carries only the server address", async () => {
-  expect(verifyCommands(DOWNLOADS.installers)).toEqual([
-    "gpg --verify KeyConnect-0.9.0-x64.AppImage.asc KeyConnect-0.9.0-x64.AppImage",
-    "gpg --verify KeyConnect-0.9.0-arm64.AppImage.asc KeyConnect-0.9.0-arm64.AppImage",
-    "gpg --verify keyconnect_0.9.0_amd64.deb.asc keyconnect_0.9.0_amd64.deb",
-    "gpg --verify keyconnect_0.9.0_arm64.deb.asc keyconnect_0.9.0_arm64.deb",
-  ]);
+test("Desktop app page: download, install, sign in; the saved name carries the server, the URL does not", async () => {
+  ua("Mozilla/5.0 (X11; Linux x86_64)");
+  await open("/download");
+  const steps = () => [...document.querySelectorAll("ol.path > li h3")].map((h) => h.textContent);
+  expect(steps()).toEqual(["1. Download", "2. Install", "3. Open and sign in"]);
+  const main = byText("a", "Download for Linux")!;
+  expect(main.getAttribute("download")).toBe("KeyConnect-0.9.0-x64@keyconnect.example.com.AppImage");
+  expect(main.getAttribute("href")).not.toContain("@");
+  expect(byText("ol.path > li", /Open and sign in/)!.querySelector("a")!.textContent).toContain("Open in app");
+  expect(document.querySelector('#server-downloads a[download*="@"]')).toBeNull();
+  await click(byText('[data-action="dl-os"]', "macOS"));
+  expect(text()).toContain("drag KeyConnect to Applications");
+  ua("Mozilla/5.0 (Linux; Android 14; Pixel 8)");
+  await open("/download");
+  expect(steps()).toEqual([]);
+  expect(byText("a", "Open in app")).toBeNull(); // no app on a phone
+  await click(byText('[data-action="dl-os"]', "macOS"));
+  expect(steps()).toHaveLength(3);
+  expect(byText("a", "Open in app")).toBeNull();
+});
+
+test("Linux: how to start the AppImage in one line, and the .deb as a second button; first where the browser says Debian or Ubuntu", async () => {
+  ua("Mozilla/5.0 (X11; Linux x86_64)");
+  await open("/download");
+  expect(byText("ol.path > li", /Install/)!.textContent).toContain("right-click the file, choose Properties, allow it to run as a program");
+  expect(byText("a.btn", "Download the .deb (Debian, Ubuntu)")?.getAttribute("href")).toContain("keyconnect_0.9.0_amd64.deb");
+  ua("Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0");
+  await open("/download");
+  expect(byText("a.btn", "Download for Linux")?.getAttribute("href")).toContain("keyconnect_0.9.0_amd64.deb");
+  expect(byText("a.btn", "Download the AppImage")?.getAttribute("href")).toContain("KeyConnect-0.9.0-x64.AppImage");
+});
+
+test("API access without a usable account in the group: No models yet and what to do", async () => {
+  await open("/api-access", { access: { base_url: "https://kc.test.example/v1", key_prefix: "sk-kc-", chat_completions_families: [], has_models: false } });
+  expect(byText(".alert", /No models yet/)!.textContent).toContain("Connect an account in the desktop app, or ask your group to share one.");
+  await open("/api-access");
+  expect(text()).not.toContain("No models yet");
+});
+
+test("E420 Open in app carries the server address and a short code of who is signed in here, no name, email or id", async () => {
   ua("Mozilla/5.0 (X11; Linux x86_64)");
   await open("/download", { access: { base_url: "https://kc.test.example/v1", key_prefix: "sk-kc-", chat_completions_families: [] } });
-  expect(text()).toContain(DOWNLOADS.gpg_fingerprint);
-  expect(byText("a", "Open in app")?.getAttribute("href")).toBe("keyconnect://open?server=https://kc.test.example");
+  expect(byText("a", "Open in app")?.getAttribute("href")).toBe("keyconnect://open?server=https://kc.test.example&who=447f82267460"); // the same vector in client/src-tauri/tests/rules.rs
 });
 
-test("Verify panel of an unsigned release (v0.1.1): no signing claims, no empty fingerprint or key, a SHA256SUMS check", async () => {
-  const unsigned = { ...DOWNLOADS, gpg_fingerprint: "", installers: DOWNLOADS.installers.map((i) => ({ ...i, signature_url: null })) };
-  await open("/download", { downloads: unsigned });
-  expect(text()).not.toMatch(/are signed|carry GPG signatures/);
-  expect(text()).not.toContain("GPG key fingerprint");
-  expect(byText("a", "Public key")).toBeFalsy();
-  expect(text()).toContain("sha256sum -c --ignore-missing SHA256SUMS");
-  expect(text()).toContain("shasum -a 256 -c --ignore-missing SHA256SUMS");
-});
-
-test("Verify panel of a GPG-signed release: fingerprint, public key and gpg commands", async () => {
+test("no checksums, keys or verify commands on the page (they are in the docs)", async () => {
   await open("/download");
-  expect(text()).not.toMatch(/macOS and Windows installers are signed/);
-  expect(text()).toContain("GPG key fingerprint");
-  expect(byText("a", "Public key")).toBeTruthy();
-  expect(text()).toContain("gpg --verify keyconnect_0.9.0_amd64.deb.asc keyconnect_0.9.0_amd64.deb");
+  expect(text()).not.toMatch(/SHA256SUMS|gpg|fingerprint|Verify your download/i);
 });
 
 test("Server section: bundle through a signed URL with its install line, offline image sets per CPU from the release", async () => {
@@ -262,9 +307,8 @@ test("Server section: bundle through a signed URL with its install line, offline
     expect.stringContaining("/releases/download/v0.9.0/keyconnect-server-images-0.9.0-amd64.tar.gz"),
     expect.stringContaining("/releases/download/v0.9.0/keyconnect-server-images-0.9.0-arm64.tar.gz"),
   ]);
-  expect(panel.textContent).toContain("deploy.sh");
-  expect(panel.textContent).toContain("KEYCONNECT_OFFLINE_IMAGES");
-  expect(panel.textContent).not.toContain("install.sh");
+  expect(panel.querySelector(".copyable")).toBeNull(); // no commands: the bundle and the deploy guide have them
+  expect(panel.textContent).not.toMatch(/tar -xzf|KEYCONNECT_/);
 });
 
 test("Server section absent when the release has no server files", async () => {

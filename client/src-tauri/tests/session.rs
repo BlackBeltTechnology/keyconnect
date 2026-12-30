@@ -1,7 +1,8 @@
 //! L1 tests of the connect / sign-in / sign-out flows against a mock server and Keycloak
 //! (tasks 12.3; client halves of 12.9, 12.66, 12.75).
 
-use keyconnect_desktop::session::{self, ConnectError};
+use keyconnect_desktop::config::Why;
+use keyconnect_desktop::session::{self, ConnectError, SignInError};
 use keyconnect_desktop::tokens::{MemoryStore, SecretStore};
 use std::sync::Arc;
 use wiremock::matchers::{method, path};
@@ -30,18 +31,39 @@ async fn unusable_config_starts_no_sign_in() {
         .mount(&server)
         .await;
     // wiremock serves http; discovery is given the origin as-is (normalise() is what refuses http).
-    assert!(matches!(
-        session::discover(&server.uri()).await,
-        Err(ConnectError::Unusable)
-    ));
-    assert!(matches!(
-        session::discover(&server.uri()).await,
-        Err(ConnectError::Unusable)
-    ));
-    assert!(matches!(
-        session::discover("http://127.0.0.1:9").await,
-        Err(ConnectError::Unusable)
-    ));
+    // Each answer says why (easy-first-sign-in D9).
+    for (uri, why) in [
+        (server.uri(), Why::Error(500)),
+        (server.uri(), Why::NotKeyConnect),
+        ("http://127.0.0.1:9".into(), Why::NoAnswer),
+        ("http://no-such-host.invalid".into(), Why::NotFound),
+    ] {
+        match session::discover(&uri).await {
+            Err(ConnectError::Unusable(w)) => assert_eq!(w, why, "{uri}"),
+            _ => panic!("{uri} was accepted"),
+        }
+    }
+}
+
+// A page that is not KeyConnect's (404), and a KeyConnect server reached under another address than its own.
+#[tokio::test]
+async fn other_websites_and_addresses_say_so() {
+    let server = MockServer::start().await;
+    let why = |r: Result<session::Discovered, ConnectError>| match r {
+        Err(ConnectError::Unusable(w)) => w,
+        _ => panic!("accepted"),
+    };
+    assert_eq!(
+        why(session::discover(&server.uri()).await),
+        Why::NotKeyConnect
+    );
+    let mut cfg = config(&server.uri());
+    cfg["issuer"] = "https://kc.example.com/auth/realms/keyconnect".into();
+    serve_config(&server, cfg).await;
+    assert_eq!(
+        why(session::discover(&server.uri()).await),
+        Why::OtherAddress
+    );
 }
 
 // Major mismatch and minAppVersion are reported, not hidden.
@@ -212,7 +234,9 @@ async fn pending_revoke_of_a_gone_session_is_done() {
     store.set("revoke@r", "rt").unwrap();
     Mock::given(method("POST"))
         .and(path(format!("{ISSUER_PATH}/protocol/openid-connect/token")))
-        .respond_with(ResponseTemplate::new(400))
+        .respond_with(
+            ResponseTemplate::new(400).set_body_json(serde_json::json!({"error": "invalid_grant"})),
+        )
         .mount(&server)
         .await;
     let p = PendingRevoke {
@@ -627,4 +651,197 @@ async fn sign_in_without_me_does_not_count() {
     assert!(si.me.is_err());
     assert_eq!(store.get("revoke@p").unwrap().as_deref(), Some("rt-new"));
     assert_eq!(store.get("refresh@a").unwrap().as_deref(), Some("rt-old"));
+}
+
+/// The browser tab's page for a sign-in whose token endpoint answers `token` and `/api/app/me` answers `me`.
+async fn browser_page(
+    token: ResponseTemplate,
+    me: ResponseTemplate,
+    query: &str,
+) -> (bool, String) {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(format!("{ISSUER_PATH}/protocol/openid-connect/token")))
+        .respond_with(token)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/app/me"))
+        .respond_with(me)
+        .mount(&server)
+        .await;
+    let cfg: keyconnect_desktop::api::PublicConfig =
+        serde_json::from_value(config(&server.uri())).unwrap();
+    let mut tab = None;
+    let query = query.to_string();
+    let r: Result<_, SignInError> = session::sign_in(
+        &server.uri(),
+        &cfg,
+        Arc::new(MemoryStore::default()),
+        "revoke@p",
+        "Mac",
+        false,
+        |authorize| {
+            let u = url::Url::parse(&authorize).unwrap();
+            let q: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
+            let cb = format!("{}?state={}&{query}", q["redirect_uri"], q["state"]);
+            tab = Some(tokio::spawn(async move {
+                reqwest::get(cb).await.unwrap().text().await.unwrap()
+            }));
+            Ok(())
+        },
+    )
+    .await;
+    (r.is_ok_and(|s| s.me.is_ok()), tab.unwrap().await.unwrap())
+}
+
+// easy-first-sign-in D10: the browser says "You're signed in" only when the app is; a failure shows there as well.
+#[tokio::test]
+async fn the_browser_page_waits_for_the_apps_outcome() {
+    let token = || {
+        ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({"access_token": "at", "expires_in": 300, "refresh_token": "rt"}),
+        )
+    };
+    let me = || {
+        ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "user_id": "u-ben", "name": "Ben", "email": null, "group": null, "group_state": "none", "notifications": {}
+        }))
+    };
+    let (ok, page) = browser_page(token(), me(), "code=c").await;
+    assert!(ok && page.contains("You&#39;re signed in") && page.contains("Go back to KeyConnect"));
+    let refused =
+        ResponseTemplate::new(400).set_body_json(serde_json::json!({"error": "invalid_grant"}));
+    for (token, me, query, text) in [
+        (
+            token(),
+            ResponseTemplate::new(500),
+            "code=c",
+            session::SIGN_IN_FAILED,
+        ),
+        (
+            ResponseTemplate::new(503),
+            me(),
+            "code=c",
+            session::SIGN_IN_FAILED,
+        ),
+        (refused, me(), "code=c", session::SIGN_IN_REFUSED),
+        (
+            token(),
+            me(),
+            "error=access_denied",
+            session::SIGN_IN_REFUSED,
+        ),
+    ] {
+        let (ok, page) = browser_page(token, me, query).await;
+        assert!(!ok);
+        assert!(
+            page.contains("Not signed in") && page.contains(text),
+            "{page}"
+        );
+        assert!(!page.contains("You&#39;re signed in"));
+    }
+}
+
+/// A keychain that reads (empty) but refuses every write, like a locked gnome-keyring whose prompt was ignored.
+struct RefusesWrites;
+impl SecretStore for RefusesWrites {
+    fn get(&self, _: &str) -> Result<Option<String>, StoreError> {
+        Ok(None)
+    }
+    fn set(&self, _: &str, _: &str) -> Result<(), StoreError> {
+        Err(StoreError("the keychain did not answer".into()))
+    }
+    fn delete(&self, _: &str) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
+// fix-linux-desktop-issues 1.3 / desktop-client "Keychain write fails": the sign-in still finishes, signed in with the
+// token in memory only (`remembered` false: the shell shows NOT_REMEMBERED), and becoming an account keeps it so.
+#[tokio::test]
+async fn a_failed_keychain_write_ends_the_sign_in_memory_only() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(format!("{ISSUER_PATH}/protocol/openid-connect/token")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({"access_token": "at", "expires_in": 300, "refresh_token": "rt"}),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/app/me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "user_id": "u-nina", "name": "Nina Berg", "email": null, "group": null,
+            "group_state": "none", "notifications": {}
+        })))
+        .mount(&server)
+        .await;
+    let cfg: keyconnect_desktop::api::PublicConfig =
+        serde_json::from_value(config(&server.uri())).unwrap();
+    let open = move |authorize: String| {
+        let u = url::Url::parse(&authorize).unwrap();
+        let q: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
+        tokio::spawn(async move {
+            let cb = format!("{}?state={}&code=c", q["redirect_uri"], q["state"]);
+            reqwest::get(cb).await.unwrap();
+        });
+        Ok(())
+    };
+    let si = session::sign_in(
+        &server.uri(),
+        &cfg,
+        Arc::new(RefusesWrites),
+        "revoke@p",
+        "Laptop",
+        false,
+        open,
+    )
+    .await
+    .expect("a failed keychain write must not fail the sign-in");
+    assert_eq!(si.me.unwrap().user_id, "u-nina");
+    assert!(si.conn.tokens.has_session().await);
+    assert!(!si.conn.tokens.remembered());
+    assert!(!si.conn.tokens.rekey("refresh@a").await);
+    assert!(!si.conn.tokens.remembered());
+    assert_eq!(si.conn.tokens.refresh_token().await.as_deref(), Some("rt"));
+}
+
+// fix-linux-desktop-issues 1.4: revokes left by failed sign-ins (issue #3) are cleared by the start-up pass: one whose
+// token never reached the keychain, one whose session the server already ended, one past the 30-day give-up. The
+// in-flight sign-in's own revoke is skipped.
+#[tokio::test]
+async fn start_up_pass_clears_three_stale_revokes() {
+    use keyconnect_desktop::settings::PendingRevoke;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(format!("{ISSUER_PATH}/protocol/openid-connect/token")))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(&server)
+        .await;
+    let now = 100 * 24 * 3600;
+    let rec = |server: &str, since: i64| PendingRevoke {
+        server: server.into(),
+        issuer: format!("{server}{ISSUER_PATH}"),
+        client_id: "kc-desktop".into(),
+        since,
+    };
+    let pending: std::collections::BTreeMap<String, PendingRevoke> = [
+        ("a".to_string(), rec(&server.uri(), now - 60)),
+        ("b".to_string(), rec(&server.uri(), now - 60)),
+        ("c".to_string(), rec("https://gone.example.com", 0)),
+        ("d".to_string(), rec(&server.uri(), now)),
+    ]
+    .into();
+    let store: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
+    store.set("revoke@b", "rt-b").unwrap();
+    store.set("revoke@c", "rt-c").unwrap();
+    store.set("revoke@d", "rt-d").unwrap();
+    let skip = ["d".to_string()].into();
+    let mut done = session::revoke_pass(&pending, &skip, store.clone(), now).await;
+    done.sort();
+    assert_eq!(done, ["a", "b", "c"]);
+    assert_eq!(store.get("revoke@b").unwrap(), None);
+    assert_eq!(store.get("revoke@c").unwrap(), None);
+    assert_eq!(store.get("revoke@d").unwrap().as_deref(), Some("rt-d"));
 }

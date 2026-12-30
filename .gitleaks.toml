@@ -15,6 +15,13 @@ paths = [
   '''tests/spikes/protocol/captures/.*''',                       # removed spike captures (still in history): fake keys
   '''tests/conformance/fixtures/clients/.*''',                  # recorded client requests (prompt_cache_key ids)
   '''server/api/src/keyconnect_api/accounts/providers/gemini\.json''',  # Gemini CLI's public installed-app client
+  '''tests/e2e/pages\.visual\.spec\.ts''',  # invented invite-link token (join page fixture)
+  '''tests/e2e/group-admin\.spec\.ts''',  # same
+  '''server/web/src/__tests__/group\.test\.ts''',  # same
+  '''server/api/tests/unit/groupadmin/test_invite_links\.py''',  # invented invite-link token
+  '''tests/e2e/plugin-fake\.ts''',  # fake plugin API: invented temporary passwords
+  '''tests/integration/test_membership_suspend\.py''',  # invented password of a throwaway test user
 ]
 # the edge-contract body-cap probes: `declared=t.cap_default` (a byte count, not a key)
-regexes = ['''declared=t\.cap_(default|inference)''']
+# invented egress-header value of the Models page tests
+regexes = ['''declared=t\.cap_(default|inference)''', '''egress-7f2c-91aa-0b3d''']

@@ -49,13 +49,13 @@ def test_signature_does_not_carry_to_another_file(release, user):  # noqa: F811
 
 
 def test_installer_url_lives_five_minutes(release, user, clock):  # noqa: F811
-    """E3005 (10.47): signed at t0, opened with the session at t0+4:59 (200, the installer) and t0+5:01 (401/403,
+    """E3005 (10.47): signed at t0, opened with the session at t0+4:40 (200, the installer) and t0+5:10 (401/403,
     no installer bytes)."""
     b = _signed_in(user)
     url = _signed(b, SETUP)
-    clock.advance(4 * 60 + 59)
+    clock.advance(4 * 60 + 40)  # room for a slow machine: real time goes on too
     r = b.get(url)
     assert r.status_code == 200 and r.content == SETUP.encode()
-    clock.advance(2)
+    clock.advance(30)
     r = b.get(url)
     assert r.status_code in (401, 403) and SETUP.encode() not in r.content

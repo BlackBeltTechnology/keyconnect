@@ -42,3 +42,13 @@ def connect_sync(redis_url: str | None = None, timeout_s: float = COMMAND_TIMEOU
     return redis.Redis.from_url(
         redis_url or url(), decode_responses=True, socket_timeout=timeout_s, socket_connect_timeout=timeout_s
     )
+
+
+async def publish(r: redis.asyncio.Redis, channel: str, payload: str) -> None:
+    """PUBLISH, repeated once on a connection that died while idle (redis-kc restarted): revokes and role changes must
+    reach every replica, and hearing them twice is harmless. The clients retry nothing else (a repeated reservation
+    could count twice)."""
+    try:
+        await r.publish(channel, payload)
+    except redis.exceptions.ConnectionError:  # the client dropped that connection: this one is new
+        await r.publish(channel, payload)

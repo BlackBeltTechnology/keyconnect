@@ -14,7 +14,9 @@ Re-check on every LiteLLM bump; the conformance suite covers the behaviour.
   `async_post_call_streaming_deployment_hook` (:355) (raw upstream answers and events: unrepresentable items,
   provider failures), `async_pre_call_deployment_hook` (:280) (after the strategy chose the deployment, before
   the call; called from `utils.py` `async_pre_call_deployment_hook` for `acompletion`, `aresponses`,
-  `anthropic_messages`: Claude Code compat) and `log_post_api_call` (:145) (raw provider answer or stream parser). Loaded via
+  `anthropic_messages`: Claude Code compat, then Anthropic prompt caching), `async_post_call_response_headers_hook` (:446) (extra
+  client response headers, called by the proxy before the first streamed chunk: Anthropic's
+  `anthropic-ratelimit-unified-*` usage headers) and `log_post_api_call` (:145) (raw provider answer or stream parser). Loaded via
   `litellm_settings.callbacks: <module>.<instance>` (`proxy/proxy_server.py` `get_instance_fn`).
 - **Routing strategy:** `types/router.py:1151` `CustomRoutingStrategyBase`
   (`async_get_available_deployment`, `get_available_deployment`); installed with
@@ -41,6 +43,17 @@ Re-check on every LiteLLM bump; the conformance suite covers the behaviour.
   `reasoning_items.py` (`encode_thinking_blocks` / `decode_thinking_blocks`) and
   `transformation.py` (~:1735) carry signed `thinking_blocks` in `encrypted_content` and restore
   their order. Basis of design D2.
+- **UI plugin (KeyConnect workspace):** `proxy/plugin_routes.py` `register_plugins_from_config` reads
+  `general_settings.plugins` (`os.environ/` resolved like any config value); KeyConnect registers one plugin
+  `keyconnect` with `url: os.environ/KC_PLUGIN_URL` (`https://gateway.<domain>/kc-plugin`) and no `plugin_key`
+  (`/plugin-proxy` unused). The UI frames the URL and posts `{type: "litellm-auth", session_claim}`; the claim comes
+  from `GET /api/plugins/auth-token`, a 30 s Fernet token keyed `HMAC-SHA256(LITELLM_SALT_KEY, plugin)`
+  (`_plugin_fernet`, :141). `LITELLM_SALT_KEY` also encrypts stored credentials (`common_utils/encrypt_decrypt_utils.py`
+  `get_salt_key`: falls back to the master key), so it never changes. keyconnect-api holds only the derived key
+  (`KC_PLUGIN_AUTH_KEY`). The workspace choice is `localStorage["litellm_plugin_mode"]` (UI chunk `0s3qnzd8b57y0.js`,
+  default `ai-gateway`; built-in entries `ai-gateway`, `chat`, `moyai`); `ROOT_REDIRECT_URL` sends `/` to KeyConnect's
+  start page. Conformance: `tests/conformance/test_plugin_registration.py`, `test_litellm_write_routes.py`. Design D7,
+  D8, D14 of change group-admins-and-admin-plugin; spike `spikes/s1-litellm-ui-plugin.md`.
 
 ## Not used, and why
 - `llms/claude_code/harness/`: runs the `claude` CLI per turn. That is client impersonation; it is

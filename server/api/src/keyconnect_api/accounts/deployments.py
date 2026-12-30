@@ -8,12 +8,13 @@ and the exchange's `api_base`. A refresh writes only `api_key` and `kc_token_exp
 (`supports_reasoning`) go into `model_info` at create.
 """
 
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..litellm_admin.client import LiteLLM
-from .definitions import Definition
+from .definitions import PRICE_PARAMS, Definition
 
 
 def deployment_id(account_id: str) -> str:
@@ -24,7 +25,7 @@ def model_info(
     *,
     dep_id: str,
     account_id: str,
-    owner: str,
+    owner: str | None,
     group: str | None,
     plan: str,
     status: str,
@@ -32,11 +33,12 @@ def model_info(
     token_expires_ms: int | None,
     paused_by: str | None = None,
     label: str | None = None,
+    shared_all: bool = False,
 ) -> dict[str, Any]:
     info: dict[str, Any] = {
         "id": dep_id,
         "kc_account": account_id,
-        "kc_owner": owner,
+        "kc_owner": owner or "",
         "kc_group": group or "",
         "kc_plan": plan,
         "kc_token_expires": token_expires_ms or 0,
@@ -45,6 +47,10 @@ def model_info(
     }
     if paused_by == "keyconnect":
         info["kc_paused_by"] = "keyconnect"
+    if shared_all:
+        info["kc_shared_all"] = True  # a provider shared with all groups (D18): no owner, no group
+    elif owner is None:
+        info["kc_managed"] = True  # a group account (D24), kept alive by the group's admins
     if label is not None:
         info["kc_label"] = label  # the owner's account name, for admins in the LiteLLM UI
     return info
@@ -53,13 +59,15 @@ def model_info(
 def litellm_params(
     d: Definition, api_key: str, api_base: str | None = None, extra: dict[str, str] | None = None
 ) -> dict[str, Any]:
-    """`extra`: the connect form's other LiteLLM params (AWS keys, Vertex credentials, api_version, api_base)."""
+    """`extra`: the connect form's other LiteLLM params (AWS keys, Vertex credentials, api_version, api_base); its
+    prices ($ per 1M tokens) become LiteLLM's custom price per token."""
     params: dict[str, Any] = {"model": d.deployment.litellm_model}
     if api_key:
         params["api_key"] = api_key
     if d.deployment.custom_llm_provider:
         params["custom_llm_provider"] = d.deployment.custom_llm_provider
-    params.update({k: v for k, v in (extra or {}).items() if k not in ("model", "api_key")})
+    params.update({k: v for k, v in (extra or {}).items() if k not in ("model", "api_key", *PRICE_PARAMS)})
+    params.update({p: float(Decimal(extra[f]) / 1_000_000) for f, p in PRICE_PARAMS.items() if extra and f in extra})
     base = api_base or params.get("api_base") or d.deployment.api_base
     if base:
         params["api_base"] = base
@@ -74,8 +82,10 @@ def new_body(
     info: dict[str, Any],
     api_base: str | None = None,
     extra: dict[str, str] | None = None,
+    route: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    params = litellm_params(d, api_key, api_base, extra)
+    """`route`: the route settings' params (`route_settings.deployment_params`: timeouts, `extra_headers`)."""
+    params = {**litellm_params(d, api_key, api_base, extra), **(route or {})}
     model_info = {**d.deployment.model_info, **info}
     urls = sorted(k for k, v in (extra or {}).items() if str(v).startswith(("http://", "https://")))
     if urls:
@@ -92,6 +102,11 @@ def token_body(dep_id: str, api_key: str, token_expires_ms: int | None) -> dict[
 
 def state_body(dep_id: str, fields: dict[str, Any]) -> dict[str, Any]:
     return {"model_info": {"id": dep_id, **fields}, "litellm_params": {}}
+
+
+def params_body(dep_id: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Route settings into a live deployment; `/model/update` merges, so `extra_headers` goes whole."""
+    return {"model_info": {"id": dep_id}, "litellm_params": params}
 
 
 async def create(session: AsyncSession, ll: LiteLLM, dep_id: str, body: dict[str, Any]) -> None:

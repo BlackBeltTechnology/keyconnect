@@ -1,12 +1,12 @@
 {
   "realm": "keyconnect",
-  "displayName": "KeyConnect",
+  "displayName": "KeyConnect (${KC_REALM_DOMAIN})",
   "enabled": true,
   "sslRequired": "external",
-  "registrationAllowed": false,
+  "registrationAllowed": true,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
-  "resetPasswordAllowed": true,
+  "resetPasswordAllowed": false,
   "rememberMe": true,
   "bruteForceProtected": true,
   "permanentLockout": false,
@@ -20,8 +20,10 @@
   "ssoSessionMaxLifespan": 2592000,
   "ssoSessionIdleTimeoutRememberMe": 2592000,
   "ssoSessionMaxLifespanRememberMe": 2592000,
+  "offlineSessionIdleTimeout": 7776000,
+  "offlineSessionMaxLifespanEnabled": false,
   "revokeRefreshToken": true,
-  "refreshTokenMaxReuse": 0,
+  "refreshTokenMaxReuse": 1,
   "eventsEnabled": true,
   "eventsExpiration": 2592000,
   "enabledEventTypes": [
@@ -31,44 +33,10 @@
   "adminEventsEnabled": true,
   "adminEventsDetailsEnabled": true,
   "eventsListeners": [
-    "jboss-logging",
-    "keyconnect-events"
+    "jboss-logging"
   ],
   "loginTheme": "keyconnect",
-  "roles": {
-    "realm": [
-      {
-        "name": "keyconnect-admin",
-        "description": "KeyConnect admin: All groups metrics, LiteLLM admin site, people and groups in this realm",
-        "composite": true,
-        "composites": {
-          "client": {
-            "realm-management": [
-              "manage-users",
-              "view-users",
-              "query-groups",
-              "query-users"
-            ]
-          }
-        }
-      }
-    ]
-  },
-  "groups": [],
   "users": [
-    {
-      "username": "service-account-kc-sync",
-      "enabled": true,
-      "serviceAccountClientId": "kc-sync",
-      "clientRoles": {
-        "realm-management": [
-          "view-users",
-          "query-groups",
-          "query-users",
-          "view-realm"
-        ]
-      }
-    },
     {
       "username": "service-account-kc-sessions",
       "enabled": true,
@@ -76,7 +44,8 @@
       "clientRoles": {
         "realm-management": [
           "manage-users",
-          "view-users"
+          "view-users",
+          "view-events"
         ]
       }
     }
@@ -112,7 +81,8 @@
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "${KC_REALM_PUBLIC_URL}/*",
         "backchannel.logout.url": "http://keyconnect-api:8000/api/keycloak/backchannel-logout",
-        "backchannel.logout.session.required": "true"
+        "backchannel.logout.session.required": "true",
+        "default.acr.values": "pwd"
       }
     },
     {
@@ -143,7 +113,8 @@
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://127.0.0.1/*"
+        "post.logout.redirect.uris": "http://127.0.0.1/*",
+        "default.acr.values": "pwd"
       }
     },
     {
@@ -172,7 +143,8 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "backchannel.logout.url": "http://keyconnect-api:8000/api/keycloak/backchannel-logout",
-        "backchannel.logout.session.required": "true"
+        "backchannel.logout.session.required": "true",
+        "default.acr.values": "pwd"
       }
     },
     {
@@ -188,25 +160,10 @@
       "redirectUris": [
         "${KC_REALM_SCHEME}://gateway.${KC_REALM_HOST}/sso/callback"
       ],
-      "webOrigins": []
-    },
-    {
-      "clientId": "kc-sync",
-      "name": "KeyConnect membership sync (service account)",
-      "enabled": true,
-      "protocol": "openid-connect",
-      "publicClient": false,
-      "secret": "${KEYCLOAK_SYNC_CLIENT_SECRET}",
-      "standardFlowEnabled": false,
-      "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": true,
-      "defaultClientScopes": [
-        "basic",
-        "roles",
-        "kc-admin-api"
-      ],
-      "fullScopeAllowed": true
+      "webOrigins": [],
+      "attributes": {
+        "default.acr.values": "pwd"
+      }
     },
     {
       "clientId": "kc-sessions",
@@ -235,6 +192,7 @@
     "acr.loa.map": "{\"pwd\": 1, \"mfa\": 2}"
   },
   "browserFlow": "keyconnect browser",
+  "registrationFlow": "keyconnect registration",
   "authenticationFlows": [
     {
       "alias": "keyconnect browser",
@@ -310,44 +268,6 @@
           "userSetupAllowed": false,
           "autheticatorFlow": false,
           "authenticator": "auth-username-password-form"
-        },
-        {
-          "requirement": "CONDITIONAL",
-          "priority": 30,
-          "userSetupAllowed": false,
-          "autheticatorFlow": true,
-          "flowAlias": "keyconnect level 1 otp"
-        }
-      ]
-    },
-    {
-      "alias": "keyconnect level 1 otp",
-      "description": "",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": false,
-      "authenticationExecutions": [
-        {
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "userSetupAllowed": false,
-          "autheticatorFlow": false,
-          "authenticator": "conditional-user-configured"
-        },
-        {
-          "requirement": "REQUIRED",
-          "priority": 15,
-          "userSetupAllowed": false,
-          "autheticatorFlow": false,
-          "authenticator": "conditional-credential",
-          "authenticatorConfig": "keyconnect-no-passkey"
-        },
-        {
-          "requirement": "REQUIRED",
-          "priority": 20,
-          "userSetupAllowed": false,
-          "autheticatorFlow": false,
-          "authenticator": "auth-otp-form"
         }
       ]
     },
@@ -474,6 +394,77 @@
           "authenticator": "auth-otp-form"
         }
       ]
+    },
+    {
+      "alias": "keyconnect registration",
+      "description": "Sign-up; the password just chosen counts as level 1, so a passkey can be added without typing it again",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "autheticatorFlow": true,
+          "authenticator": "registration-page-form",
+          "flowAlias": "keyconnect registration form"
+        },
+        {
+          "requirement": "CONDITIONAL",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "autheticatorFlow": true,
+          "flowAlias": "keyconnect registration level 1"
+        }
+      ]
+    },
+    {
+      "alias": "keyconnect registration form",
+      "description": "",
+      "providerId": "form-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "registration-user-creation"
+        },
+        {
+          "requirement": "REQUIRED",
+          "priority": 50,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "registration-password-action"
+        }
+      ]
+    },
+    {
+      "alias": "keyconnect registration level 1",
+      "description": "",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "keyconnect-registration-loa1"
+        },
+        {
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "allow-access-authenticator"
+        }
+      ]
     }
   ],
   "authenticatorConfig": [
@@ -489,13 +480,6 @@
       "config": {
         "loa-condition-level": "2",
         "loa-max-age": "0"
-      }
-    },
-    {
-      "alias": "keyconnect-no-passkey",
-      "config": {
-        "credentials": "webauthn-passwordless",
-        "included": "false"
       }
     },
     {
@@ -518,6 +502,13 @@
         "credentials": "webauthn-passwordless##otp",
         "included": "false"
       }
+    },
+    {
+      "alias": "keyconnect-registration-loa1",
+      "config": {
+        "loa-condition-level": "1",
+        "loa-max-age": "36000"
+      }
     }
   ],
   "components": {
@@ -527,10 +518,12 @@
         "subComponents": {},
         "config": {
           "kc.user.profile.config": [
-            "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"email\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"firstName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"lastName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"keyconnect.homeGroup\",\"displayName\":\"KeyConnect home group\",\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"validations\":{\"length\":{\"max\":255}},\"multivalued\":false,\"annotations\":{\"inputHelperTextBefore\":\"Only for users in more than one group: the path of their home group, e.g. /platform. Their other groups become ask-only.\"}}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}]}"
+            "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"Username\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"Email\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"First name\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"Last name\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"keyconnect.homeGroup\",\"displayName\":\"KeyConnect home group\",\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"validations\":{\"length\":{\"max\":255}},\"multivalued\":false,\"annotations\":{\"inputHelperTextBefore\":\"Only for users in more than one group: the path of their home group, e.g. /platform. Their other groups become ask-only.\"}}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}]}"
           ]
         }
       }
     ]
-  }
+  },
+  "registrationEmailAsUsername": true,
+  "verifyEmail": false
 }

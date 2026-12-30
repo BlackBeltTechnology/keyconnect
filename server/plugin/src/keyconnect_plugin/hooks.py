@@ -20,10 +20,11 @@ import contextlib
 import json
 import logging
 import os
+import re
 import sys
 import time
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from litellm.integrations.custom_logger import CustomLogger
@@ -40,6 +41,7 @@ from keyconnect_plugin import (
     logscrub,
     quota,
     quota_headers,
+    ratelimit_headers,
     readiness,
     routing,
     servedmap,
@@ -47,7 +49,7 @@ from keyconnect_plugin import (
     state,
     thinking_guard,
 )
-from keyconnect_plugin.compat import claude_code
+from keyconnect_plugin.compat import claude_code, prompt_cache
 from keyconnect_plugin.events import (
     REQUEST_STREAM,
     SIGNAL_STREAM,
@@ -69,6 +71,7 @@ thinking_guard.install()  # D2: no stripped-thinking retry inside LiteLLM's /v1/
 signature_guard.install()  # D2: a /v1/messages thinking block opens unsigned, its signature sent once (GEM-6)
 logscrub.install()  # WP-websec: provider error text (may echo the prompt) out of every log line (E165)
 CTX_MAX_AGE_S = 3600
+DATED = re.compile(r"^(.+)-(\d{8}|\d{4}-\d{2}-\d{2})$")  # a dated snapshot of an alias (`claude-haiku-4-5-20251001`)
 COMPAT_TTL_S = 5.0  # `kc:cfg:compat` re-read interval: a config change applies without reconnecting accounts
 STREAM_TOTAL_S = 600  # cooldown rules: a stream longer than this is a provider timeout (first byte: stream_timeout)
 REFRESH_ASK_TTL_S = 60
@@ -177,6 +180,10 @@ class KeyConnectHandler(CustomLogger):
         self.base_hosts: list[str] = []  # last `kc:cfg:base_hosts` read (redis-kc down: the last one)
         self.compat = claude_code.Settings()  # last good `kc:cfg:compat` (none mirrored yet: the defaults, on)
         self.compat_read = 0.0
+        self.short_names: dict[str, str] = {}  # last good `kc:cfg:short_names` (realm admins' short names)
+        self.short_read = 0.0
+        self.model_settings: dict[str, dict] = {}  # last good `kc:cfg:model_settings` (realm admins' timeouts, D28)
+        self.model_settings_read = 0.0
 
     # ------------------------------------------------------------------ plumbing
     @property
@@ -248,7 +255,9 @@ class KeyConnectHandler(CustomLogger):
         if not user_id:
             raise failure.refusal(403, "keyconnect_forbidden", "This key does not belong to a KeyConnect user")
         if data.get("model") and "/" not in str(data["model"]):
-            data["model"] = bare_to_prefixed(str(data["model"]), _families())
+            short = (await self._short_names()).get(str(data["model"]))
+            data["model"] = short or bare_to_prefixed(str(data["model"]), _families())
+        await self._apply_timeouts(data)
         key_hash = str(getattr(user_api_key_dict, "api_key", None) or getattr(user_api_key_dict, "token", ""))
         await self._check_moved(data, str(user_id))
         conv = await self._conversation(data, key_hash)
@@ -341,9 +350,9 @@ class KeyConnectHandler(CustomLogger):
         for _ in range(RACE_TRIES):
             now = await self.now_ms()
             try:
-                decision = await self._decide(ctx, model, set(by_id), now, frozenset(excluded))
+                decision = await self._decide(ctx, model, by_id, now, frozenset(excluded))
             except LedgerUnavailable as e:
-                decision = self._decide_degraded(ctx, model, set(by_id), now, str(e), frozenset(excluded))
+                decision = self._decide_degraded(ctx, model, by_id, now, str(e), frozenset(excluded))
             if decision.refusal is not None:
                 if decision.refresh and decision.refusal.code == "keyconnect_no_room" and not ctx.refresh_waited:
                     # no other source can take it: wait for the refresh just asked for instead of refusing the
@@ -400,13 +409,15 @@ class KeyConnectHandler(CustomLogger):
         return None
 
     async def _decide(
-        self, ctx: Ctx, model: str, deployments: set[str], now: int, excluded: frozenset[str]
+        self, ctx: Ctx, model: str, by_id: dict[str, dict[str, Any]], now: int, excluded: frozenset[str]
     ) -> routing.Decision:
+        deployments = set(by_id)
         caller = await state.load_caller(self.r, ctx.user_id)
         self._check_caller(caller)
         assert caller is not None
         ctx.group_id = caller.group_id
         snap = await state.load(self.r, caller, model, deployments, ctx.key_hash, ctx.conv, now)
+        snap = _with_prices(snap, by_id)
         ctx.pinned = ctx.pinned or snap.pin_account is not None
         decision = routing.decide(snap, model, deployments, now, excluded=excluded)
         if decision.refusal is not None and decision.refusal.code == "keyconnect_no_room":
@@ -418,7 +429,7 @@ class KeyConnectHandler(CustomLogger):
         return decision
 
     def _decide_degraded(
-        self, ctx: Ctx, model: str, deployments: set[str], now: int, why: str, excluded: frozenset[str]
+        self, ctx: Ctx, model: str, by_id: dict[str, dict[str, Any]], now: int, why: str, excluded: frozenset[str]
     ) -> routing.Decision:
         log.warning("keyconnect: redis-kc unavailable (%s); shared sources disabled, own accounts only", why)
         ctx.degraded = True
@@ -427,14 +438,18 @@ class KeyConnectHandler(CustomLogger):
             raise failure.refusal(503, "keyconnect_routing_unavailable", "KeyConnect routing is unavailable")
         self._check_caller(self.copy.users.get(ctx.user_id))
         ctx.group_id = snap.group_id
-        return routing.decide(snap, model, deployments, now, degraded=True, excluded=excluded)
+        return routing.decide(_with_prices(snap, by_id), model, set(by_id), now, degraded=True, excluded=excluded)
 
     @staticmethod
     def _check_caller(caller: state.Caller | None) -> None:
         if caller is None or not caller.enabled:
             raise failure.refusal(403, "keyconnect_forbidden", "This key does not belong to an active KeyConnect user")
         if caller.group_state != "one" or not caller.group_id:
-            raise failure.refusal(403, "keyconnect_group_required", "Your account needs exactly one group")
+            raise failure.refusal(
+                403,
+                "keyconnect_group_required",
+                "You need an invite to join KeyConnect. Ask a group admin for an invite link.",
+            )
 
     async def _commit(self, ctx: Ctx, choice: routing.Choice, now: int) -> None:
         a = choice.account
@@ -519,13 +534,19 @@ class KeyConnectHandler(CustomLogger):
         return True
 
     async def actual_cost(
-        self, account_id: str, request_id: str, usd: float, gift_id: str | None = None, now: int | None = None
+        self,
+        account_id: str,
+        request_id: str,
+        usd: float,
+        gift_id: str | None = None,
+        now: int | None = None,
+        shared_group: str | None = None,
     ) -> bool:
         """The provider reported a settled request's actual cost: it replaces the list price in the rolling spend
         (quota "Dollar gating uses list price in flight"); an `actual_cost` signal lets keyconnect-api update the
         request's `request_events` row. False when nothing changed (no settled spend, or
         already this cost)."""
-        if not await self.ledger.actual_cost(request_id, account_id, gift_id, usd):
+        if not await self.ledger.actual_cost(request_id, account_id, gift_id, usd, shared_group):
             return False
         ts = now if now is not None else await self.now_ms()
         await self._signal(Signal(SignalKind.ACTUAL_COST, account_id, ts, request_id=request_id, cost_actual_usd=usd))
@@ -611,14 +632,67 @@ class KeyConnectHandler(CustomLogger):
 
     # ------------------------------------------------------------------ Claude Code compat
     async def async_pre_call_deployment_hook(self, kwargs, call_type):
-        """After the strategy chose a deployment, before the call: Claude Code compat (one function)."""
+        """After the strategy chose a deployment, before the call: Claude Code compat, then prompt caching
+        (gateway-runtime "Prompt caching on every provider"; cache routing by the conversation key). Neither ever
+        blocks a request."""
+        out, ctx = None, None
         try:
             ctx = self.ctx.get(_call_id_of(kwargs))
             ua = ctx.client_ua if ctx is not None else _client_ua(kwargs)
-            return claude_code.apply(kwargs, call_type, {"user-agent": ua}, await self._compat_settings())
-        except Exception:  # compat never blocks a request
+            out = claude_code.apply(kwargs, call_type, {"user-agent": ua}, await self._compat_settings())
+        except Exception:
             log.warning("keyconnect: Claude Code compat skipped", exc_info=True)
-            return None
+        try:
+            conv = ctx.conv if ctx is not None else convkey.conv_hash(kwargs, "")
+            return prompt_cache.apply(out or kwargs, call_type, conv) or out
+        except Exception:
+            log.warning("keyconnect: prompt caching skipped", exc_info=True)
+            return out
+
+    async def _short_names(self) -> dict[str, str]:
+        """Short names set in the plugin's Models page (admin-plugin), re-read every `COMPAT_TTL_S`."""
+        if time.monotonic() - self.short_read >= COMPAT_TTL_S:
+            self.short_read = time.monotonic()
+            try:
+                raw = await self.r.get(keys.cfg_short_names())
+                value = json.loads(raw) if raw else {}
+                if isinstance(value, dict):
+                    self.short_names = {str(k): str(v) for k, v in value.items() if "/" in str(v)}
+            except ValueError as e:
+                log.error("keyconnect: kc:cfg:short_names invalid, keeping the last names: %s", e)
+            except Exception as e:  # redis-kc down: the last names
+                log.warning("keyconnect: kc:cfg:short_names unreadable (%s)", type(e).__name__)
+        return self.short_names
+
+    async def _apply_timeouts(self, data: dict) -> None:
+        """gateway-runtime "Admin timeouts applied per request" (design D28): a client's own timeouts are dropped, then
+        the model's settings (a dated snapshot takes its alias's) become request values, which LiteLLM ranks above the
+        route's deployment values and `router_settings`. The stream total cap (`STREAM_TOTAL_S`) stays in force."""
+        for k in ("timeout", "stream_timeout", "request_timeout"):
+            data.pop(k, None)
+        model = str(data.get("model") or "")
+        settings = await self._model_settings()
+        dated = DATED.match(model)
+        own = settings.get(model) or (settings.get(dated.group(1)) if dated else None) or {}
+        for k in ("timeout", "stream_timeout"):
+            if isinstance(own.get(k), int):
+                data[k] = own[k]
+
+    async def _model_settings(self) -> dict[str, dict]:
+        """`kc:cfg:model_settings`, re-read every `COMPAT_TTL_S`; redis-kc down or a bad value keeps the last."""
+        if time.monotonic() - self.model_settings_read >= COMPAT_TTL_S:
+            self.model_settings_read = time.monotonic()
+            try:
+                raw = await self.r.get(keys.cfg_model_settings())
+                value = json.loads(raw) if raw else {}
+                if not isinstance(value, dict):
+                    raise ValueError("not an object")
+                self.model_settings = {str(k): v for k, v in value.items() if isinstance(v, dict)}
+            except ValueError as e:
+                log.error("keyconnect: kc:cfg:model_settings invalid, keeping the last settings: %s", e)
+            except Exception as e:  # redis-kc down: the last settings
+                log.warning("keyconnect: kc:cfg:model_settings unreadable (%s)", type(e).__name__)
+        return self.model_settings
 
     async def _compat_settings(self) -> claude_code.Settings:
         if time.monotonic() - self.compat_read >= COMPAT_TTL_S:
@@ -716,6 +790,11 @@ class KeyConnectHandler(CustomLogger):
                 ctx.empty = True
             raise failure.refusal(502, guard.EMPTY_OUTPUT, guard.EMPTY_MESSAGE)
         return response
+
+    async def async_post_call_response_headers_hook(
+        self, data, user_api_key_dict, response, request_headers=None, litellm_call_info=None
+    ):
+        return ratelimit_headers.forward(data, response) or None
 
     async def async_post_call_streaming_iterator_hook(
         self, user_api_key_dict, response, request_data
@@ -866,12 +945,14 @@ class KeyConnectHandler(CustomLogger):
         a = choice.account
         usage = _usage(resp)
         cost = float(kwargs.get("response_cost") or 0.0)
-        guess = estimate_cost(ctx.model, usage)
+        if a.price is not None:  # entered for this server: counts for every model on it, also a free one
+            cost, guess, actual = usage["input"] * a.price[0] + usage["output"] * a.price[1], None, None
+        else:
+            guess, actual = estimate_cost(ctx.model, usage), _actual_cost(resp)
         if guess is not None:
             cost = guess
             ev["cost_estimate"] = True
-        actual = _actual_cost(resp)
-        weighted = _weighted(ctx.model, usage, cost)
+        weighted = _weighted(ctx.model, usage, cost, a.price)
         rate = min(a.windows, key=lambda w: w.length_s).rate if a.windows else None
         pct = quota.attribute_pct(weighted, rate) if a.unit == "pct" else None
         req = a.request_pct(ctx.model)
@@ -892,10 +973,21 @@ class KeyConnectHandler(CustomLogger):
             return ev
         spent = cost if actual is None else actual  # list price until the provider reports the actual cost
         await self.ledger.settle(
-            ctx.call_id, a.account_id, ctx.user_id, ctx.model, choice.gift_id, now, pct or 0.0, spent, weighted, cost
+            ctx.call_id,
+            a.account_id,
+            ctx.user_id,
+            ctx.model,
+            choice.gift_id,
+            now,
+            pct or 0.0,
+            spent,
+            weighted,
+            cost,
+            shared_group=choice.shared_group,
         )
         if pct:
-            field_name = "own" if choice.lane == "own" else choice.lane if choice.gift_id else f"spare:{ctx.user_id}"
+            by_lane = choice.lane == "own" or choice.gift_id or choice.shared_group is not None  # shared: per group
+            field_name = choice.lane if by_lane else f"spare:{ctx.user_id}"
             p = self.r.pipeline(transaction=False)
             for w in a.windows:
                 k = keys.attribution(account_id=a.account_id, window=w.name, reset_ms=str(w.reset_ms))
@@ -948,15 +1040,28 @@ def _get(obj: Any, name: str) -> Any:
     return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
 
 
-def _weighted(model: str, usage: dict[str, int], cost_usd: float) -> float:
+def _with_prices(snap: state.Snapshot, by_id: dict[str, dict[str, Any]]) -> state.Snapshot:
+    """The accounts whose deployment carries a price a person entered (own server; LiteLLM's custom price params)."""
+    for i, a in snap.accounts.items():
+        params = (by_id.get(a.deployment_id) or {}).get("litellm_params") or {}
+        p_in, p_out = params.get("input_cost_per_token"), params.get("output_cost_per_token")
+        if p_in is not None and p_out is not None:
+            snap.accounts[i] = replace(a, price=(float(p_in), float(p_out)))
+    return snap
+
+
+def _weighted(model: str, usage: dict[str, int], cost_usd: float, entered: tuple[float, float] | None = None) -> float:
     """Price-weighted tokens: the list cost in units of the model's input price, else plain tokens."""
     import litellm
 
     info = litellm.model_cost.get(model) or litellm.model_cost.get(model.split("/", 1)[-1]) or {}
-    price = float(info.get("input_cost_per_token") or 0)
+    price = entered[0] if entered else float(info.get("input_cost_per_token") or 0)
     if cost_usd > 0 and price > 0:
         return cost_usd / price
     return float(usage["input"] + usage["output"] + usage["cache_read"])
+
+
+OWN_PRICE = "kc-acct-"  # LiteLLM keeps a deployment's custom price under its id: it prices no other account
 
 
 def _priced(info: Any) -> bool:
@@ -991,7 +1096,7 @@ def _map_index() -> _MapIndex:
         for k, v in served.items():
             if "/" in k:
                 prefixed.setdefault(k.split("/", 1)[1], []).append(k)
-            if not _priced(v):
+            if not _priced(v) or k.startswith(OWN_PRICE):
                 continue
             price = float(v["input_cost_per_token"])
             fam = v.get("litellm_provider")
@@ -1056,9 +1161,23 @@ def _allow_code_assist_params(data: dict[str, Any]) -> None:
             return
 
 
+# LiteLLM runs these MCP tools itself (`litellm_proxy[/mcp/<server>]`, or a `.../mcp/<server>` URL it serves) with
+# the caller's key: its MCP servers are for realm admins on the admin host only (edge-route-contract).
+GATEWAY_MCP_URL = re.compile(r"^litellm_proxy(/|$)|^https?://.+/mcp/[^/]+/?$")
+GATEWAY_MCP_REFUSED = "MCP tools run by the gateway are for admins only"
+
+
+def _check_gateway_mcp(data: dict[str, Any]) -> None:
+    for tool in data.get("tools") or []:
+        if isinstance(tool, dict) and tool.get("type") == "mcp":
+            if GATEWAY_MCP_URL.match(str(tool.get("server_url") or "").strip()):
+                raise failure.refusal(400, "keyconnect_bad_request", GATEWAY_MCP_REFUSED)
+
+
 def _check_input(data: dict[str, Any]) -> None:
     """No silent drops: input types against the capability table (400 naming the type), then the ignorable-fields
-    allowlist (after the conversation key read `prompt_cache_key`)."""
+    allowlist (after the conversation key read `prompt_cache_key`). MCP tools LiteLLM would run are refused first."""
+    _check_gateway_mcp(data)
     family, dialect = _family_of(str(data.get("model") or "")), dialect_of(data)
     if family is None:
         return
@@ -1116,6 +1235,10 @@ def _actual_cost(resp: Any) -> float | None:
 
 
 def _usage(resp: Any) -> dict[str, int]:
+    """Input, output and cached input tokens. Cached (one figure for every provider, D5 of change
+    prompt-caching-all-providers): `prompt_tokens_details` / `input_tokens_details.cached_tokens` (LiteLLM maps
+    Anthropic, DeepSeek and Gemini there), else Anthropic's `cache_read_input_tokens`, DeepSeek's
+    `prompt_cache_hit_tokens`, Kimi's top-level `cached_tokens`."""
     u = _get(resp, "usage")
     if u is None:
         return {"input": 0, "output": 0, "cache_read": 0}
@@ -1132,7 +1255,7 @@ def _usage(resp: Any) -> dict[str, int]:
     return {
         "input": n("prompt_tokens", "input_tokens"),
         "output": n("completion_tokens", "output_tokens"),
-        "cache_read": cached or n("cache_read_input_tokens"),
+        "cache_read": cached or n("cache_read_input_tokens", "prompt_cache_hit_tokens", "cached_tokens"),
     }
 
 

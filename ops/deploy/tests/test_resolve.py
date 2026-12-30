@@ -173,6 +173,15 @@ def test_required_setting_missing(make_setup):
         resolve.plan(p)
 
 
+def test_empty_setting_with_warn_empty_is_a_warning(make_setup, monkeypatch):
+    """keyconnect-owns-membership 2.2: a setting may warn when left empty (first admin email) without failing."""
+    extra = '[settings.FIRST]\ndefault = ""\nwarn_empty = "nobody becomes the first admin"\n'
+    p = make_setup({"m": module_toml("m", extra=extra)})
+    assert "FIRST is not set: nobody becomes the first admin" in resolve.plan(p).warnings
+    monkeypatch.setenv("FIRST", "alice@example.com")
+    assert not [w for w in resolve.plan(p).warnings if "FIRST" in w]
+
+
 def test_conflicting_module_defaults(make_setup):
     p = make_setup(
         {
@@ -287,3 +296,11 @@ def test_trusted_proxies_normal_lists_pass(make_setup, monkeypatch):
     p = make_setup({"m": module_toml("m", extra='[settings.KEYCONNECT_TRUSTED_PROXIES]\ndefault = ""\n')})
     monkeypatch.setenv("KEYCONNECT_TRUSTED_PROXIES", "10.0.0.0/8, 172.31.250.0/24 lb.corp.internal,fd00::/16")
     assert resolve.plan(p).settings["KEYCONNECT_TRUSTED_PROXIES"]
+
+
+def test_required_setting_missing_adds_the_modules_missing_hint(make_setup):
+    """A module says what to set when a required setting is missing (e.g. an upgrade that must reuse a value)."""
+    extra = '[settings.SALT]\nrequired = true\nmissing_hint = "upgrading: set SALT to the value of MASTER"\n'
+    p = make_setup({"m": module_toml("m", extra=extra)})
+    with pytest.raises(DeployError, match=r"SALT is required by module m .* upgrading: set SALT to the value of"):
+        resolve.plan(p)

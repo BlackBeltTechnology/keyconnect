@@ -59,6 +59,7 @@ export type Expect = {
   spareText: string | null; // "<N> accounts" in the queue
   low: string | null; // running low banner
   ownBadge: string | null; // first own account's badge or sub line
+  relogin: boolean; // first own account needs sign-in: "Sign in again" on the closed row, last known usage kept (9.11)
   receivedDanger: boolean;
   asksCount: string | null;
   fiveAsks: boolean;
@@ -138,7 +139,8 @@ export function concretize(w: World): { fx: Fx; expect: Expect; look: { look: st
     chain: hasAny || s > 0,
     spareText: hasAny || s > 0 ? `${s} ${s === 1 ? "account" : "accounts"}` : null,
     low: low && low.kind === "low" ? `${leftPct}% left this week` : null,
-    ownBadge: n === 0 ? null : { needs_login: "Sign in again", paused: "Paused by an admin", unknown: "Usage unknown, shared use paused", active: null }[w.ownState],
+    relogin: n > 0 && w.ownState === "needs_login",
+    ownBadge: n === 0 ? null : { needs_login: "Signed out", paused: "Paused by an admin", unknown: "Usage unknown, shared use paused", active: null }[w.ownState],
     receivedDanger: w.received === "almost_gone",
     asksCount: incoming.length ? "1" : null,
     fiveAsks: w.outOpen === "5",

@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Account, Gift, Group, User
+from ..identity import store as identity_store
 from . import notify, queue, rules, store
 
 log = logging.getLogger("keyconnect.sharing")
@@ -91,17 +92,22 @@ async def spare(
             .order_by(Account.connected_at, Account.id)
         )
     ).scalars()
-    accounts = [a for a in rows if await store.group_of(session, a.owner_id) == group_id]
-    people = await store.people(session, {a.owner_id for a in accounts})
+    # personal accounts only (`owner_id != user_id` is never true for a group account's NULL owner)
+    accounts = [
+        (a, a.owner_id)
+        for a in rows
+        if a.owner_id is not None and await store.group_of(session, a.owner_id) == group_id
+    ]
+    people = await store.people(session, {owner for _, owner in accounts})
     out: list[dict[str, Any]] = []
-    for a in accounts:
+    for a, owner in accounts:
         signed_out = a.status == "needs_login"
         out.append(
             {
                 "account_id": a.id,
                 "label": a.label,
                 "provider_name": await store.provider_name(session, a),
-                "owner": people[a.owner_id],
+                "owner": people[owner],
                 "left_pct": None if signed_out else spare_left(snap.accounts.get(str(a.id)), now_ms),
                 "needs_sign_in": signed_out,
             }
@@ -125,27 +131,27 @@ async def check(session: AsyncSession, r: aioredis.Redis, now_ms: int) -> int:
     started = time.monotonic()
     users = (
         await session.execute(
-            select(User)
+            select(User, identity_store.home_of())
             .where(
-                User.enabled.is_(True),
-                User.group_state == "one",
+                User.status == "active",
+                identity_store.home_of().is_not(None),
                 User.id.in_(select(Gift.receiver_id).where(Gift.status != "ended"))
                 | User.id.in_(select(Account.owner_id).where(Account.status != "disconnected")),
             )
             .order_by(User.id)
         )
-    ).scalars()
+    ).all()
     n = 0
-    for u in list(users):
-        if not (u.notification_prefs or {}).get("running_low", True) or not u.group_id:
+    for u, home in list(users):
+        if not (u.notification_prefs or {}).get("running_low", True) or not home:
             continue
         # read-only (no user row lock across the whole sweep): the stored order brought in line in memory
         items = rules.normalize_queue(await queue.stored(session, u.id), *await queue.current_sources(session, u.id))
-        snap = await _snapshot(session, r, u.id, u.group_id, now_ms)
+        snap = await _snapshot(session, r, u.id, home, now_ms)
         hit = rules.running_low([item_left(i, snap, now_ms) for i in items if i != rules.SPARE])
         if hit is None:
             continue
-        group = await session.get(Group, u.group_id)
+        group = await session.get(Group, home)
         hit["group_name"] = group.name if group else None  # "Ask someone in <group>?"
         type_ = AppEventType.QUEUE_LOW if hit["kind"] == "low" else AppEventType.QUEUE_OUT
         key = f"{hit['kind']}:{u.id}:{hit['window']}:{hit['reset_ms']}"

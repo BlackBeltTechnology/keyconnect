@@ -1,6 +1,6 @@
-"""E484 (13.6), without-jar half: building the Keycloak image without `keyconnect-events.jar` fails, and the release
-workflow builds every image (the check) before the step that pushes it, so a failed build pushes nothing. The
-with-jar half (started Keycloak lists and enables the listener) is L2 `test_release_keycloak_events.py`."""
+"""The Keycloak image: theme and realm export only, no event listener SPI (keyconnect-owns-membership 3.2: KeyConnect
+reads nothing from Keycloak but sign-in); the release workflow builds every image (the check) before the step that
+pushes it, so a failed build pushes nothing."""
 
 import shutil
 import subprocess
@@ -16,20 +16,23 @@ def load(name: str) -> dict:
     return yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
 
 
+def test_keycloak_image_has_no_event_listener():
+    dockerfile = (ROOT / "ops/keycloak/Dockerfile").read_text()
+    assert "keyconnect-events" not in dockerfile and "maven" not in dockerfile.lower()
+    assert not (ROOT / "ops/keycloak/spi").exists()
+
+
 @pytest.mark.skipif(not shutil.which("docker"), reason="docker CLI not found")
-def test_keycloak_build_without_jar_fails(tmp_path):
-    # the named context replaces the Dockerfile's `spi` stage with one that built no jar
-    (tmp_path / "spi/target").mkdir(parents=True)
-    cmd = ["docker", "build", "-q", "--target", "builder", "--build-context", f"spi={tmp_path}"]
+def test_keycloak_image_builds():
     r = subprocess.run(
-        [*cmd, "-f", "ops/keycloak/Dockerfile", "."],
+        ["docker", "build", "-q", "--target", "builder", "-f", "ops/keycloak/Dockerfile", "."],
         check=False,
         cwd=ROOT,
         capture_output=True,
         text=True,
         timeout=900,
     )
-    assert r.returncode != 0 and "keyconnect-events.jar" in r.stderr and "not found" in r.stderr, r.stderr[-800:]
+    assert r.returncode == 0, r.stderr[-800:]
 
 
 def test_release_builds_keycloak_before_pushing_it():

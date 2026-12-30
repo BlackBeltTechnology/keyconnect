@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 
 import redis.asyncio as aioredis
 from keyconnect_plugin.events import Channel, publish_payload
+from keyconnect_plugin.ledger import client as ledger_client
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,7 +37,7 @@ async def bust(r: aioredis.Redis | None, *, key_hash_: str | None = None, user_i
     if r is None:
         return
     payload = {"key_hash": key_hash_} if key_hash_ else {"user_id": user_id}
-    await r.publish(Channel.KEY_CACHE, publish_payload(**payload))
+    await ledger_client.publish(r, Channel.KEY_CACHE, publish_payload(**payload))
 
 
 async def create(

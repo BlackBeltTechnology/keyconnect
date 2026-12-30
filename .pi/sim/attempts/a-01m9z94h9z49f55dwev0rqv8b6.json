@@ -1,0 +1,31 @@
+{
+  "schema": "sim/1",
+  "id": "a-01m9z94h9z49f55dwev0rqv8b6",
+  "problemId": "p-d06dd08aeba1",
+  "problemName": "User docs drift or render broken after changes",
+  "problemDescription": "Docs pages fall out of step with behavior changes, and Markdown that renders on GitHub breaks in the MkDocs site (literal `- [x]` checklists, lists swallowed into paragraphs) without anyone noticing until the user does.",
+  "at": "2026-12-16T11:17:24.927Z",
+  "what": "Root AGENTS.md gains a \\\"Docs\\\" rule: spawn the @fast docs-sync subagent (.pi/agents/docs-sync.md) after behavior/UI/config/setup changes, before commit; its gates are ops/docs-impact.py (deterministic source->page map, --reviewed escape) and tests/release/test_docs_site.py (strict build, nav, unrendered Markdown in built HTML, broken images/links, em-dashes; in the CI release job).",
+  "files": [
+    "AGENTS.md",
+    ".pi/agents/docs-sync.md"
+  ],
+  "rationale": "No standing rule tied docs to code changes, and no check looked at the rendered HTML: mkdocs --strict misses unrendered Markdown (missing tasklist extension, no blank line before a list), so breakage shipped silently. Deterministic checks cover rendering; a cheap agent covers whether the prose is still true.",
+  "predicted": [
+    {
+      "kind": "oracle",
+      "value": "uv run pytest tests/release/test_docs_site.py -q"
+    }
+  ],
+  "provenance": {
+    "projectName": "keyconnect",
+    "cwdRel": ".",
+    "headSha": "66689c9cff81ce3bb4748c8119501b962d42db6b",
+    "branch": "develop",
+    "model": "cc/claude-opus-5-5",
+    "provider": "proxy",
+    "sessionId": "01a273e0-0cf8-7393-bf02-3698fba766d7"
+  },
+  "trust": "web-derived",
+  "backfilled": false
+}

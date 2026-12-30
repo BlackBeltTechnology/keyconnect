@@ -38,26 +38,27 @@ test("5.59 F103 admin without a group: me -> All groups -> group -> me; final st
   await page.goto("/metrics");
   // "Updated hh:mm" follows the clock; a minute can roll over during the test (CI run 45835023514).
   const text = async () => (await page.locator("main").innerText()).replace(/Updated \d{1,2}:\d{2}/g, "Updated <time>");
-  const first = await text();
   await expect(page.getByText("You have no group")).toBeVisible();
+  await expect(page.getByRole("button", { name: /All models/ }).or(page.getByRole("combobox", { name: /Models/ })).first()).toBeVisible();
+  const first = await text();
   await scopes(page).filter({ hasText: "All groups" }).click();
   await expect(page.getByText("You have no group")).toHaveCount(0);
-  await expect(page.locator("main")).toContainText("1,906");
+  await expect(page.locator("main")).toContainText("Cached input");
   await scopes(page).filter({ hasText: "My group" }).click();
   await expect(page.getByText("You have no group")).toBeVisible();
   await scopes(page).filter({ hasText: /^Me$/ }).click();
   await expect(page.getByText("You have no group")).toBeVisible();
-  expect(await text()).toBe(first);
+  await expect.poll(text).toBe(first); // the filters are drawn just after the page
 });
 
-test("5.67 F316 admin in two groups: All groups renders data, My group says needs exactly one group", async ({ page }) => {
-  await mockApi(page, { me: { is_admin: true, group: null, group_state: "many" } });
+test("5.67 F316 admin without a home group: All groups renders data, My group says You have no group", async ({ page }) => {
+  await mockApi(page, { me: { is_admin: true, group: null, group_state: "none" } });
   await page.goto("/metrics");
   await scopes(page).filter({ hasText: "All groups" }).click();
-  await expect(page.locator("main")).toContainText("1,906");
+  await expect(page.locator("main")).toContainText("Cached input");
   await scopes(page).filter({ hasText: "My group" }).click();
-  await expect(page.getByText("Your account needs exactly one group")).toBeVisible();
-  await expect(page.locator("main")).not.toContainText("1,906");
+  await expect(page.getByText("You have no group")).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("Cached input");
 });
 
 test("5.66 F308 moved to data while on My group: the next render after a tab switch shows data only", async ({ page }) => {
@@ -66,7 +67,7 @@ test("5.66 F308 moved to data while on My group: the next render after a tab swi
   await scopes(page).filter({ hasText: "My group" }).click();
   await expect(scopes(page).filter({ hasText: "My group" })).toContainText("platform");
   mock.state.me = { ...mock.state.me, group: { id: "g-data", name: "data" } }; // the admin's move, server side
-  await page.getByRole("link", { name: "Cost" }).click();
+  await page.getByRole("link", { name: "Performance" }).click();
   await expect(scopes(page).filter({ hasText: "My group" })).toContainText("data");
   await expect(page.locator("main")).not.toContainText("platform");
 });
@@ -75,7 +76,7 @@ test("5.64 F301 the secret is shown once: Back and a hard reload leave only the 
   await mockApi(page);
   await page.goto("/api-access");
   await page.getByRole("button", { name: "New key" }).click();
-  await page.getByLabel("Name").fill("build-server");
+  await page.getByLabel("Name", { exact: true }).fill("build-server");
   await page.getByRole("button", { name: "Create key" }).click();
   const dialog = page.getByRole("dialog", { name: "Key created" });
   await expect(dialog).toContainText(SECRET);
@@ -122,7 +123,7 @@ test("5.63 F108 a key deleted by an admin in LiteLLM is Revoked by reconcile: it
   await signInAs(page, undefined, "/api-access");
   const name = `f108-${Date.now()}`;
   await page.getByRole("button", { name: "New key" }).click();
-  await page.getByLabel("Name").fill(name);
+  await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByRole("button", { name: "Create key" }).click();
   const dialog = page.getByRole("dialog", { name: "Key created" });
   const secret = ((await dialog.locator("code").first().innerText()) || "").trim();

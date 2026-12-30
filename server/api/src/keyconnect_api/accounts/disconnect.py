@@ -18,27 +18,27 @@ from sqlalchemy import select
 
 from .. import audit, sharing
 from ..db.models import Account, AccountCredential
-from ..errors import Code, KeyConnectError
 from ..litellm_admin.client import LiteLLMError
-from . import deployments, schedule, store
+from . import deployments, schedule, scope, store
 from .service import Deps
 
 log = logging.getLogger(__name__)
 
 
-async def disconnect(deps: Deps, user_id: str, account_id: uuid.UUID) -> None:
+async def disconnect(deps: Deps, user_id: "str | scope.Actor", account_id: uuid.UUID) -> None:
+    """The owner, or for a group account the group's admins and realm admins (`scope.check_account`)."""
     now = deps.now_dt()
+    who = scope.actor(user_id)
+    user_id = who.user_id
     async with deps.sessions() as s, s.begin():
-        a = await store.load(s, account_id, lock=True)
-        if a is None or a.owner_id != user_id or a.status in store.GONE:
-            raise KeyConnectError(404, Code.NOT_FOUND, "Account not found")
+        a = scope.check_account(who, await store.load(s, account_id, lock=True), gone=store.GONE)
         a.status, a.updated_at = "disconnected", now
         await sharing.account_gone(s, account_id)
         audit.record(
             s,
             actor=user_id,
             action="account.disconnect",
-            source="app",
+            source=who.source,
             object_type="account",
             object_id=str(account_id),
             group_id=a.group_id,
@@ -47,13 +47,16 @@ async def disconnect(deps: Deps, user_id: str, account_id: uuid.UUID) -> None:
     await _delete(deps, account_id)
 
 
-async def _delete(deps: Deps, account_id: uuid.UUID) -> bool:
-    """One `/model/delete` attempt; on success the credentials go, else the next attempt is scheduled."""
+async def _delete(deps: Deps, account_id: uuid.UUID, *, retry: bool = False) -> bool:
+    """One `/model/delete` attempt; on success the credentials go, else the next attempt is scheduled. A `retry` that
+    another api replica made while this one waited for the row is not made again."""
     async with deps.sessions() as s, s.begin():
         a = await s.get(Account, account_id)
         cred = await s.get(AccountCredential, account_id, with_for_update=True)
         if a is None or cred is None:
             return True
+        if retry and cred.next_refresh_at is not None and cred.next_refresh_at > deps.now_dt():
+            return False
         try:
             if a.deployment_id:
                 await deployments.delete(s, deps.litellm, a.deployment_id)
@@ -84,5 +87,5 @@ async def retry_due(deps: Deps) -> int:
         )
         due = list((await s.execute(q)).scalars())
     for aid in due:
-        await _delete(deps, aid)
+        await _delete(deps, aid, retry=True)
     return len(due)

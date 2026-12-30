@@ -64,11 +64,15 @@ uv run pytest server ops/deploy                          # L1 Python (incl. the 
 npm test --prefix server/web                             # L1 web
 cargo test --manifest-path client/src-tauri/Cargo.toml   # L1 desktop
 eval "$(ops/test-stack.sh env 1)"; ops/test-stack.sh 1 up --build  # test stack, slot 1 (test example, deploy.sh)
+ops/test-stack.sh 1 web                                  # web change into the running slot, 1 s (`1 api`: 16 s); keep the slot up while you work
 KC_STACK_UP=1 uv run pytest tests/integration tests/conformance  # L2 + conformance on it
 uv run pytest tests/examples -m examples -k single_host  # one deployment example leg (CI runs them all)
 ops/staging.sh up                                        # local staging, https://kc.localhost:8443
 ops/test-containers.sh [--clean]                          # leftover test containers
+ops/docker-clean.sh [--dry-run|--schedule]               # free Docker disk (unused slot images, cache, anon volumes)
 npx --prefix tests/e2e playwright test -c tests/e2e      # L3
+npx --prefix tests/e2e playwright test -c tests/e2e/stack-state.config.ts  # L3 that changes stack-wide state, after it
+npx --prefix tests/e2e playwright test -c tests/e2e/admin-mock.config.ts  # L3 on the admin mock (no stack)
 ```
 
 Always clean up test Docker resources when you finish, also after an aborted or failed run: `ops/test-stack.sh N
@@ -76,10 +80,24 @@ down` for every slot you started, then remove leftover `keyconnect-sN-*` contain
 networks, run `ops/test-containers.sh --clean`, and stop one-off containers you ran (e.g. gitleaks). Never touch
 `keyconnect-staging` or containers you didn't start.
 
+## UI
+
+Before any UI work (page, component, CSS, icon, visible text, mock) load the skill `keyconnect-design`; rules in
+`ui-contract.md`. The skill describes the look in words; no page is the reference.
+
+## Docs
+
+User docs (`docs/`, `README.md`, MkDocs site) change in the same step as the behavior they describe. After any
+change to behavior, UI, config or setup, spawn the `docs-sync` subagent (`.pi/agents/docs-sync.md`, `@fast`) before
+commit. Gates: `ops/docs-impact.py` exits 0 and `uv run pytest tests/release/test_docs_site.py` passes.
+
 ## OpenSpec
 
 This project uses OpenSpec for spec-driven changes. Place change artifacts at
 `openspec/changes/<name>/`. Prefer `openspec change new <name>` to scaffold.
+
+Update the change's specs, design and tasks in the same step as every decision or code change (scope cut,
+mock approval, behaviour change), then run `openspec validate <change> --strict`. Never leave them for later.
 
 When authoring a proposal, add a `## Discipline Skills` line to `proposal.md`
 naming the `eng-disciplines` skills its tasks will trigger (mapped via the

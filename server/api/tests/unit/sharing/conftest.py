@@ -10,8 +10,9 @@ from typing import Any
 import fakeredis
 import httpx
 import pytest
+from kc_people import person
 from keyconnect_api.db import async_url
-from keyconnect_api.db.models import Account, Gift, Group, GroupSharingRules, QuotaSnapshot, User
+from keyconnect_api.db.models import Account, Gift, Group, GroupSharingRules, QuotaSnapshot
 from keyconnect_api.sharing import hooks, service
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -125,12 +126,10 @@ async def deps(pg_url, clock):
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     r = fakeredis.FakeAsyncRedis(decode_responses=True)
     async with sessions() as s, s.begin():
-        s.add_all(
-            [Group(id="g-platform", name="platform", path="/platform"), Group(id="g-data", name="data", path="/data")]
-        )
+        s.add_all([Group(id="g-platform", name="platform"), Group(id="g-data", name="data")])
         await s.flush()
         for uid, g in PEOPLE.items():
-            s.add(User(id=uid, username=uid, display_name=uid.title(), group_state="one", group_id=g))
+            await person(s, uid, g)
     d = service.Deps(sessions=sessions, redis=r, clock=clock)
     service.set_deps(d)
     yield d

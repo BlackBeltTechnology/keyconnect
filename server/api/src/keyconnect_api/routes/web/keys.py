@@ -34,6 +34,7 @@ from ...litellm_admin import keys as api_keys
 from ...litellm_admin.client import LiteLLMError
 from ...litellm_admin.teams import ensure_team
 from ..common import StrictBody
+from ..models_v1 import reachable
 
 router = APIRouter()
 log = logging.getLogger("keyconnect.identity")
@@ -44,6 +45,7 @@ class Access(BaseModel):
     base_url: str  # https://<domain>/v1
     key_prefix: str  # sk-kc- (or LiteLLM's sk- when custom values are refused)
     chat_completions_families: list[str]  # families listed for the chat completions fallback
+    has_models: bool  # the caller's /v1/models lists at least one
 
 
 class KeyOut(BaseModel):
@@ -109,6 +111,7 @@ async def access(who: WebUser) -> Access:
         base_url=settings_mod.load().origin + "/v1",
         key_prefix=api_keys.PREFIX,
         chat_completions_families=sorted(await chat_families_async()),
+        has_models=bool(who.group_id and await reachable(who.user_id, who.group_id)),
     )
 
 
@@ -123,28 +126,27 @@ async def list_keys(who: WebUser) -> list[KeyOut]:
         return [KeyOut(**_out(k)) for k in (await s.execute(q)).scalars()]
 
 
-@router.post("/api/web/keys", status_code=201, dependencies=[Depends(web_csrf)])
-async def create_key(body: KeyCreate, who: WebUser) -> KeyCreated:
-    """403 `keyconnect_group_required` without exactly one group; 409 `keyconnect_conflict` for a name in use;
-    429 over 10 creations per hour."""
-    group_id = who.require_group()
+async def issue_key(*, user_id: str, group_id: str, name: str, source: str) -> tuple[str, KeyCreated]:
+    """Creates one API key for `user_id` in `group_id` (the API access page's path, also device sign-in): audited
+    `key.create` with `source`; 403 `keyconnect_group_required` for a gone group, 409 for a name in use, 503 when
+    LiteLLM is down. Returns the secret (shown once) and the key."""
     sync = service.get()
     try:
         async with sync.lock, sync.sessions() as s:
             group = await s.get(Group, group_id)
             if group is None or group.deleted_at is not None:
                 raise KeyConnectError(403, Code.GROUP_REQUIRED, "Your account needs exactly one group")
-            if await _name_taken(s, who.user_id, body.name):
-                raise _taken(body.name)
+            if await _name_taken(s, user_id, name):
+                raise _taken(name)
             team_id = await ensure_team(s, sync.ll, group)
             row, secret = await api_keys.create(
-                s, sync.ll, user_id=who.user_id, group_id=group_id, team_id=team_id, name=body.name
+                s, sync.ll, user_id=user_id, group_id=group_id, team_id=team_id, name=name
             )
             audit.record(
                 s,
-                actor=who.user_id,
+                actor=user_id,
                 action="key.create",
-                source="web",
+                source=source,
                 object_type="key",
                 object_id=str(row.id),
                 group_id=group_id,
@@ -155,12 +157,20 @@ async def create_key(body: KeyCreate, who: WebUser) -> KeyCreated:
             except IntegrityError:  # another replica won the name race: undo the issued key
                 await s.rollback()
                 sync.purge(issued)
-                raise _taken(body.name) from None
+                raise _taken(name) from None
             out = KeyCreated(**_out(row), secret=secret)
     except (LiteLLMError, httpx.HTTPError) as e:
         log.warning("key create failed: %s", e)
         raise _unavailable() from e
     await _reconcile()
+    return secret, out
+
+
+@router.post("/api/web/keys", status_code=201, dependencies=[Depends(web_csrf)])
+async def create_key(body: KeyCreate, who: WebUser) -> KeyCreated:
+    """403 `keyconnect_group_required` without exactly one group; 409 `keyconnect_conflict` for a name in use;
+    429 over 10 creations per hour."""
+    _, out = await issue_key(user_id=who.user_id, group_id=who.require_group(), name=body.name, source="web")
     return out
 
 

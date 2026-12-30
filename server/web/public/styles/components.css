@@ -26,6 +26,7 @@
 @media (max-width: 900px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar { position: fixed; inset: 0 auto 0 0; width: var(--sidebar-w); transform: translateX(-100%); transition: transform var(--dur-normal) var(--ease); z-index: var(--z-overlay); }
+  .shell:not([data-nav="open"]) > .sidebar { visibility: hidden; }
   .shell[data-nav="open"] .sidebar { transform: none; box-shadow: var(--shadow); }
   .btn.menu-btn { display: inline-flex; }
   .topbar, .content { padding-left: var(--space-4); padding-right: var(--space-4); }
@@ -104,14 +105,19 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 .panel-head .panel-sub { font-size: var(--text-xs); color: var(--text-muted); }
 .panel-body { padding: 0 var(--space-4) var(--space-4); flex: 1; min-width: 0; }
 .panel-body.flush { padding: 0; }
+.panel-fold { display: block; }
+.panel-fold > summary { cursor: pointer; list-style: none; padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); }
+.panel-fold > summary::-webkit-details-marker { display: none; }
+.panel-fold > summary:hover { background: var(--surface-2); }
+.panel-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.panel-fold > summary .fold-chev { flex: none; color: var(--text-muted); }
+.panel-fold[open] > summary .fold-chev { transform: rotate(180deg); }
 .panel-foot { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); font-size: var(--text-sm); }
 .stat { display: flex; flex-direction: column; gap: var(--space-1); }
 .stat-label { font-size: var(--text-sm); color: var(--text-muted); display: flex; align-items: center; gap: var(--space-1); }
 .stat-value { font-family: var(--font-mono); font-size: var(--text-3xl); font-weight: var(--weight-medium); letter-spacing: -0.02em; line-height: 1.1; }
 .stat-value small { font-size: var(--text-lg); color: var(--text-muted); margin-left: var(--space-1); }
 .stat-delta { font-size: var(--text-xs); display: inline-flex; gap: var(--space-1); align-items: center; }
-.chart { width: 100%; min-height: 200px; }
-.chart-sm { min-height: 120px; }
 .legend { display: flex; flex-wrap: wrap; gap: var(--space-3); font-size: var(--text-xs); color: var(--text-muted); margin-top: var(--space-2); }
 .legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: var(--space-1); vertical-align: middle; }
 
@@ -213,7 +219,7 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 .code { font-family: var(--font-mono); font-size: var(--text-sm); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-4); overflow-x: auto; white-space: pre; color: var(--text); line-height: 1.6; }
 .copyable { display: flex; align-items: center; gap: var(--space-2); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); }
-.copyable code { flex: 1; overflow-x: auto; white-space: nowrap; }
+.copyable code { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; } /* a command is read whole, never cut or scrolled */
 /* copy feedback in place: both states stacked in one grid cell (width = the wider one), only visibility flips */
 .copy-swap { display: inline-grid; place-items: center; }
 .copy-swap > * { grid-area: 1 / 1; }
@@ -247,7 +253,6 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 .attribution { font-size: var(--text-xs); color: var(--text-muted); }
 .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: var(--space-6); }
 .login-card { width: min(400px, 100%); }
-.uplot .u-legend { display: none; }
 .u-tooltip { position: absolute; pointer-events: none; z-index: var(--z-dropdown); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md);
   padding: var(--space-2) var(--space-3); font-size: var(--text-xs); box-shadow: var(--shadow); white-space: nowrap; }
 
@@ -257,7 +262,7 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 .lg-brand { position: sticky; top: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-8) var(--space-12); background: var(--surface); border-right: 1px solid var(--border); }
 .lg-brand > :not(.lg-bg) { position: relative; z-index: 1; }
 .lg-bg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
-.lg-bg-fade-left { opacity: 0.55; -webkit-mask-image: linear-gradient(to right, transparent 42%, #000 80%); mask-image: linear-gradient(to right, transparent 42%, #000 80%); }
+.lg-bg-fade-left { opacity: 0.55; -webkit-mask-image: linear-gradient(to right, transparent 42%, black 80%); mask-image: linear-gradient(to right, transparent 42%, black 80%); }
 [data-theme="light"] .lg-bg-fade-left { opacity: 0.7; }
 .lg-copy { max-width: 46ch; margin-top: auto; flex: none; }
 /* background motion: quota bars breathe (transform only), off for reduced motion */
@@ -292,4 +297,17 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
   .lg-copy { margin-top: var(--space-4); } .lg-copy p { font-size: var(--text-md); }
   .lg-shot { display: none; }
   .lg-form { padding: var(--space-8) var(--space-6); }
+}
+
+/* A long name without spaces breaks instead of making the page wider or running over the next column. In a table a name keeps
+   one line up to 22rem; on a phone the rows are cards and it may break anywhere. */
+.sidebar-foot .grow, .drawer-head > div, .modal-head > h2, .page-head > div, .answer-t, .quota-key-item { min-width: 0; overflow-wrap: anywhere; }
+.quota-key-item { white-space: normal; }
+@media (min-width: 641px) { .table .cell-main > :is(span, small, button) { width: max-content; max-width: 22rem; white-space: normal; overflow-wrap: anywhere; }
+  .data-table.fixed .cell-main > * { width: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; } }
+@media (max-width: 640px) {
+  .cell-main, .row > div, .table td { min-width: 0; overflow-wrap: anywhere; }
+  .table .cell-main > span { white-space: normal; }
+  .segmented { max-width: 100%; overflow-x: auto; } .segmented button { flex: none; white-space: nowrap; }
+  .quota-top, .quota-key { flex-wrap: wrap; } .quota .quota-top > span, .table td .quota-top > .num { white-space: normal; }
 }

@@ -26,6 +26,39 @@ pub fn fit_in(work: Rect, x: f64, y: f64, w: f64, h: f64, gap: f64) -> (f64, f64
     (fit(x, work.x, w, work.w), fit(y, work.y, h, work.h))
 }
 
+/// GNOME panel under the tray icon: centred on the pointer (the Linux tray reports no icon position, the pointer is
+/// on the icon's menu), top at the work-area top of the monitor holding the pointer, inside that work area.
+/// `monitors` = (full area, work area) pairs. `None` when no monitor holds the pointer (position unknown or stale).
+pub fn gnome_panel_at(
+    pointer: (f64, f64),
+    monitors: &[(Rect, Rect)],
+    (w, h): (f64, f64),
+) -> Option<(f64, f64)> {
+    let (_, work) = monitors.iter().find(|(m, _)| {
+        pointer.0 >= m.x && pointer.0 < m.x + m.w && pointer.1 >= m.y && pointer.1 < m.y + m.h
+    })?;
+    Some(fit_in(*work, pointer.0 - w / 2.0, work.y, w, h, 0.0))
+}
+
+/// Where the GNOME panel opens: under the pointer (`gnome_panel_at`) only when opened from the tray menu, whose
+/// pointer is on the icon. Any other open (a link, a second start, the first run), or no usable pointer position: top
+/// right of the first of `monitors` (the primary one, which has the top bar). Asked of the monitors, not of the
+/// window: a window that was never shown has no monitor yet and stayed at the top left (issue #4).
+pub fn gnome_spot(
+    from_tray: bool,
+    pointer: Option<(f64, f64)>,
+    monitors: &[(Rect, Rect)],
+    size: (f64, f64),
+) -> Option<(f64, f64)> {
+    pointer
+        .filter(|_| from_tray)
+        .and_then(|p| gnome_panel_at(p, monitors, size))
+        .or_else(|| {
+            let (_, work) = monitors.first()?;
+            Some(fit_in(*work, work.x + work.w, work.y, size.0, size.1, 0.0))
+        })
+}
+
 /// Linux start-up decision for the GNOME panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinuxLook {
@@ -55,10 +88,10 @@ pub fn linux_look(desktop: &str, wayland: bool, x11: bool, gdk_backend: Option<&
     }
 }
 
-/// Start-up: the login item starts the app with `--background` (autostart plugin args); such a start never opens
-/// the popover. A start by the user opens it while setup is not finished (desktop-keep-login).
-pub fn open_at_start<S: AsRef<str>>(args: &[S], first_run: bool, needs_setup: bool) -> bool {
-    !args.iter().any(|a| a.as_ref() == "--background") && (first_run || needs_setup)
+/// Start-up: a start by the person opens the popover. The login item starts the app with `--background` (autostart
+/// plugin args); such a start never does.
+pub fn open_at_start<S: AsRef<str>>(args: &[S]) -> bool {
+    !args.iter().any(|a| a.as_ref() == "--background")
 }
 
 /// The tray / menu-bar icon is on screen: it has a size and is away from the origin (an NSPopover shown for an

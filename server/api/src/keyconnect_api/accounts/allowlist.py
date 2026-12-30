@@ -59,12 +59,28 @@ def catalog(prefix: str) -> list[str]:
     return sorted(_by_prefix().get(prefix, ()))
 
 
+def priced_prefixes() -> set[str]:
+    """Prefixes with at least one chat model whose price the served catalog knows ($0 is a price)."""
+    return {
+        p
+        for p, ids in _by_prefix().items()
+        if any(isinstance((served.lookup(i) or {}).get("input_cost_per_token"), int | float) for i in ids)
+    }
+
+
 def catalog_counts() -> dict[str, int]:
     """Served-catalog chat models per prefix (the Connect sheet's model count), one pass over the map."""
     return {p: len(ids) for p, ids in _by_prefix().items()}
 
 
 MAX_LIST_BYTES = 2_000_000
+
+
+class NotAModelApi(oauth.ProviderError):
+    """The entered address answers, but has no OpenAI-style model list (404, a web page)."""
+
+    def __init__(self, detail: str, status: int | None = None):
+        super().__init__("retry", detail, status)
 
 
 async def from_base(deps: Deps, d: Definition, token: str, base: str) -> list[str]:
@@ -77,6 +93,8 @@ async def from_base(deps: Deps, d: Definition, token: str, base: str) -> list[st
             httpx.AsyncClient(transport=deps.base_transport, follow_redirects=False, timeout=10) as c,
             c.stream("GET", base.rstrip("/") + "/models", headers=headers) as r,
         ):
+            if r.status_code in (404, 405):
+                raise NotAModelApi(f"models {r.status_code}", r.status_code)
             if r.status_code >= 400:
                 raise oauth.ProviderError("retry", f"models {r.status_code}", r.status_code)
             body = b""
@@ -85,12 +103,32 @@ async def from_base(deps: Deps, d: Definition, token: str, base: str) -> list[st
                 if len(body) > MAX_LIST_BYTES:
                     raise oauth.ProviderError("retry", "answer too large")
         data = json.loads(body)
-    except (httpx.HTTPError, ValueError) as e:
+    except httpx.HTTPError as e:
         raise oauth.ProviderError("retry", type(e).__name__) from e
-    ids = parse("data", d.deployment.model_prefix, data if isinstance(data, dict) else {})
+    except ValueError as e:
+        raise NotAModelApi("no JSON") from e
+    if not isinstance(data, dict) or "data" not in data:
+        raise NotAModelApi("no model list")
+    ids = parse("data", d.deployment.model_prefix, data)
     if not ids:
         raise oauth.ProviderError("retry", "model list without models")
     return ids
+
+
+async def answers(deps: Deps, base: str) -> bool:
+    """Something answers at the entered address: any HTTP status, a slow one and a failed TLS handshake count."""
+    if await basehost.check(base, deps.base_hosts(), deps.resolver):
+        return False
+    try:
+        async with (
+            httpx.AsyncClient(transport=deps.base_transport, follow_redirects=False, timeout=10) as c,
+            c.stream("GET", base),
+        ):
+            return True
+    except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+        return "SSL" in str(e)
+    except httpx.HTTPError:
+        return True
 
 
 async def fetch(
@@ -124,10 +162,15 @@ async def fetch(
 async def initial(
     deps: Deps, d: Definition, token: str, endpoint: str | None = None, base: str | None = None
 ) -> tuple[list[str], str | None]:
-    """At connect: the provider's list, else the catalog's models of the prefix until the hourly check."""
+    """At connect: the provider's list, else the catalog's models of the prefix until the hourly check. An entered
+    address that is no model API or refuses the key raises: with no model there is nothing `keycheck` could call."""
     try:
         ids, etag = await fetch(deps, d, token, None, endpoint, base)
+    except NotAModelApi:
+        raise
     except oauth.ProviderError as e:
+        if d.models_from_base and base and e.status in (401, 403):
+            raise
         log.info("model list of new %s account failed: %s", d.id, e)
         return catalog(d.deployment.model_prefix), None
     return ids or [], etag

@@ -1,6 +1,6 @@
 [module]
 name = "keycloak"
-description = "Keycloak 26 with the keyconnect realm, theme and event listener"
+description = "Keycloak 26 with the keyconnect realm and theme (sign-in only)"
 signed_images = ["${KEYCONNECT_REGISTRY}/keyconnect-keycloak:${KEYCONNECT_IMAGE_TAG}"]
 
 [provides]
@@ -8,7 +8,6 @@ signed_images = ["${KEYCONNECT_REGISTRY}/keyconnect-keycloak:${KEYCONNECT_IMAGE_
 
 [env]
 KC_DB_URL = "${slot:db.keycloak.jdbc_url}"
-KEYCONNECT_EVENTS_URL = "${late:api.url}/internal/keycloak-events"
 
 [settings.KEYCONNECT_REGISTRY]
 default = "ghcr.io/blackbelttechnology"
@@ -40,11 +39,6 @@ required = true
 secret = true
 doc = "Password of the temporary master-realm admin"
 
-[settings.KEYCONNECT_EVENTS_HMAC_SECRET]
-required = true
-secret = true
-doc = "Signs Keycloak events sent to keyconnect-api"
-
 [settings.KEYCLOAK_WEB_CLIENT_SECRET]
 required = true
 secret = true
@@ -54,11 +48,6 @@ doc = "Client secret kc-web"
 required = true
 secret = true
 doc = "Client secret kc-gate"
-
-[settings.KEYCLOAK_SYNC_CLIENT_SECRET]
-required = true
-secret = true
-doc = "Client secret kc-sync"
 
 [settings.KEYCLOAK_LITELLM_CLIENT_SECRET]
 required = true
@@ -85,10 +74,6 @@ doc = "auto (ACME), internal (Caddy's local CA) or off (a front proxy ends TLS)"
 [settings.KEYCONNECT_LITELLM_ADMIN_HOST]
 default = ""
 doc = "LiteLLM admin host; empty = gateway.<public host>"
-
-[settings.KEYCONNECT_KC_ADMIN_HOST]
-default = ""
-doc = "Keycloak admin host; empty = kcadmin.<public host>"
 
 [hooks]
 preflight = "hooks/preflight"

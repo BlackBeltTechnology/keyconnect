@@ -13,7 +13,6 @@ def ctx_for(edge: Edge, logs=True) -> Ctx:
     t = Target(
         public_url=f"http://kc.test:{edge.port}",
         litellm_admin_host="gateway.kc.test",
-        kc_admin_host="kcadmin.kc.test",
         connect=("127.0.0.1", edge.port),
         cap_default=1_000_000,
         cap_inference=32_000_000,
@@ -42,11 +41,18 @@ def test_correct_edge_passes_every_rule():
     [
         ("forward-management", "management-paths", "POST /key/generate"),
         ("log-query", "log-redaction", "kc-canary-"),
+        ("log-join-token", "log-redaction", "/join/"),
         ("skip-gate", "admin-gate", "GET /ui/ (Host gateway.kc.test)"),
         ("open-internal", "internal-paths", "GET /internal/authz"),
         ("no-dot-check", "path-cleaning", "/api/web/./me"),
         ("no-cap", "body-caps", "POST /api/web/keys"),
         ("loose-v1", "inference-allowlist", "POST /v1x/responses"),
+        ("gate-gets-only-get", "admin-writes", "POST /key/generate (Host gateway.kc.test)"),
+        ("forward-mcp", "management-paths", "POST /mcp"),
+        ("forward-mcp", "management-paths", "POST /github/mcp"),
+        ("forward-mcp", "management-paths", "GET /mcp-rest/tools/list"),
+        ("plugin-on-main", "plugin-paths", "GET /kc-plugin/ (Host kc.test)"),
+        ("skip-gate", "plugin-paths", "GET /kc-plugin/ (Host gateway.kc.test)"),
     ],
 )
 def test_each_break_is_reported_as_its_rule(broken, rule, needle):
@@ -159,3 +165,29 @@ def test_error_log_leak_during_an_upstream_failure_is_reported():
         f = failed(verify.run(ctx))
     assert set(f) == {"log-redaction"}, f
     assert ctx.canary in f["log-redaction"][0]
+
+
+def test_event_stream_rule_passes_when_comments_arrive_as_sent():
+    """fix-desktop-reconnecting 2.1: /api/public/stream-check comments reach the client as they are written."""
+    with Edge() as e:
+        f = failed(verify.run(ctx_for(e)))
+    assert "event-stream" not in f, f
+
+
+@pytest.mark.parametrize(
+    ("broken", "needle"),
+    [
+        ("buffer-stream", "The event stream is buffered by a proxy: turn response buffering off for /api/app/events"),
+        ("compress-stream", "compressed"),
+        ("stall-stream", "stopped"),
+        ("no-stream-check", "GET /api/public/stream-check"),
+    ],
+)
+def test_event_stream_rule_reports_a_buffering_edge(monkeypatch, broken, needle):
+    from kcdeploy.verify import checks
+
+    monkeypatch.setattr(checks, "STREAM_WAIT_S", 0.5)
+    with Edge(broken=frozenset({broken})) as e:
+        f = failed(verify.run(ctx_for(e)))
+    assert "event-stream" in f, f
+    assert any(needle in x for x in f["event-stream"]), f["event-stream"]

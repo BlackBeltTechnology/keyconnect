@@ -11,7 +11,6 @@ Tasks 6.30, 6.38, 6.49, 6.51.
 import json
 import uuid
 
-import pytest
 from kcstack import other_api_replicas_paused, wait_until
 from test_accounts_logins import _login, _py, admin, ben, fo, group  # noqa: F401  (fixtures)
 from test_accounts_refresh import _calls, _claude, _refresh, _state, fault  # noqa: F401  (fixture)
@@ -23,7 +22,7 @@ from test_websec_bff import user  # noqa: F401  (fixture)
 SEED = """
 import asyncio, sys, uuid, json
 from datetime import UTC, datetime, timedelta
-from keyconnect_api.db.models import Account, Ask, Gift, QueueItem, User
+from keyconnect_api.db.models import Account, Ask, Gift, Membership, QueueItem, User
 from keyconnect_api.identity import store
 async def main():
     aid = uuid.UUID(sys.argv[1])
@@ -32,10 +31,12 @@ async def main():
         tag = uuid.uuid4().hex[:6]
         users = {}
         for n in ("tomas", "priya"):
-            u = User(id=f"l2-{n}-{tag}", username=f"{n}-{tag}", display_name=n.title(), group_state="one",
-                     group_id=a.group_id)
+            u = User(id=f"l2-{n}-{tag}", username=f"{n}-{tag}", display_name=n.title(), notification_prefs={})
             s.add(u)
             users[n] = u.id
+        await s.flush()
+        for uid in users.values():
+            s.add(Membership(user_id=uid, group_id=a.group_id, kind="home"))
         await s.flush()
         g = Gift(group_id=a.group_id, account_id=aid, giver_id=a.owner_id, receiver_id=users["tomas"],
                  amount=15, unit="pct")
@@ -158,12 +159,9 @@ asyncio.run(main())
 """
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="known, also on develop 90f54fa (run-notes.md): after the admin removes the deployment the gift is "
-    "sometimes still active when read (fails in CI's full overlay run, passes alone)",
-)
-def test_6_38_admin_removal_ends_gifts_reconnect_starts_new(ben, fo, litellm_admin):
+def test_6_38_admin_delete_in_litellm_pauses_and_keeps_gifts(ben, fo, litellm_admin):
+    """never-sign-users-out D7: a deployment deleted in LiteLLM is recreated paused by an admin; the gift pauses (not
+    ended) and the login stays, so nobody reconnects."""
     pid = f"acct-{uuid.uuid4().hex[:6]}"
     _, done = _login(ben, fo, pid)
     aid = done.json()["account_id"]
@@ -174,10 +172,8 @@ def test_6_38_admin_removal_ends_gifts_reconnect_starts_new(ben, fo, litellm_adm
         litellm_admin["a"].post("/model/delete", json={"id": dep}).raise_for_status()  # the admin, in LiteLLM
         settled(litellm_admin, lambda m: dep not in m)  # both replicas dropped it (they sync from the DB)
         _py(RECONCILE)  # the sync's 5-minute pass
-    assert json.loads(_py(GIFTS, aid))["status"] == "removed"
+        settled(litellm_admin, lambda m: dep in m)  # recreated
+    assert json.loads(_py(GIFTS, aid)) == {"status": "paused", "gifts": 1}
     t = _ties(aid, seed)
-    assert t["gift"] == ["ended", "account_removed"] and t["gift_queue"] == 0  # ended (not paused), left the queue
-    _, again = _login(ben, fo, pid)
-    assert again.json()["status"] == "done", again.text
-    new = again.json()["account_id"]
-    assert new != aid and json.loads(_py(GIFTS, new)) == {"status": "active", "gifts": 0}
+    assert t["gift"] == ["active", None]  # paused with the account, not ended
+    assert _state(aid)["ciphertext"] is not None  # the login stays

@@ -4,11 +4,14 @@ assignments for `eval` (compose-hook). Standard library only.
 
 KEYCONNECT_PUBLIC_URL (required)      scheme://host[:port] users open
 KEYCONNECT_LITELLM_ADMIN_HOST         LiteLLM admin host, default gateway.<host>
-KEYCONNECT_KC_ADMIN_HOST              Keycloak admin host, default kcadmin.<host>
+LITELLM_SALT_KEY                      LiteLLM's salt key; gives KC_PLUGIN_AUTH_KEY (the KeyConnect plugin's claim key)
 KEYCONNECT_TLS                        auto (ACME, default) | internal (Caddy's local CA) | files (your certificate
                                       and key: KEYCONNECT_TLS_CERT/KEY) | off (a front proxy ends TLS)
 """
 
+import base64
+import hashlib
+import hmac
 import os
 import re
 import shlex
@@ -36,10 +39,8 @@ def main() -> None:
     suffix = "" if port == default_port else f":{port}"
     host = u.hostname.lower()
     llm_admin = (os.environ.get("KEYCONNECT_LITELLM_ADMIN_HOST") or f"gateway.{host}").lower()
-    kc_admin = (os.environ.get("KEYCONNECT_KC_ADMIN_HOST") or f"kcadmin.{host}").lower()
     # the names go into Caddy, nginx and Traefik configuration: DNS names only (no config syntax can get in)
-    for name, value in (("KEYCONNECT_PUBLIC_URL host", host), ("KEYCONNECT_LITELLM_ADMIN_HOST", llm_admin),
-                        ("KEYCONNECT_KC_ADMIN_HOST", kc_admin)):  # fmt: skip
+    for name, value in (("KEYCONNECT_PUBLIC_URL host", host), ("KEYCONNECT_LITELLM_ADMIN_HOST", llm_admin)):
         if not HOSTNAME.fullmatch(value):
             fail(f"{name}: {value!r} is not a DNS host name")
     tls = os.environ.get("KEYCONNECT_TLS") or "auto"
@@ -53,16 +54,18 @@ def main() -> None:
         "KC_PUBLIC_HOSTPORT": host + suffix,
         "KC_PUBLIC_ORIGIN": f"{u.scheme}://{host}{suffix}",
         "KC_LITELLM_ADMIN_HOST": llm_admin,
-        "KC_KC_ADMIN_HOST": kc_admin,
         "KC_LITELLM_ADMIN_ORIGIN": f"{u.scheme}://{llm_admin}{suffix}",
-        "KC_KC_ADMIN_ORIGIN": f"{u.scheme}://{kc_admin}{suffix}",
         "KC_SITE_MAIN": f"{edge}://{host}",
         "KC_SITE_LITELLM_ADMIN": f"{edge}://{llm_admin}",
-        "KC_SITE_KC_ADMIN": f"{edge}://{kc_admin}",
         "KC_CADDY_TLS": "local_certs" if tls == "internal" else "",
         # per site (Caddy has no global certificate-file option); the edge module mounts the files there
         "KC_CADDY_SITE_TLS": "tls /certs/cert.pem /certs/key.pem" if tls == "files" else "",
     }
+    salt = os.environ.get("LITELLM_SALT_KEY")
+    if salt:  # LiteLLM's plugin claim key, HMAC-SHA256(salt, plugin name) (group-admins-and-admin-plugin D8)
+        values["KC_PLUGIN_AUTH_KEY"] = base64.urlsafe_b64encode(
+            hmac.new(salt.encode(), b"keyconnect", hashlib.sha256).digest()
+        ).decode()
     for k, v in values.items():
         print(f"export {k}={shlex.quote(v)}")
 

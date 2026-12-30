@@ -5,7 +5,7 @@ body { overflow: hidden; background: var(--surface); }
 .window.app { width: 100%; height: 100vh; border: 0; border-radius: 0; box-shadow: none; overflow: hidden; }
 .window.app::before { display: none; }
 .foot.reconnecting .dot { background: var(--warn); }
-.foot.offline .dot, .foot.signed_out .dot { background: var(--danger); }
+.foot.signed_out .dot { background: var(--danger); }
 .notice { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-3); margin-bottom: var(--space-3); }
 .error { color: var(--danger); }
 
@@ -33,6 +33,7 @@ body { overflow: hidden; background: var(--surface); }
 .u-ml1 { margin-left: var(--space-1); }
 .u-w260 { width: 260px; }
 .u-between { justify-content: space-between; }
+.u-host { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
 .u-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Popover look per platform (desktop-client "Popover look per platform"). The shell sends `kc://placed`; the view
@@ -76,3 +77,13 @@ html.kc-enter[data-look="gnome"] body { animation: kc-fade var(--dur-normal) var
 .acct[aria-current="true"] > .icon { color: var(--accent); }
 .acct .icon { flex: none; }
 .server-line { display: flex; align-items: center; gap: var(--space-2); }
+/* The product mark: the web client's `.brand-mark` (components.css), key on the theme's accent. */
+.brand-mark { width: 26px; height: 26px; border-radius: var(--radius-md); background: var(--accent); color: var(--accent-fg); display: grid; place-items: center; flex: none; }
+.brand-mark .icon { width: 15px; height: 15px; }
+/* desktop-client "Settings save as you change them": the quiet "Saved" or a failed save's reason next to a control. */
+.mark:empty { display: none; }
+.mark .saved { display: inline-flex; align-items: center; gap: var(--space-1); }
+.mark .saved .icon { width: 12px; height: 12px; }
+/* desktop-client "Your queue": the group's spare tokens anywhere in the queue when the group allows it. */
+.chain li.spare { color: var(--text-muted); }
+.chain li.spare .row-btn { padding: 0; color: inherit; }

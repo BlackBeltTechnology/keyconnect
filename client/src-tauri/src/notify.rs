@@ -1,5 +1,7 @@
 //! Which server events raise a system notification (desktop-client "System notifications").
 
+use crate::tokens::{KEYCHAIN_UNREADABLE, NOT_REMEMBERED};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Asks,
@@ -7,6 +9,19 @@ pub enum Kind {
     LoginExpiry,
     GiftAlmostGone,
     RunningLow,
+}
+
+/// Adds a notice of the panel once: the same text is not repeated, and the keychain's texts replace each other in
+/// place (one matter, its latest state).
+pub fn add_notice(list: &mut Vec<String>, text: &str) {
+    let keychain = |t: &str| t == KEYCHAIN_UNREADABLE || t == NOT_REMEMBERED;
+    match list
+        .iter_mut()
+        .find(|n| *n == text || (keychain(n) && keychain(text)))
+    {
+        Some(n) => *n = text.into(),
+        None => list.push(text.into()),
+    }
 }
 
 /// Mirrors `NotificationPrefs` (server defaults).

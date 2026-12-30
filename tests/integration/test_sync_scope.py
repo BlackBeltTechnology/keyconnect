@@ -10,18 +10,18 @@ import os
 import time
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from kcstack import LITELLM, REDIS_KC_PORT, wait_until
 from test_gateway_models import API_B
 from test_sharing_api import account, people
-from test_sync_admin import _admin_role
 from test_sync_events import admin_client, full_sync, mirror_group, new_group
 from test_sync_keys import _team_of
 from test_sync_tenancy import facts, key, responses
 from test_websec_bff import Browser
 
-NEEDS_GROUP = "Your account needs exactly one group"
+NEEDS_GROUP = "You need an invite to join KeyConnect. Ask a group admin for an invite link."
 
 
 @pytest.fixture(scope="module")
@@ -51,11 +51,9 @@ def routable(kc, rkc):
         rkc.srem(f"kc:group:{gid}:accounts", aid)
 
 
-def granted(kca, rkc, uid: str) -> dict:
-    role = _admin_role(kca)
-    kca.post(f"/users/{uid}/role-mappings/realm", json=[role]).raise_for_status()
+def granted(kca, rkc, uid: str) -> None:
+    members.grant(uid)
     assert wait_until(lambda: rkc.hget(f"kc:user:{uid}", "is_admin") == "1", timeout=10)
-    return role
 
 
 def test_model_only_in_another_group_is_404_with_0_upstream_calls(kca, kc, fake, routable):
@@ -79,7 +77,7 @@ def test_admin_cannot_ask_for_another_groups_account(kca, rkc):
     full_sync()
     adm = people(kca, platform, "Adm")[0]
     dan = people(kca, data, "Dan")[0]
-    role = granted(kca, rkc, adm.id)
+    granted(kca, rkc, adm.id)
     try:
         a_data = account(dan)
         r = adm.ask(a_data)
@@ -88,7 +86,7 @@ def test_admin_cannot_ask_for_another_groups_account(kca, rkc):
         ask_events = {t: n for t, n in f["events"][dan.id].items() if t != "membership.changed"}  # Dan joined "data"
         assert f["asks"] == {} and ask_events == {}
     finally:
-        kca.request("DELETE", f"/users/{adm.id}/role-mappings/realm", json=[role]).raise_for_status()
+        members.drop_admin(adm.id)
 
 
 def test_admin_without_group_keeps_only_read_all(kca, rkc):
@@ -97,12 +95,12 @@ def test_admin_without_group_keeps_only_read_all(kca, rkc):
     platform = new_group(kca, "scope-platform")
     full_sync()
     adm = people(kca, platform, "Adm")[0]
-    role = granted(kca, rkc, adm.id)
+    granted(kca, rkc, adm.id)
     try:
         secret = key(adm, "ops")
         b = Browser()
         b.sign_in(adm.username, adm.password)
-        kca.delete(f"/users/{adm.id}/groups/{platform}").raise_for_status()
+        members.leave(adm.id, platform)
         assert wait_until(lambda: mirror_group(rkc, adm.id)[0] == "none", timeout=10)
         assert wait_until(lambda: responses(secret).status_code == 401, timeout=60)
         r = b.post("/api/web/keys", json={"name": "ops2"}, headers={"X-CSRF-Token": b.csrf()})
@@ -110,7 +108,7 @@ def test_admin_without_group_keeps_only_read_all(kca, rkc):
         r = b.get("/api/web/kpi/overview", params={"scope": "all", "range": "24h"})
         assert r.status_code == 200, r.text
     finally:
-        kca.request("DELETE", f"/users/{adm.id}/role-mappings/realm", json=[role]).raise_for_status()
+        members.drop_admin(adm.id)
 
 
 def test_member_traffic_creates_no_litellm_user_and_one_team(kca, kc, litellm_admin, routable):
@@ -141,21 +139,22 @@ def test_admin_in_two_groups_reads_all_only(kca, rkc):
     platform, data = new_group(kca, "scope-platform"), new_group(kca, "scope-data")
     full_sync()
     adm = people(kca, platform, "Adm")[0]
-    role = granted(kca, rkc, adm.id)
+    granted(kca, rkc, adm.id)
     try:
         b = Browser()
         b.sign_in(adm.username, adm.password)
-        kca.put(f"/users/{adm.id}/groups/{data}").raise_for_status()
-        assert wait_until(lambda: mirror_group(rkc, adm.id)[0] == "many", timeout=10)
+        members.join(adm.id, data)  # ask-only in data
+        members.home(adm.id, None)  # an admin without a home group
+        assert mirror_group(rkc, adm.id)[0] == "none"
         r = b.get("/api/web/kpi/overview", params={"scope": "all", "range": "24h"})
         assert r.status_code == 200, r.text
-        for scope in ("me", "group"):
+        for scope in ("me", "group"):  # usage-kpis "Admin without a group": no data
             r = b.get("/api/web/kpi/overview", params={"scope": scope, "range": "24h"})
-            assert r.status_code == 403 and r.json()["error"]["message"] == NEEDS_GROUP, r.text
+            assert r.status_code == 200 and r.json()["meta"]["no_group"] is True, r.text
         r = b.post("/api/web/keys", json={"name": "ops"}, headers={"X-CSRF-Token": b.csrf()})
         assert r.status_code == 403 and r.json()["error"]["message"] == NEEDS_GROUP, r.text
     finally:
-        kca.request("DELETE", f"/users/{adm.id}/role-mappings/realm", json=[role]).raise_for_status()
+        members.drop_admin(adm.id)
 
 
 def test_stale_litellm_team_does_not_route_to_that_group(kca, kc, fake, routable, litellm_admin):
@@ -204,8 +203,8 @@ def test_group_move_busts_model_list_on_both_api_replicas(kca, kc, rkc):
 
     try:
         assert all(listed(b) == [m_p] for b in apis)  # cached on both replicas
-        kca.delete(f"/users/{ana.id}/groups/{platform}").raise_for_status()
-        kca.put(f"/users/{ana.id}/groups/{data}").raise_for_status()
+        members.leave(ana.id, platform)
+        members.join(ana.id, data)
         assert wait_until(lambda: mirror_group(rkc, ana.id) == ("one", data), timeout=10)
         time.sleep(2)
         assert [listed(b) for b in apis] == [[m_d], [m_d]]
@@ -232,8 +231,8 @@ def test_group_move_drops_the_pin_and_next_turn_goes_to_the_new_group(kca, kc, f
     assert wait_until(lambda: rkc.exists(f"kc:pinresp:{r1}"), timeout=5), (r1, list(rkc.scan_iter("kc:pinresp:*"))[:5])
     conv = rkc.get(f"kc:pinresp:{r1}")
     assert rkc.hget(f"kc:pin:{h}:{conv}", "account_id") == p1
-    kca.delete(f"/users/{ana.id}/groups/{platform}").raise_for_status()
-    kca.put(f"/users/{ana.id}/groups/{data}").raise_for_status()
+    members.leave(ana.id, platform)
+    members.join(ana.id, data)
     assert wait_until(lambda: mirror_group(rkc, ana.id) == ("one", data), timeout=10)
     assert wait_until(lambda: not rkc.exists(f"kc:pin:{h}:{conv}"), timeout=10)
     fake.reset()

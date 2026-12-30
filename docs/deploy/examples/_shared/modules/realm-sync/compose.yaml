@@ -1,5 +1,18 @@
 services:
+  # keyconnect-owns-membership: one-time cleanup before the realm file (old KeyConnect roles and kc-sync deleted by
+  # name, existing users' email marked verified while registration is still off); idempotent.
+  realm-cleanup:
+    image: ${KEYCONNECT_REGISTRY:?}/keyconnect-api:${KEYCONNECT_IMAGE_TAG:-${KEYCONNECT_VERSION:?}}
+    command: ["/venv/bin/python", "-m", "keyconnect_api.jobs", "realm-cleanup"]
+    environment:
+      KEYCLOAK_URL: ${KEYCLOAK_URL:?}
+      KEYCLOAK_USER: ${KC_BOOTSTRAP_ADMIN_USERNAME:?}
+      KEYCLOAK_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?}
+    restart: "no"
   realm-sync:
+    depends_on:
+      realm-cleanup:
+        condition: service_completed_successfully
     # Idempotent (skips an unchanged file by checksum); never deletes anything it does not find in the file
     # (managed = no-delete); users untouched.
     image: adorsys/keycloak-config-cli:6.5.1-26.5.5@sha256:0955d98c8a341898b7aa177477edf8a1e90569ae50bbe7598141c1270b773274
@@ -30,7 +43,6 @@ services:
       KC_REALM_PUBLIC_URL: ${KC_PUBLIC_ORIGIN:?}
       KEYCLOAK_WEB_CLIENT_SECRET: ${KEYCLOAK_WEB_CLIENT_SECRET:?}
       KEYCLOAK_GATE_CLIENT_SECRET: ${KEYCLOAK_GATE_CLIENT_SECRET:?}
-      KEYCLOAK_SYNC_CLIENT_SECRET: ${KEYCLOAK_SYNC_CLIENT_SECRET:?}
       KEYCLOAK_LITELLM_CLIENT_SECRET: ${KEYCLOAK_LITELLM_CLIENT_SECRET:?}
       KEYCLOAK_SESSIONS_CLIENT_SECRET: ${KEYCLOAK_SESSIONS_CLIENT_SECRET:?}
     volumes:

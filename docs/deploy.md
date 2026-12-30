@@ -24,9 +24,9 @@ Signed-in users also find the bundle and the image sets on the web app's Desktop
 
 - A Linux server (amd64 or arm64) with Docker Engine 25+ and the Compose plugin 2.24+, 4 vCPU / 8 GB RAM,
   Python 3.11+ (`python3`; or `KEYCONNECT_PYTHON` pointing at one), `openssl`, `sha256sum`.
-- A domain you control, `<domain>` below. Three DNS `A`/`AAAA` records pointing at the server (or your front
-  proxy): `<domain>`, `gateway.<domain>`, `kcadmin.<domain>`.
-- `single-host`: inbound TCP 80 and 443 (and UDP 443 for HTTP/3), nothing else published; Caddy obtains the three
+- A domain you control, `<domain>` below. Two DNS `A`/`AAAA` records pointing at the server (or your front
+  proxy): `<domain>` and `gateway.<domain>`. There is no Keycloak admin host.
+- `single-host`: inbound TCP 80 and 443 (and UDP 443 for HTTP/3), nothing else published; Caddy obtains the two
   TLS certificates automatically (ACME) on first start, so port 80 must be reachable. Other examples: their README.
 - Online install: `docker login ghcr.io` with a token that can read the organisation's packages (the images are
   private); `cosign` is optional (`deploy.sh` falls back to the cosign container image).
@@ -52,9 +52,11 @@ Your setup lives outside the bundle (`/etc/keyconnect` here), so a newer bundle 
 |---|---|
 | `setup.toml` `KEYCONNECT_PUBLIC_URL` | `https://<domain>`. Nothing in the images is tied to a domain. |
 | `setup.toml` `KEYCONNECT_VERSION` | `<version>` (the bundle's `release.env` names it). |
+| `setup.toml` `KEYCONNECT_FIRST_ADMIN_EMAIL` | The first admin's email. You make that account with `jobs admin-password` (section 2). |
 | `.env` every `CHANGE-ME` | `openssl rand -hex 32` each; `KEYCONNECT_ENCRYPTION_KEY=k1:$(openssl rand -base64 32)`. |
+| `.env` `LITELLM_SALT_KEY` | `openssl rand -hex 32` on a new install. LiteLLM encrypts its stored deployments with it, so it can never change later (see "Upgrading to the release with the KeyConnect plugin" below for an existing install). |
 | `.env` `BACKUP_AGE_RECIPIENT` | The public key printed by `age-keygen -o keyconnect-backup.key` **on your workstation**. Keep `keyconnect-backup.key` off the server. |
-| `setup.toml` optional | `KEYCONNECT_ALERT_WEBHOOK_URL` (section 6), `KEYCONNECT_BACKUP_PATH` (dumps to a host directory), `KEYCONNECT_MIN_APP_VERSION` (desktop apps below it must update), `KEYCONNECT_CONFIG_DIR` (`config.yaml`). |
+| `setup.toml` optional | `KEYCONNECT_ALERT_WEBHOOK_URL` (section 6), `KEYCONNECT_BACKUP_PATH` (dumps to a host directory), `KEYCONNECT_MIN_APP_VERSION` (desktop apps below it must update), `KEYCONNECT_CONFIG_DIR` (folder with `seed.yaml` and `config.yaml`, see section 11). |
 
 `KEYCONNECT_ENCRYPTION_KEY` encrypts provider tokens, so losing `.env` loses every connected account: keep a copy
 off the server. `deploy.sh plan setup.toml` shows every module, setting (secrets masked) and published port.
@@ -81,86 +83,100 @@ Open `https://<domain>`; the sign-in page is Keycloak's at `https://<domain>/aut
 
 ## 2. First admin (bootstrap)
 
-Keycloak creates a temporary master-realm admin `bootstrap-admin` (password `KC_BOOTSTRAP_ADMIN_PASSWORD`) on its
-first start. If it is gone (or you rotated it), create a new temporary one with `kc.sh bootstrap-admin`:
+KeyConnect owns the people, groups and roles. Keycloak only signs people in. So you do not create users or groups in
+Keycloak. Set the first admin's email in `setup.toml` before `up`:
 
-```bash
-docker compose -p keyconnect run --rm -e PW='<new password>' keycloak bootstrap-admin user \
-  --username temp-admin --password:env PW --optimized --no-prompt
+```toml
+KEYCONNECT_FIRST_ADMIN_EMAIL = "alice@example.org"
 ```
 
-Create your own KeyConnect admin in the `keyconnect` realm with that account (inside the container; nothing is
-exposed):
+Keycloak sends no confirmation or reset mail. After `up`, make the account on the server:
 
 ```bash
-kc() { docker compose -p keyconnect exec -T keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
-kc config credentials --server http://localhost:8080/auth --realm master \
-  --user bootstrap-admin --password "$(sed -n 's/^KC_BOOTSTRAP_ADMIN_PASSWORD=//p' .env)"
-kc create users -r keyconnect -s username=alice -s email=alice@example.org -s enabled=true \
-  -s firstName=Alice -s lastName=Admin \
-  -s 'requiredActions=["CONFIGURE_TOTP","UPDATE_PASSWORD"]'
-kc set-password -r keyconnect --username alice --new-password '<one-time password>' --temporary
-kc add-roles -r keyconnect --uusername alice --rolename keyconnect-admin
-kc create groups -r keyconnect -s name=team                     # every user needs exactly one group
-GID=$(kc get groups -r keyconnect -q search=team --fields id --format csv --noquotes)
-UID_=$(kc get users -r keyconnect -q username=alice --fields id --format csv --noquotes)
-kc update users/$UID_/groups/$GID -r keyconnect -n
+docker compose -p keyconnect exec keyconnect-api /venv/bin/python -m keyconnect_api.jobs admin-password
 ```
 
-Alice signs in at `https://<domain>`, sets her password and an authenticator app (the admin hosts require a
-second factor: a passkey or an authenticator app code; users add a passkey as in `docs/passkeys.md`). From now on admins manage users and groups in the Keycloak console at
-`https://kcadmin.<domain>/auth/admin/keyconnect/console/` and the LiteLLM admin site at `https://gateway.<domain>`,
-both behind KeyConnect's admin gate (`keyconnect-admin` role, second factor, at most 5 LiteLLM admin seats in grant
-order). Then remove the temporary master admin: `kc delete users/<id> -r master`.
+It prints the sign-in address, the email and a temporary password. Sign in, choose your own password, then add a
+passkey if you like (see [Signing in](passkeys.md)). The first sign-in with that email gets the realm admin role, and
+the grant is audited with source "configuration". The setting works only while no *active* realm admin exists: if
+every admin is gone or suspended (for example after a database restore), the same email signing in again becomes an
+active realm admin. `deploy.sh check` warns while it is empty. A lost password or second check: run the same command,
+with `--lost-second-check` when the passkey or authenticator app is lost too
+([details](get-started/first-admin.md#lost-password-or-second-check)).
 
-### A person in more than one team (ask-only teams)
+From now on, realm admins manage people, groups and roles in the **KeyConnect** workspace of the LiteLLM admin site at
+`https://gateway.<domain>`, behind KeyConnect's admin gate (second factor, at most 5 LiteLLM admin seats in grant
+order). See [The KeyConnect plugin](admins/plugin.md).
 
-Every user needs one home team. A user in two or more groups is suspended (keys blocked, own accounts paused) unless
-the user attribute `keyconnect.homeGroup` names one of them by path, for example `/platform`. Then that group is the
-home team (keys, own accounts, the group's spare tokens, limits, usage) and the user's other groups are **ask-only**:
-the user and their members can ask each other for tokens and give gifts, but never use each other's spare tokens. Set
-it in the Keycloak console (Users, the user, Details: `keyconnect.homeGroup`; the realm declares it, admins only) or:
+There is no Keycloak admin console for admins. Keycloak's own console is a break-glass tool for operators on the
+internal network only (section 8).
 
-```bash
-kc update users/$UID_ -r keyconnect -s 'attributes."keyconnect.homeGroup"=["/platform"]'
-```
+On the LiteLLM admin site the gate refuses writes to data KeyConnect owns (keys, teams, users, budgets, deployments,
+access groups, UI and SSO settings) with "Managed by KeyConnect: change this in the KeyConnect workspace"; pausing an
+account through `/model/update` still works. LiteLLM's Chat is off (`enable_chat_ui: false`); Moyai is left unused, and reconcile blocks any key it creates.
+The policy is in keyconnect-api's gate, so it holds under any edge (bundled Caddy, your Traefik or nginx, a local
+install) that calls `/internal/authz` and passes `X-Forwarded-Method` and `X-Forwarded-Uri`; `deploy.sh verify` checks
+it (`admin-writes`). The KeyConnect workspace itself is served by keyconnect-api at `https://gateway.<domain>/kc-plugin/`
+behind the same gate; LiteLLM's `ROOT_REDIRECT_URL=/kc-plugin/start` makes a browser's first visit open it, and
+`DOCS_URL=/docs` keeps LiteLLM's API docs off `/`.
 
-Changing the home team counts as a group change (gifts and asks end); removing someone from an ask-only group ends
+### Joining a group
+
+A new person joins in one of two ways: a realm admin adds them in the plugin (**People → Add people**) with a temporary
+password, or they use a group's invite (a group admin's personal link or an invite link). Someone who signs up without
+either sees "You need an invite to join KeyConnect. Ask a group admin for an invite link." and has no
+access.
+
+Every person has exactly one home group. A person can also be **ask-only** in other groups: they and that group's
+members can ask each other for tokens and give gifts, but never use each other's spare tokens. Realm admins set the
+home group and ask-only groups in the plugin. Changing a home group ends gifts and asks and moves keys and the
+person's own accounts, after a confirmation that lists those effects. Removing someone from an ask-only group ends
 only the gifts and asks with that group's members.
 
-### Claude Code compat (config file)
+### Subscriptions and provider terms
 
-On a Claude Pro/Max subscription Anthropic serves some models (e.g. `claude-haiku-5-5`) only to Claude Code: any
-other client gets 429 `rate_limit_error` "Error". So KeyConnect, **by default**, makes requests on Claude
-subscription (OAuth) accounts look like Claude Code: it puts Claude Code's identity line before the client's system
-prompt (as its own first block; the client's prompt is unchanged) and sends Claude Code's user agent, `x-app: cli`
-and the `claude-code-20250219` beta. Anthropic API-key and Z.ai accounts, and Claude Code itself, are left alone.
+People can connect the plan they already pay for (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi) and use it in every
+tool, instead of paying again for API use. A provider may allow its plan only in its own apps: using it through
+KeyConnect can break the provider's terms and get the account blocked. An API key has no such limit.
 
-**Risk:** presenting other clients as Claude Code may breach Anthropic's consumer terms and can get the
-subscription account banned. Leaving compat on means the operator accepts that risk; turn it off to stop it (those
-models then answer 429 again on subscriptions).
+Group admins can connect accounts that belong to their group (web workspace, **My group > Accounts**): API keys
+and subscription logins (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi). Everyone in the group can then use them
+through the group's spare tokens, up to 100%.
 
-Settings live in the git-managed config file (`$KEYCONNECT_CONFIG_DIR/config.yaml`, mounted at
-`/etc/keyconnect/config.yaml`); every key is optional:
+**Risk:** a subscription is a personal plan. One plan used by a whole group may break the provider's terms and get
+the plan blocked. KeyConnect shows this warning before every group subscription login and starts the login only after
+the admin confirms it. Allow it only when your company's agreement with the provider covers shared use. Subscription
+logins are never shared with all groups; only API keys are.
 
-```yaml
-compat:
-  claudeCode:
-    enabled: true          # false turns compat off
-    identity: "You are Claude Code, Anthropic's official CLI for Claude."
-    version: "2.1.327"     # Claude Code version in the user agent; bump it by hand, nothing updates it
-    headers:               # optional extra headers; anthropic-beta values are added to the others
-      anthropic-beta: "some-beta-2025-01-01"
-```
+### Prompt caching
 
-keyconnect-api checks the file at start and every 30 s and the gateway picks a change up within seconds: no
-restart, no reconnecting accounts. An invalid section (a line break in a value, an `authorization`/`x-api-key`
-header, a beta value that is not a plain beta name, an unknown key) is refused with an error in the keyconnect-api
-log (`compat.claudeCode in ... refused`) and the last valid settings stay in force.
+Providers bill a cached prompt prefix at a fraction of the normal input price (Anthropic: a tenth). KeyConnect keeps
+caching working on every provider, so a conversation through KeyConnect uses about the same quota as the same client
+talking to the provider directly: it adds a cache breakpoint where the upstream needs one and the client set none,
+passes the client's cache key on, never changes the prompt prefix between turns, and records every provider's cached
+input as the request's cache-read tokens (the cache share in the usage figures). Nothing to configure; to turn it all
+off, set `KEYCONNECT_PROMPT_CACHE=off` in the LiteLLM environment (the older `KEYCONNECT_ANTHROPIC_PROMPT_CACHE=off`
+still works).
 
-A model that Anthropic still refuses on one subscription cools down only for that account and model (30 s, doubling
-up to 5 min); the account keeps serving other models, and when no account can serve it the client gets Anthropic's
-own status and message.
+| Account | How the provider caches | What KeyConnect does | Measured through KeyConnect |
+|---|---|---|---|
+| Claude, Anthropic API key | Breakpoints (`cache_control`) | Adds Anthropic's automatic breakpoint | 0.98x direct |
+| OpenRouter, Anthropic models | Breakpoints | Adds OpenRouter's top-level breakpoint | Not yet |
+| OpenRouter, other models | Automatic | Nothing | Not yet |
+| GitHub Copilot, Claude models | Breakpoints (`copilot_cache_control`) | Marks the system prompt and the last message (chat completions) | Not yet |
+| GitHub Copilot, other models | Automatic | Nothing | Not yet |
+| ChatGPT | Automatic, routed by the cache key | Sends the client's `prompt_cache_key` as body field and session id | Not yet |
+| OpenAI API key, Kimi, DeepSeek | Automatic | Passes `prompt_cache_key` on | Not yet |
+| Google AI Pro (Gemini) | Automatic, per session | Sends one session id per conversation | Not yet |
+| Z.ai GLM | Not known | Nothing until measured | Not yet |
+| Mistral | No prompt caching | Nothing | Not applicable |
+
+A client that sets its own breakpoints (pi's Anthropic provider, Claude Code) is left as it is. "Measured" compares the
+same 4-turn conversation sent directly and through KeyConnect (`tests/integration/live_cache.py`).
+
+KeyConnect 0.4.0 and earlier did not add Anthropic's breakpoint: clients that talk to KeyConnect in the OpenAI style
+(the pi package does) paid the whole conversation on every turn, about 10 times the Claude quota per turn, and could
+drain a 5-hour window in minutes. Upgrade to a release with this fix.
 
 ## 3. Upgrade
 
@@ -181,6 +197,56 @@ module's `backup` hook (the backup module dumps the three databases: the rollbac
 `verify` included. If a signature does not verify or a backup fails (for example a full backup path) it stops
 before anything changes. A setup without a backup module needs `--no-backup`, after your own backup. KeyConnect
 has no admin updates page.
+
+**Upgrading to the release with the KeyConnect plugin:** the LiteLLM module needs `LITELLM_SALT_KEY`, the key LiteLLM
+encrypts its stored deployments with and signs the KeyConnect plugin's sign-in with. On an existing install LiteLLM
+has used its master key for this so far: set `LITELLM_SALT_KEY` in `.env` to the value of `LITELLM_MASTER_KEY`, or
+LiteLLM can no longer read the stored accounts. Do not use a new random value here: LiteLLM encrypted the credentials
+it stores with the master key while no salt key was set, so any other value leaves them unreadable. Until you set it,
+`deploy.sh plan` and `upgrade` stop before changing anything with "setting LITELLM_SALT_KEY is required … and not set"
+and say the same. Only a new install sets a random value (`openssl rand -hex 32`), and never changes it later. Coming
+from 0.x, `deploy.sh migrate` adds the line for you. `deploy.sh` gives
+keyconnect-api only `KC_PLUGIN_AUTH_KEY`, derived as `urlsafe_base64(HMAC-SHA256(LITELLM_SALT_KEY, "keyconnect"))`;
+keyconnect-api never receives the salt key itself. The edge then serves the plugin at
+`https://gateway.<domain>/kc-plugin/` behind the admin gate, and answers `/kc-plugin/` with 404 on every other host
+(`deploy.sh verify` checks it: `plugin-paths`). The conformance suite checks on every LiteLLM update that LiteLLM still
+lists the plugin and that its sign-in decrypts with the derived key (`tests/conformance/test_plugin_registration.py`),
+and that every new LiteLLM write route is classified for the admin gate (`test_litellm_write_routes.py`).
+
+**Upgrading to the release that makes KeyConnect the owner of people and groups (from 0.4):** KeyConnect's
+database already holds a copy of every group, membership, home group, admin and sharing rule (0.4 kept it current
+from Keycloak). The upgrade turns that copy into KeyConnect's own records with one database migration (the `migrate`
+step); it reads nothing from Keycloak. Before you upgrade:
+
+1. Set `KEYCONNECT_FIRST_ADMIN_EMAIL` (recovery when no active admin is left).
+2. Stop changing people, groups and roles in Keycloak and wait 5 minutes (one 0.4 sync), then upgrade.
+
+What the upgrade does: group ids, members, home groups and sharing rules stay; admins keep their role and their
+LiteLLM seat order; people disabled in Keycloak become **suspended**; a person in several groups without a home
+group gets none (they see "You need an invite to join KeyConnect"; set their home group in the plugin). The
+`migrate` output lists those people, groups with invalid sharing rules and the suspended people. `realm-sync` then
+removes the `keyconnect-admin` and `keyconnect-group-admin` realm roles and the `kc-sync` client from Keycloak,
+marks the email of every existing user as verified (you had already vetted them) and turns sign-up on. The Keycloak event listener, the 5-minute sync and the `kcadmin.<domain>` host are gone. From now
+on change people and groups only in the KeyConnect workspace; disabling a user in Keycloak no longer blocks their
+keys (suspend them in the plugin).
+
+Rollback: restore the backup the upgrade took (section 7: all three databases, so Keycloak's roles with their
+holders, `kc-sync` and the listener come back; recreate the `keyconnect` database empty first, `drop database
+keyconnect with (force); create database keyconnect owner keyconnect; revoke all on database keyconnect from public`,
+and restore its dump without `--clean`: this release added tables a clean restore cannot drop), then upgrade to 0.4
+(section 4). Everything done after the upgrade
+is lost: changes to people and groups, and Keycloak accounts, passwords and sign-ups made since. Do not re-run 0.4's
+`realm-sync` instead of the restore: it would re-create the roles without their holders.
+
+**Desktop sessions across upgrades.** The desktop app's session is a Keycloak offline session stored in Keycloak's
+database. The realm sets its idle timeout to 90 days with no maximum lifetime, and the app refreshes it at least
+twice a day while it runs, so people stay signed in until they sign out, a device is revoked, you suspend them, or
+the app has not run for 90 days. `deploy.sh upgrade`, realm-sync and Keycloak restarts or image upgrades keep these
+sessions (the L2 suite checks it). Changing the public URL ends them (the token issuer changes), and so does
+deleting realm keys in the Keycloak console. A LiteLLM deployment of an account that disappears (deleted in the
+LiteLLM admin site) is recreated and paused by an admin. When two or more accounts disappear at once and they are
+more than 20% of the accounts (a LiteLLM restore), they are recreated unpaused and an alert is raised. KeyConnect
+never disconnects an account by itself.
 
 Keycloak imports the shipped realm only on first start. Realm settings added in later versions (flows,
 policies, clients, roles, required actions; for example the password policy and brute force detection of the
@@ -212,7 +278,7 @@ only print these steps. Once, with the old stack still running:
 
 `migrate` copies the `single-host` example, writes your domain (as `KEYCONNECT_PUBLIC_URL`, including
 `KEYCONNECT_HTTPS_PORT`), backup path, config directory, trusted proxies and the new release's version into
-`setup.toml`, keeps every secret in the new `.env`, turns each service of a `compose.replicas.yaml` into a LiteLLM
+`setup.toml`, keeps every secret in the new `.env` (adding `LITELLM_SALT_KEY` with the master key's value), turns each service of a `compose.replicas.yaml` into a LiteLLM
 replica module, and keeps the compose project name, so the existing volumes (`keyconnect_pgdata`, ...) are used.
 It refuses a target that already holds a setup. The old `.env` is not changed.
 
@@ -248,11 +314,12 @@ checked like a release. Keep `KEYCONNECT_LOCAL_IMAGES` for machines where you bu
 A rollback is an upgrade to the previous release: set `KEYCONNECT_VERSION` back in `setup.toml` and run the
 previous release's `deploy.sh upgrade setup.toml` (or the current one: the modules are the same unless the release
 notes say otherwise). KeyConnect migrations are expand/contract: the previous **minor** version runs on the new
-schema. Read the release notes first:
+schema, except where a release sets a newer minimum rollback version. **0.5.0 sets it to 0.5.0:** you cannot go back to
+0.4 without restoring the backup. Read the release notes first:
 
 - "Set `KEYCONNECT_VERSION` back ...": upgrade to the previous version as above.
-- "**Rollback: restore the pre-upgrade backup**" (a destructive LiteLLM migration, or a Postgres or Keycloak major
-  change): restore the dump the upgrade took (section 7), then upgrade to the previous version.
+- "**Rollback: restore the pre-upgrade backup**" (a destructive LiteLLM migration, a Postgres or Keycloak major
+  change, or a previous release below the minimum rollback version): restore the dump the upgrade took (section 7), then upgrade to the previous version.
 
 Rolling back from the first `deploy.sh` release to 0.x: extract the previous bundle and run its `upgrade.sh`; it
 uses the same compose project and volumes.
@@ -277,10 +344,15 @@ rollback (section 4) on any failure.
   age identity `keyconnect-backup.key`. Without them the dumps cannot be decrypted or used.
 - Operator alerts go to `KEYCONNECT_ALERT_WEBHOOK_URL` as JSON (`incident`, `status` open/resolved, `title`,
   `detail`, times): backup failure, model catalog older than 6 h, LiteLLM reconcile drift, token refresh failures
-  above 20% of accounts, admin-host sign-in failure bursts. Without a URL they are only logged.
+  above 20% of accounts, admin-host sign-in failure bursts (10 or more failed admin sign-ins in 5 minutes, read from
+  Keycloak's stored login errors). Without a URL they are only logged.
 - Every service has a health check (`deploy.sh status setup.toml`, `docker compose -p keyconnect ps`); an
   unresponsive service turns unhealthy within 30 s. Logs go to stdout (`docker compose -p keyconnect logs`) without
-  prompts, tokens or query strings.
+  prompts, tokens or query strings. Join links carry their secret in the path: every shipped edge writes
+  `/join/[redacted]` and `/api/web/invite-links/[redacted]`, and an edge of your own must mask the part after these
+  prefixes too (`deploy.sh verify` checks it, rule `log-redaction`).
+- Mail is optional. With SMTP set up, KeyConnect sends security notices. It never emails invites or password resets;
+  group admins copy the join link and send it themselves.
 - A LiteLLM replica is healthy (and gets traffic from Caddy) only once the KeyConnect plugin has loaded its first
   copy of the ledger from `redis-kc`: its readiness listener `http://<replica>:4001/ready` (Docker network only,
   never published or proxied) answers 503 until then. A replica started while `redis-kc` is down stays out of
@@ -299,6 +371,8 @@ example), and the edge lists each one as an inference upstream:
 
 ## 7. Restore and restore check
 
+Moving to another server? See [Move to a new server](operate/move-server.md).
+
 Check that your latest backup restores (monthly; maintainers run the same drill on a test stack monthly):
 
 ```bash
@@ -310,18 +384,24 @@ project `keyconnect-restorecheck`, own volumes, no network egress, no edge, no b
 service is healthy, checks keyconnect-api, prints `PASS` or `FAIL` (exit 1) and removes the throwaway copy. The
 running deployment is not touched.
 
-Restore for real (after a failed upgrade that needs it):
+Restore for real (after a failed upgrade that needs it). A restore of the Keycloak database signs out every desktop
+app that refreshed its session after the backup was taken (Keycloak rotates refresh tokens, so the restored database
+does not know the app's newest token); those people sign in once again. An upgrade, a realm-sync run and a Keycloak
+restart keep every desktop session.
 
 ```bash
 P=keyconnect                                  # your KEYCONNECT_COMPOSE_PROJECT
+/opt/keyconnect/deploy.sh export /etc/keyconnect/single-host/setup.toml ~/kc-compose   # holds your secrets
+F=$(printf ' -f %s' ~/kc-compose/*.json)       # `run` needs these compose files
 docker compose -p $P stop proxy litellm keyconnect-api keycloak backup
 TS=<UTC time of the set, e.g. 20260301T020000Z>
-B=/var/backups/keyconnect                      # KEYCONNECT_BACKUP_PATH (or: docker volume inspect ${P}_backups)
+B=/var/backups/keyconnect                      # KEYCONNECT_BACKUP_PATH, or the folder you copied the files to
 for db in litellm keyconnect keycloak; do
-  docker compose -p $P run --rm --no-deps -T -v "$B:/restore:ro" -v ~/keyconnect-backup.key:/identity:ro \
+  docker compose -p $P $F run --rm --no-deps -T -v "$B:/restore:ro" -v ~/keyconnect-backup.key:/identity:ro \
     --entrypoint sh backup -c "set -o pipefail; age -d -i /identity /restore/$db-$TS.dump.age \
       | pg_restore -U postgres -d $db --clean --if-exists --exit-on-error"
 done
+rm -rf ~/kc-compose
 /opt/keyconnect/deploy.sh up /etc/keyconnect/single-host/setup.toml
 ```
 
@@ -334,17 +414,46 @@ unavailable, use the master key from inside the Docker network:
 # Management API from inside the litellm container:
 docker compose -p keyconnect exec litellm sh -c 'curl -s -H "Authorization: Bearer $LITELLM_MASTER_KEY" http://127.0.0.1:4000/model/info'
 
-# LiteLLM UI through an SSH tunnel (on the server: a loopback-only relay into the Docker network)
-docker run --rm -d --name litellm-breakglass --network keyconnect_default -p 127.0.0.1:14000:4000 \
-  alpine/socat tcp-listen:4000,fork,reuseaddr tcp:litellm:4000
+# LiteLLM UI through an SSH tunnel. The live LiteLLM never accepts the master key as a UI login
+# (disable_env_credential_login), so start a temporary second LiteLLM on the same database from the image's
+# break-glass config, published on the server's loopback only:
+/opt/keyconnect/deploy.sh export /etc/keyconnect/single-host/setup.toml ~/kc-compose   # holds your secrets
+F=$(printf ' -f %s' ~/kc-compose/*.json)       # `run` needs these compose files
+docker compose -p keyconnect $F run --rm -d --no-deps --name litellm-breakglass -p 127.0.0.1:14000:4000 \
+  litellm --port 4000 --num_workers 1 --config /app/keyconnect-breakglass.yaml
 # on your workstation:
 ssh -L 4000:127.0.0.1:14000 <server>     # then open http://localhost:4000/fallback/login, user admin + master key
                                           # (/ui goes straight to Keycloak SSO: AUTO_REDIRECT_UI_LOGIN_TO_SSO)
 docker stop litellm-breakglass            # on the server, when done
+rm -rf ~/kc-compose
 ```
+
+The live proxy is never restarted for this, and LiteLLM's "Environment-credential login is enabled" warning does
+not appear on it.
 
 Changes made this way to KeyConnect-managed teams, keys or deployments are reverted by the reconcile job; use
 break-glass for diagnosis and emergency blocking only.
+
+### Keycloak's console (internal network only)
+
+Keycloak's own admin console is not published on any host. Operators can reach it only from the internal Docker
+network, for example through an SSH tunnel to the Keycloak container, with the bootstrap or a temporary master admin.
+Use it only when Keycloak itself is broken. Do not use it to manage people, groups or roles: KeyConnect ignores what is
+changed there.
+
+Keycloak creates a temporary master-realm admin `bootstrap-admin` (password `KC_BOOTSTRAP_ADMIN_PASSWORD`) on its
+first start. If it is gone (or you rotated it), create a new temporary one with `kc.sh bootstrap-admin` inside the
+deployment's project (nothing is exposed):
+
+```bash
+/opt/keyconnect/deploy.sh export /etc/keyconnect/single-host/setup.toml ~/kc-compose   # holds your secrets
+F=$(printf ' -f %s' ~/kc-compose/*.json)       # `run` needs these compose files
+docker compose -p keyconnect $F run --rm -e PW='<new password>' keycloak bootstrap-admin user \
+  --username temp-admin --password:env PW --optimized --no-prompt
+docker compose -p keyconnect exec keycloak /opt/keycloak/bin/kcadm.sh config credentials \
+  --server http://localhost:8080/auth --realm master --user temp-admin
+rm -rf ~/kc-compose
+```
 
 ## 9. Local staging
 
@@ -356,7 +465,6 @@ own images) under `kc.localhost`, which browsers and curl resolve to 127.0.0.1:
 |---|---|
 | Web app and sign-in | `https://kc.localhost:8443` |
 | LiteLLM admin (gate) | `https://gateway.kc.localhost:8443` |
-| Keycloak admin (gate) | `https://kcadmin.kc.localhost:8443/auth/admin/keyconnect/console/` |
 
 Differences from production: images are built from your checkout and tagged as release `0.0.0`; the installers
 image is empty; TLS comes from Caddy's internal CA (`KEYCONNECT_TLS=internal`, never ACME); only `127.0.0.1:8443` is
@@ -371,14 +479,10 @@ ops/staging.sh ca            # prints the path of the edge's root CA (~/.keyconn
 sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$(ops/staging.sh ca)"
 ```
 
-Create the first admin as in section 2, with `ops/staging.sh` in place of `docker compose -p keyconnect` and the
-password from `~/.keyconnect-staging/setup/staging/.env`:
+Make the first admin's account:
 
 ```bash
-kc() { ops/staging.sh exec -T keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
-kc config credentials --server http://localhost:8080/auth --realm master \
-  --user bootstrap-admin --password "$(sed -n 's/^KC_BOOTSTRAP_ADMIN_PASSWORD=//p' ~/.keyconnect-staging/setup/staging/.env)"
-# then the remaining `kc ...` lines of section 2 unchanged
+ops/staging.sh exec keyconnect-api /venv/bin/python -m keyconnect_api.jobs admin-password
 ```
 
 Sign in at `https://kc.localhost:8443`, create a key under API access and point a tool at
@@ -469,6 +573,31 @@ Every setting the images and the edge read. The full keyconnect-api list is `doc
 | `LITELLM_REPLICAS_HOST` | keyconnect-api | `litellm` (DNS name of every replica) |
 | `KEYCLOAK_INTERNAL_URL` | keyconnect-api | `http://keycloak:8080/auth` |
 
+### `seed.yaml` and `config.yaml`
+
+Both live in the folder `KEYCONNECT_CONFIG_DIR` names (`config` in the examples). `seed.yaml` holds the settings of a
+new server and is read until the server has its first group ([Install](get-started/install.md#4-write-your-settings-optional)).
+`config.yaml` holds realm default sharing rules and model catalog settings that you keep in git; keyconnect-api reads
+it as long as the server runs. To remove a setting, delete its line and keep the file. With several keyconnect-api
+servers, give each the folder; one without the file leaves the values of the others alone.
+
+A mistake in `seed.yaml` stops keyconnect-api before anything is set up. `deploy.sh up` then prints the file, the field
+or line, and what is wrong; correct it and run `deploy.sh up` again.
+
+### Mail and first admin
+
+Mail is optional. Without `KEYCLOAK_SMTP_HOST` nothing is sent.
+
+| Setting | Read by | Default |
+|---|---|---|
+| `KEYCLOAK_SMTP_HOST` | Keycloak (realm file, via `keycloak` and `realm-sync`) | empty: no mail (security notices only) |
+| `KEYCLOAK_SMTP_FROM` | Keycloak | empty |
+| `KEYCLOAK_SMTP_PORT` | Keycloak | `587` |
+| `KEYCLOAK_SMTP_STARTTLS` / `KEYCLOAK_SMTP_SSL` | Keycloak | `true` / `false` |
+| `KEYCLOAK_SMTP_AUTH`, `KEYCLOAK_SMTP_USER`, `KEYCLOAK_SMTP_PASSWORD` (`.env`) | Keycloak | `false`, empty, empty |
+| `KEYCONNECT_FIRST_ADMIN_EMAIL` | keyconnect-api | empty (`check` warns): see section 2 |
+| `KEYCONNECT_ADMIN_CHECK_DAYS` | keyconnect-api | `30` (1 to 90): realm admins confirm a second check (passkey or authenticator code) on the LiteLLM admin site at most once per this many days |
+
 ### Your Postgres
 
 KeyConnect creates, provisions and backs up no database: run Postgres however your organisation does (managed
@@ -502,13 +631,15 @@ GRANT SELECT ON public."LiteLLM_SpendLogs" TO litellm_spend_ro;
 Version: tested with Postgres 18 (the `single-host` example's image). Backups of your Postgres are yours; give
 your setup a module with a `backup` hook that triggers them, or run `upgrade --no-backup` after your own backup.
 
+To use databases that already hold a KeyConnect server's data, see
+[Your own Postgres](operate/move-server.md#your-own-postgres): the new server needs the same `.env`.
+
 ### Public URL and hostnames
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `KEYCONNECT_PUBLIC_URL` | from `KEYCONNECT_DOMAIN` (+ deprecated `KEYCONNECT_HTTP_PORT`/`KEYCONNECT_HTTPS_PORT`) | Public scheme, host and port: issuer, cookies, links, admin origins. Independent of what the edge listens on. |
 | `KEYCONNECT_LITELLM_ADMIN_HOST` | `gateway.<public host>` | LiteLLM admin site host |
-| `KEYCONNECT_KC_ADMIN_HOST` | `kcadmin.<public host>` | Keycloak admin console host |
 
 ### Client IP and trust
 
@@ -528,6 +659,37 @@ your setup a module with a `backup` hook that triggers them, or run `upgrade --n
 | `KEYCONNECT_EDGE_HEALTH_TIMEOUT` | `2s` | Readiness check timeout |
 | `KEYCONNECT_EDGE_AUTH_DIAL_TIMEOUT` | `5s` | Connect timeout of the admin-host auth check |
 | `KEYCONNECT_EDGE_AUTH_TIMEOUT` | `10s` | Response timeout of the admin-host auth check (it fails closed) |
+
+### Event streams through the edge
+
+The desktop app gets live updates over `/api/app/events`, an event stream with a heartbeat every 30 seconds. Every
+proxy between the app and keyconnect-api must pass it on as it is written: no response buffering, no compression,
+and an idle timeout above 30 seconds. The shipped edges do this: Caddy flushes event streams at once, nginx has
+`proxy_buffering off` and `proxy_read_timeout 600s`, HAProxy streams by default, and Traefik's body-cap middlewares
+set `disableResponseBuffer: true` (Traefik 3.8 or later; without it the `buffering` middleware holds every response
+until it ends).
+
+`deploy.sh verify` checks this with rule `event-stream`: it opens the public `GET /api/public/stream-check` (comments
+only, one every 2 seconds for 20 seconds, 6 per minute per address, no token needed) and passes when the first
+comment arrives within 5 seconds and none is more than 5 seconds late.
+
+### The app says Reconnecting
+
+The desktop footer reads "Connected" while the app reached the server in the last minute, by the event stream or by
+its 60-second poll, and "Reconnecting…" only after a minute without either. So "Reconnecting…" means the app cannot
+reach the server at all: check that `https://<domain>/healthz` answers from the user's network.
+
+If live updates lag (asks and gifts show up only after up to a minute) while the footer says "Connected", a proxy
+buffers or cuts the event stream:
+
+1. Run `deploy.sh verify <setup.toml>` from outside, through every proxy and load balancer in front of the edge.
+   `event-stream` fails with "The event stream is buffered by a proxy: turn response buffering off for
+   /api/app/events" when one holds the stream back.
+2. Turn response buffering and compression off for `/api/app/events` on that proxy (nginx `proxy_buffering off`,
+   Traefik `disableResponseBuffer: true` on a `buffering` middleware, a cloud load balancer's streaming or HTTP/1.1
+   setting), and set its idle timeout above 30 seconds.
+3. The app writes each stream drop to its standard error (`keyconnect: event stream to <server> ended after N s:
+   <reason>`), which shows when the stream ends and why.
 
 ## 12. Deployment script, setups and modules
 
@@ -590,6 +752,8 @@ doc = "Password of the keyconnect database user (in .env)"
 [settings.HELLO_GREETING]
 default = "hello"
 doc = "What the up hook prints"
+warn_empty = "the greeting is empty"  # optional: check/plan warn while the setting is empty (never fails)
+# missing_hint = "..."           # optional, with required: added to the "required ... and not set" error (what to set)
 
 [provides]                       # slots this module fills; values are templates
 "db.keyconnect.url" = "postgresql://keyconnect:${PG_PASSWORD_KEYCONNECT}@db.corp.internal:5432/keyconnect"
@@ -612,8 +776,7 @@ passes (a test runs exactly these blocks).
 
 - **Templates:** `${NAME}` is a setting, `${slot:a.b}` a slot, `$$` a literal `$`. An unknown name is an error.
   `${late:a.b}` reads a slot without starting after its provider: for an address a service calls only once it
-  runs (keyconnect-api calls LiteLLM, which needs keyconnect-api at start; Keycloak sends events to
-  keyconnect-api, which needs Keycloak). Without it such pairs are a cycle.
+  runs (keyconnect-api calls LiteLLM, which needs keyconnect-api at start). Without it such pairs are a cycle.
 - **Slots** are named strings (`api.url`, `db.keyconnect.url`, `route-contract`, …). Exactly one module or the
   setup's `[slots]` fills each. A module starts after every module whose slots it uses; `down` runs in reverse.
   An unfilled slot, a slot filled twice or a cycle fails `check`, naming slot and modules.
@@ -644,7 +807,7 @@ the command line.
 |---|---|---|---|
 | `check` | every module | a module or setup is invalid, a slot or setting fails, a `preflight` hook fails | nothing |
 | `plan` | start order | the setup is invalid | nothing |
-| `up` | 1. for each module: published ports free (unless the module's `status` says it already runs), then its `preflight` · 2. `up` hooks in start order · 3. every `status` healthy within `KEYCONNECT_DEPLOY_HEALTH_TIMEOUT` (600 s) · 4. `verify` | a preflight, an `up` hook (named), the health wait (each unhealthy module and its detail) or `verify` fails | before step 2: nothing. `verify` failing stops every module that provides `route-contract`. |
+| `up` | 1. for each module: published ports free (unless the module's `status` says it already runs), then its `preflight` · 2. `up` hooks in start order · 3. every `status` healthy within `KEYCONNECT_DEPLOY_HEALTH_TIMEOUT` (600 s) · 4. `verify` | a preflight, an `up` hook (named), the health wait (each unhealthy module, its detail and its last error lines) or `verify` fails | before step 2: nothing. `verify` failing stops every module that provides `route-contract`. |
 | `upgrade` | 1. cosign-verify every `signed_images` entry (`KEYCONNECT_COSIGN_IDENTITY`, `KEYCONNECT_COSIGN` or `cosign` on `PATH`, else the cosign container) · 2. every `backup` hook · 3. as `up` | a signature or a backup fails; no module has a `backup` hook and `--no-backup` was not given | before step 3: nothing |
 | `down` | reverse start order | a `down` hook fails | the modules before it are stopped |
 | `status` | start order | any module is unhealthy | nothing |

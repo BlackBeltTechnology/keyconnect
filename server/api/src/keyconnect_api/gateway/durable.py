@@ -8,13 +8,14 @@ A signal for an unknown account is logged and acked, never retried.
 Rehydration (gateway-runtime "Durable ledger state rehydrated from Postgres"): `cooldowns` rows still running are
 written back to `kc:cool:*` (a live key is never overwritten); at start cooldowns and `kc:acct` are rewritten.
 `watch` polls `kc:mirror:ready`; when it is gone (redis-kc restarted empty) it rewrites every durable mirror from
-Postgres: cooldowns, accounts (`kc:acct`, limits), gifts/queues/sharing (WP-sharing), then membership and rules (WP-
-sync), whose rehydrate sets `kc:mirror:ready` last, so the gate state is back before readiness. Pins and
-reservations are ephemeral and never restored.
+Postgres: cooldowns, accounts (`kc:acct`, limits), short names and model timeouts, gifts/queues/sharing (WP-sharing),
+then membership and rules (WP-sync), whose rehydrate sets `kc:mirror:ready` last, so the gate state is back before
+readiness. Pins and reservations are ephemeral and never restored.
 """
 
 import asyncio
 import contextlib
+import json
 import logging
 import uuid
 from collections import Counter
@@ -115,13 +116,26 @@ async def rehydrate_cooldowns(r: aioredis.Redis, sessions: Sessions, now_ms: int
 
 
 async def rehydrate_accounts(r: aioredis.Redis, sessions: Sessions) -> int:
-    from ..accounts import store
+    from ..accounts import shared, store
 
     async with sessions() as s:
         rows = (await s.execute(select(Account, AccountCredential).outerjoin(AccountCredential))).all()
     for a, cred in rows:
         await store.mirror(r, a, cred)
+    async with sessions() as s:
+        await shared.mirror_caps(s, r)  # D18: shared providers listed in each live group with its cap
     return len(rows)
+
+
+async def rehydrate_model_settings(r: aioredis.Redis, sessions: Sessions) -> None:
+    """Short names and model timeouts (admin plugin, settings file) for the gateway's pre-call hook."""
+    from ..accounts import route_settings
+
+    async with sessions() as s:
+        short = await route_settings.load(s, route_settings.SHORT_NAMES)
+        models = await route_settings.load(s, route_settings.MODEL_KEY)
+    await r.set(keys.cfg_short_names(), json.dumps(short, sort_keys=True))
+    await r.set(keys.cfg_model_settings(), json.dumps(models, sort_keys=True))
 
 
 async def _sharing() -> int:
@@ -145,6 +159,7 @@ async def rehydrate_all(
 ) -> dict[str, int]:
     out = {"cooldowns": await rehydrate_cooldowns(r, sessions, now_ms)}
     out["accounts"] = await rehydrate_accounts(r, sessions)
+    await rehydrate_model_settings(r, sessions)
     out["sharing"] = await sharing()
     out["membership"] = await _identity(r, sessions)  # sets kc:mirror:ready: last
     return out
@@ -193,6 +208,7 @@ async def start() -> None:
     register(sessions)
     n = await rehydrate_cooldowns(r, sessions, int(time.time() * 1000))
     m = await rehydrate_accounts(r, sessions)  # identity's start already set ready: redis-kc may have been flushed
+    await rehydrate_model_settings(r, sessions)
     log.info("rehydrated: %d cooldowns, %d accounts", n, m)
     _state["task"] = asyncio.get_running_loop().create_task(_watch(r, sessions), name="ledger-rehydrate")
 

@@ -37,22 +37,21 @@ def gone(monkeypatch):
 
 
 @pytest.fixture
-async def world(sync, keycloak, sessions, ring, fake_litellm):
-    keycloak.group("G1", "platform")
+async def world(sync, people, sessions, ring, fake_litellm):
+    await people.group("G1", "platform")
     for uid in ("ana", "ben"):
-        keycloak.user(uid, "G1")
-    await sync.full()
+        await people.user(uid, "G1")
 
-    async def connect(owner="ana", n=0, fail=False) -> uuid.UUID:
+    async def connect(owner="ana", n=0, fail=False, provider="claude") -> uuid.UUID:
         """What a connect does: account row + credential + logged `/model/new` (`fail`: LiteLLM 500)."""
         aid = uuid.uuid4()
-        d = definitions.shipped()["claude"]
+        d = definitions.shipped()[provider]
         async with sessions() as s:
             a = Account(
                 id=aid,
                 owner_id=owner,
                 group_id="G1",
-                provider_id="claude",
+                provider_id=provider,
                 provider_version=d.version,
                 family=d.family,
                 plan=d.plan,
@@ -202,35 +201,42 @@ async def test_pause_batch_is_one_owner_notification_and_per_account_state_event
         assert await tenancy.pause_owned(s, "ana") == 0  # same batch: nothing new, no second notification
         await s.commit()
     async with sessions() as s:
-        rows = list((await s.execute(select(AppEventRow).where(AppEventRow.user_id == "ana"))).scalars())
+        q = select(AppEventRow).where(AppEventRow.user_id == "ana", AppEventRow.type.like("account%"))
+        rows = list((await s.execute(q)).scalars())
     assert sorted(r.type for r in rows) == ["account.changed", "account.changed", "accounts.paused"]
     note = next(r for r in rows if r.type == "accounts.paused")
     assert set(note.payload["account_ids"]) == {str(i) for i in ids} and note.payload["text"]
 
 
-async def test_two_of_ten_vanish_are_admin_deletes_and_failed_creation_is_retried(
+async def test_two_of_ten_vanish_are_recreated_paused_by_an_admin_and_failed_creation_is_retried(
     sync, sessions, ring, world, fake_litellm, redis, gone
 ):
-    """X137 L1 half (5.79): (a) 2 of 10 (20 %) -> removed by admin, no alert; (b) /model/new 500 -> recreated."""
+    """X137 L1 half (5.79), never-sign-users-out D7: (a) 2 of 10 (20 %) missing after an ok write -> recreated and
+    paused by an admin, never removed: login kept, gifts not ended, no alert; (b) /model/new 500 -> recreated."""
     ids = [await world(n=i) for i in range(10)]
     failed = await world(n=10, fail=True)
     for aid in ids[:2]:
         del fake_litellm.models[acc_dep.deployment_id(str(aid))]
     report = await _run(sync, sessions, ring)
-    assert sorted(report.removed) == sorted(str(a) for a in ids[:2])
-    assert report.recreated == [str(failed)]
+    assert sorted(report.paused) == sorted(str(a) for a in ids[:2])
+    assert sorted(report.recreated) == sorted([str(failed), *(str(a) for a in ids[:2])])
     assert acc_dep.deployment_id(str(failed)) in fake_litellm.models
     for aid in ids[:2]:
         a = await _acc(sessions, aid)
-        assert (a.status, a.admin_removed) == ("removed", True)
-        assert await redis.hget(keys.account(account_id=str(aid)), "status") == "removed"
-    assert sorted(g[0] for g in gone) == sorted(ids[:2])
+        assert (a.status, a.admin_disabled, a.paused_by, a.admin_removed) == ("paused", True, "admin", False)
+        assert await redis.hget(keys.account(account_id=str(aid)), "status") == "paused"
+        assert _info(fake_litellm, aid)["kc_status"] == "paused"
+        async with sessions() as s:
+            assert await s.get(AccountCredential, aid) is not None  # the login stays
+    assert gone == []
+    assert len(await _audits(sessions, "account.admin_delete_paused")) == 2
     assert await _alerts(sessions) == []
-    assert not (await _acc(sessions, failed)).admin_removed
-    # X135 (5.77): a removed account is never recreated
+    # later passes keep them paused (never re-enabled, never removed)
     await _run(sync, sessions, ring)
-    await _run(sync, sessions, ring)
-    assert all(acc_dep.deployment_id(str(a)) not in fake_litellm.models for a in ids[:2])
+    for aid in ids[:2]:
+        a = await _acc(sessions, aid)
+        assert (a.status, a.admin_disabled) == ("paused", True)
+        assert _info(fake_litellm, aid)["kc_status"] == "paused"
 
 
 async def test_three_of_ten_vanish_are_recreated_with_an_alert(sync, sessions, ring, world, fake_litellm, gone):
@@ -238,11 +244,27 @@ async def test_three_of_ten_vanish_are_recreated_with_an_alert(sync, sessions, r
     for aid in ids[:3]:
         del fake_litellm.models[acc_dep.deployment_id(str(aid))]
     report = await _run(sync, sessions, ring)
-    assert report.removed == [] and gone == []
+    assert report.paused == [] and gone == []
     assert sorted(report.recreated) == sorted(str(a) for a in ids[:3])
     assert await _alerts(sessions) == ["deployments_vanished"]
     body = fake_litellm.models[acc_dep.deployment_id(str(ids[0]))]
     assert body["litellm_params"]["api_key"] == f"tok-{ids[0].hex[:6]}"
+
+
+@pytest.mark.parametrize(("have", "lost", "restore"), [(1, 1, False), (4, 1, False), (4, 2, True)])
+async def test_small_install_one_missing_is_an_admin_delete(
+    sync, sessions, ring, world, fake_litellm, have, lost, restore
+):
+    """One missing deployment is over 20 % on an install with fewer than 5 accounts, and still an admin delete
+    (paused, no alert); a restore needs at least 2 missing."""
+    ids = [await world(n=i) for i in range(have)]
+    for aid in ids[:lost]:
+        del fake_litellm.models[acc_dep.deployment_id(str(aid))]
+    report = await _run(sync, sessions, ring)
+    assert sorted(report.recreated) == sorted(str(a) for a in ids[:lost])
+    assert report.paused == ([] if restore else [str(ids[0])])
+    assert (await _acc(sessions, ids[0])).status == ("active" if restore else "paused")
+    assert await _alerts(sessions) == (["deployments_vanished"] if restore else [])
 
 
 async def test_model_info_down_changes_nothing(sync, sessions, ring, world, fake_litellm, gone):
@@ -286,7 +308,7 @@ async def test_reconcile_skips_an_account_another_transaction_holds(sync, sessio
         await lock.execute(select(Account).where(Account.id == held).with_for_update())
         report = await asyncio.wait_for(_run(sync, sessions, ring), timeout=10)
     assert report.restored == [str(other)]
-    assert report.removed == [] and report.recreated == [] and report.foreign == []
+    assert report.paused == [] and report.recreated == [] and report.foreign == []
     assert (await _acc(sessions, held)).status == "active"
 
 
@@ -310,6 +332,85 @@ async def test_account_committed_while_the_list_is_fetched_is_not_removed(sync, 
 
     sync.ll.list_models = listed_before_the_deployment_existed
     report = await _run(sync, sessions, ring)
-    assert report.removed == [] and report.recreated == []
+    assert report.paused == [] and report.recreated == []
     a = await _acc(sessions, aid)
     assert a.status == "active" and a.admin_removed is False
+
+
+# ------------------------------------------------------------------ route settings (design D28, litellm-admin
+# "Route settings written into account deployments")
+async def _route(sessions, ring, provider, **entry):
+    from keyconnect_api.accounts import route_settings as rs
+
+    headers = entry.pop("headers", {})
+    async with sessions() as s:
+        await rs.store(s, rs.ROUTE_KEY, {provider: {**entry, **rs.seal_headers(headers, ring)}})
+        await s.commit()
+
+
+def _params(fake, aid):
+    return fake.models[acc_dep.deployment_id(str(aid))]["litellm_params"]
+
+
+async def test_hand_edited_timeout_is_put_back_to_the_route_value(sync, sessions, ring, world, fake_litellm):
+    """Scenario "Hand edit on LiteLLM's model page reverted"."""
+    aid = await world(provider="deepseek")
+    await _route(sessions, ring, "deepseek", timeout=300)
+    _params(fake_litellm, aid)["timeout"] = 5
+    await _run(sync, sessions, ring)
+    assert _params(fake_litellm, aid)["timeout"] == 300
+    (ev,) = await _audits(sessions, "deployment.restore_params")
+    assert ev.source == "reconcile" and ev.before == {"timeout": 5} and ev.after == {"timeout": 300}
+    await _run(sync, sessions, ring)  # quiet afterwards
+    assert len(await _audits(sessions, "deployment.restore_params")) == 1
+
+
+async def test_hand_added_timeout_without_route_settings_goes_back_to_the_gateway_value(
+    sync, sessions, ring, world, fake_litellm
+):
+    aid = await world()
+    _params(fake_litellm, aid)["stream_timeout"] = 2
+    await _run(sync, sessions, ring)
+    assert _params(fake_litellm, aid)["stream_timeout"] == 120
+    await _run(sync, sessions, ring)
+    assert len(await _audits(sessions, "deployment.restore_params")) == 1
+
+
+async def test_hand_added_header_removed_and_route_header_kept_secret(sync, sessions, ring, world, fake_litellm):
+    """Scenario "Hand-added header removed": `extra_headers` written whole; the audit holds names, never values."""
+    aid = await world(provider="deepseek")
+    await _route(sessions, ring, "deepseek", headers={"X-Egress-Token": "egress-91aa"})
+    _params(fake_litellm, aid)["extra_headers"] = {"X-Debug": "1"}
+    await _run(sync, sessions, ring)
+    assert _params(fake_litellm, aid)["extra_headers"] == {"X-Egress-Token": "egress-91aa"}
+    (ev,) = await _audits(sessions, "deployment.restore_params")
+    assert ev.before == {"headers": ["X-Debug"]} and ev.after == {"headers": ["X-Egress-Token"]}
+    assert "egress-91aa" not in repr((ev.before, ev.after))
+
+
+async def test_masked_header_value_is_not_drift(sync, sessions, ring, world, fake_litellm):
+    """`/model/info` masks values whose names look secret: a masked value with the right name is no drift."""
+    aid = await world(provider="deepseek")
+    await _route(sessions, ring, "deepseek", headers={"X-Egress-Token": "egress-91aa"})
+    _params(fake_litellm, aid)["extra_headers"] = {"X-Egress-Token": "eg****aa"}
+    await _run(sync, sessions, ring)
+    assert await _audits(sessions, "deployment.restore_params") == []
+
+
+async def test_recreated_deployment_carries_the_route_settings(sync, sessions, ring, world, fake_litellm):
+    aid = await world(provider="deepseek", fail=True)
+    await _route(sessions, ring, "deepseek", timeout=300, stream_timeout=60, headers={"X-Cost-Center": "plat-ai"})
+    report = await _run(sync, sessions, ring)
+    assert report.recreated == [str(aid)]
+    p = _params(fake_litellm, aid)
+    assert (p["timeout"], p["stream_timeout"], p["extra_headers"]) == (300, 60, {"X-Cost-Center": "plat-ai"})
+
+
+async def test_copilot_definition_headers_are_part_of_the_desired_state(sync, sessions, ring, world, fake_litellm):
+    """The route's own headers (Copilot) stay in `extra_headers`; removing one by hand is drift."""
+    d = definitions.shipped()["copilot"]
+    assert d.deployment.extra_headers
+    aid = await world(provider="copilot")
+    _params(fake_litellm, aid)["extra_headers"] = {}
+    await _run(sync, sessions, ring)
+    assert _params(fake_litellm, aid)["extra_headers"] == d.deployment.extra_headers

@@ -48,6 +48,14 @@ dc() {
   # shellcheck disable=SC2086
   docker compose -p "$KEYCONNECT_COMPOSE_PROJECT" $files "$@"
 }
+# those of the given services whose container failed: stopped, unhealthy, or not healthy yet after restarting
+failed() {
+  ids=$(dc ps -aq "$@")
+  [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086
+  docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}}' $ids |
+    awk '$2 != "running" || $3 == "unhealthy" || ($3 == "starting" && $4 > 0) {print $1}' | sort -u
+}
 
 case "$KC_DEPLOY_HOOK" in
   preflight)
@@ -62,11 +70,23 @@ case "$KC_DEPLOY_HOOK" in
       (export COMPOSE_PROFILES='*'; dc config > "$export_dir/$KC_DEPLOY_MODULE.yaml")
     fi
     if [ -n "${KC_JOB:-}" ]; then
-      dc run --rm --quiet-pull $pull "$KC_JOB"
+      # a job's dependency containers (realm-sync's realm-cleanup) are left by `run --rm`: remove them before (a
+      # stale one can point at a network that no longer exists) and after
+      dc rm -f -s > /dev/null 2>&1 || true
+      rc=0
+      dc run --rm --quiet-pull $pull "$KC_JOB" || rc=$?
+      dc rm -f -s > /dev/null 2>&1 || true
+      [ "$rc" = 0 ] || exit "$rc"
     else
       # an unreadable compose file (a required variable missing) fails here, never as "no services"
       services=$(dc config --services)
       if [ -n "$services" ]; then  # none: every service is in an inactive compose profile
+        # `up --wait` judges a container that failed before by its old state, and its log still ends with the old
+        # mistake: start it afresh, so a corrected setting counts at once
+        # shellcheck disable=SC2086
+        bad=$(failed $services)
+        # shellcheck disable=SC2086
+        [ -z "$bad" ] || dc up -d --quiet-pull --no-deps --force-recreate $pull $bad
         # --no-deps: the start order is deploy.sh's (slots), never compose's; a module's services only
         dc up -d --wait --quiet-pull --no-deps $pull
       fi

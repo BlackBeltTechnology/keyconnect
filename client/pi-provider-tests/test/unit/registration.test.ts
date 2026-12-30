@@ -9,12 +9,21 @@ import { discoverAndLoadExtensions, ModelRuntime } from "@earendil-works/pi-codi
 import { withEnv } from "../helpers/env.ts";
 import { drain, register, userContext, wireModels } from "../helpers/provider.ts";
 import { startFake, type Fake } from "../helpers/fake-server.ts";
-import { KEY_REFUSED, NO_SERVER } from "../../../pi-provider/src/settings.ts";
+import { KEY_REFUSED } from "../../../pi-provider/src/settings.ts";
 
 const PKG = resolve(import.meta.dirname, "../../../pi-provider");
 let fake: Fake;
 beforeEach(async () => { fake = await startFake({ models: JSON.parse(wireModels) }); });
 afterEach(async () => { await fake.close(); });
+
+/** `register()` with one variable set, restored after. */
+function withEnvSync(patch: Record<string, string>, fn: () => void) {
+  const saved = Object.fromEntries(Object.keys(patch).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, patch);
+  try { fn(); } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+}
 
 const hasBang = (v: unknown): boolean =>
   typeof v === "string" ? v.startsWith("!") : v && typeof v === "object" ? Object.values(v).some(hasBang) : false;
@@ -26,14 +35,20 @@ describe("registration config", () => {
     assert.equal(calls[0].name, "keyconnect");
     const c = calls[0].config;
     assert.equal(c.api, "keyconnect");
-    assert.equal(c.apiKey, "$KEYCONNECT_API_KEY");
+    assert.equal(c.name, "KeyConnect", "the name in pi and in the dashboard's provider settings");
+    assert.equal(c.apiKey, undefined);
     assert.equal(typeof c.streamSimple, "function");
     assert.equal(typeof c.refreshModels, "function");
     assert.equal(c.oauth.name, "KeyConnect");
     for (const f of ["login", "refreshToken", "getApiKey"]) assert.equal(typeof c.oauth[f], "function", f);
     assert.deepEqual(Object.keys(c.oauth).sort(), ["getApiKey", "login", "name", "refreshToken"]);
-    for (const k of ["models", "baseUrl", "headers", "authHeader", "name"]) assert.equal(c[k], undefined, k);
-    assert.deepEqual(Object.keys(c).sort(), ["api", "apiKey", "oauth", "refreshModels", "streamSimple"]);
+    for (const k of ["models", "baseUrl", "headers", "authHeader"]) assert.equal(c[k], undefined, k);
+    assert.deepEqual(Object.keys(c).sort(), ["api", "name", "oauth", "refreshModels", "streamSimple"]);
+  });
+  it("registers the environment key only when a KeyConnect variable is set", () => {
+    for (const v of ["KEYCONNECT_API_KEY", "KEYCONNECT_BASE_URL"]) {
+      withEnvSync({ [v]: "x" }, () => assert.equal(register()[0].config.apiKey, "$KEYCONNECT_API_KEY", v));
+    }
   });
   it("no value starts with !", () => {
     assert.equal(hasBang({ ...register()[0].config, refreshModels: undefined, streamSimple: undefined, oauth: undefined }), false);
@@ -79,7 +94,7 @@ async function signIn(rt: any, server: string, key: string) {
   const answers = [server, key];
   const seen: { prompts: any[]; notes: any[] } = { prompts: [], notes: [] };
   const credential = await rt.login("keyconnect", "oauth", {
-    prompt: async (q: any) => { seen.prompts.push(q); return answers.shift(); },
+    prompt: async (q: any) => { seen.prompts.push(q); return q.type === "select" ? "key" : answers.shift(); },
     notify: (n: any) => seen.notes.push(n),
   } as any);
   return { credential, ...seen };
@@ -95,7 +110,8 @@ describe("real pi model registry", () => {
     assert.deepEqual(rt.getModels("keyconnect"), []);
     const auth = rt.getProvider("keyconnect")!.auth;
     assert.equal(auth.oauth?.name, "KeyConnect", "/login offers the KeyConnect sign-in");
-    assert.equal(auth.apiKey?.name, "API key", "and pi's generic API key method");
+    assert.equal(auth.apiKey, undefined, "no generic API key method: it would store a key without an address");
+    assert.equal(rt.getProvider("keyconnect")!.name, "KeyConnect");
   }));
 
   it("a network refresh with nothing stored and no variable sends nothing and lists nothing", () => withEnv({}, async (dir) => {
@@ -111,7 +127,7 @@ describe("real pi model registry", () => {
     fake.validKey = "kc-signed-in";
     const rt = await runtime(dir);
     const { credential, prompts, notes } = await signIn(rt, fake.url, "kc-signed-in");
-    assert.deepEqual(prompts.map((p) => [p.type, p.placeholder, p.allowEmpty]), [["text", "KEYCONNECT_BASE_URL", true], ["text", undefined, undefined]]);
+    assert.deepEqual(prompts.map((p) => [p.type, p.placeholder, p.allowEmpty]), [["text", "https://keyconnect.example.com", false], ["select", undefined, undefined], ["secret", undefined, undefined]]);
     assert.deepEqual(notes, [{ type: "progress", message: `Signed in to KeyConnect at ${fake.url}` }]);
     assert.equal(credential.server, fake.url);
     const stored = JSON.parse(readFileSync(join(dir, "auth.json"), "utf8")).keyconnect;
@@ -129,6 +145,47 @@ describe("real pi model registry", () => {
     assert.equal(post.headers.authorization, "Bearer kc-signed-in");
     await drain(rt.streamSimple(rt.getModel("keyconnect", "moonshotai/kimi-k2")!, userContext(), {} as any));
     assert.equal(fake.requests.filter((q) => q.method === "POST").at(-1)!.path, "/v1/chat/completions");
+  }));
+
+  it("browser sign-in: select -> device_code -> one stored credential, models listed (pi's host steps only)", () => withEnv({}, async (dir) => {
+    fake.validKey = "kc-from-device";
+    const rt = await runtime(dir);
+    const seen: { prompts: any[]; notes: any[] } = { prompts: [], notes: [] };
+    const credential = await rt.login("keyconnect", "oauth", {
+      prompt: async (q: any) => { seen.prompts.push(q); return q.type === "select" ? q.options[0].id : fake.url; },
+      notify: (n: any) => seen.notes.push(n),
+    } as any);
+    assert.deepEqual(seen.prompts.map((p) => p.type), ["text", "select"]);
+    assert.equal(seen.prompts[1].options[0].label, "Sign in with the browser");
+    assert.deepEqual(seen.notes.map((n) => n.type), ["device_code", "progress"]);
+    assert.equal(seen.notes[0].userCode, "WDJB-MJHT");
+    assert.equal(seen.notes[0].verificationUri, `${fake.url}/device`);
+    assert.equal(credential.access, "kc-from-device");
+    const stored = JSON.parse(readFileSync(join(dir, "auth.json"), "utf8")).keyconnect;
+    assert.deepEqual({ ...stored, expires: undefined }, { type: "oauth", access: "kc-from-device", refresh: "", server: fake.url, expires: undefined });
+    const r = await rt.refresh({ allowNetwork: true });
+    assert.equal(r.errors.size, 0, String(r.errors.get("keyconnect")?.message));
+    assert.equal(rt.getModels("keyconnect").length, 4);
+  }));
+
+  it("browser sign-in denied, expired or cancelled stores nothing", () => withEnv({}, async (dir) => {
+    const rt = await runtime(dir);
+    const stored = () => { try { return JSON.parse(readFileSync(join(dir, "auth.json"), "utf8")).keyconnect; } catch { return undefined; } };
+    const host = (signal?: AbortSignal, onCode?: () => void) => ({
+      prompt: async (q: any) => (q.type === "select" ? "browser" : fake.url),
+      notify: (n: any) => { if (n.type === "device_code") onCode?.(); },
+      signal,
+    } as any);
+    for (const answer of ["denied", "expired"] as const) {
+      fake.device.answer = answer;
+      fake.device.polls = 0;
+      await assert.rejects(rt.login("keyconnect", "oauth", host()), answer === "denied" ? /not approved/ : /code expired/);
+    }
+    fake.device.answerAfter = 1000;
+    fake.device.polls = 0;
+    const ac = new AbortController();
+    await assert.rejects(rt.login("keyconnect", "oauth", host(ac.signal, () => setTimeout(() => ac.abort(), 20))));
+    assert.equal(stored(), undefined);
   }));
 
   it("the sign-in's key is resolved to <server>|<key> for streamSimple and never needs KEYCONNECT_BASE_URL", () => withEnv({ KEYCONNECT_BASE_URL: "https://never.example.com" }, async (dir) => {
@@ -176,14 +233,6 @@ describe("real pi model registry", () => {
     assert.equal(result.stopReason, "stop", String(result.errorMessage));
     const post = fake.requests.find((q) => q.method === "POST")!;
     assert.equal(post.headers.authorization, "Bearer kc-stored");
-  }));
-
-  it("a generic API key without KEYCONNECT_BASE_URL: no server error, the key goes nowhere", () => withEnv({}, async (dir) => {
-    const rt = await runtime(dir);
-    await storeKey(rt, "kc-stored");
-    const r = await rt.refresh({ allowNetwork: true });
-    assert.equal(r.errors.get("keyconnect")?.message, NO_SERVER);
-    assert.equal(fake.requests.length, 0);
   }));
 
   it("the environment key (pi resolves $KEYCONNECT_API_KEY) serves refresh and requests when nothing is stored", () => withEnv({ KEYCONNECT_API_KEY: "kc-env" }, async (dir) => {

@@ -1,10 +1,11 @@
 """Read models for the sharing routes: gifts, asks, askable group accounts, queue items."""
 
+import math
 import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Account, Ask, Gift, Group
@@ -107,7 +108,8 @@ async def asks(session: AsyncSession, user_id: str, now: datetime) -> dict[str, 
 
 async def askable(session: AsyncSession, user_id: str, group_id: str, now: datetime) -> list[dict[str, Any]]:
     """Other members' accounts in the group that can take gifts, then those of people linked by an ask-only group
-    (`group_name`, `ask_only`), with why an ask is not possible."""
+    (`group_name`, `ask_only`), with why an ask is not possible. Within each group: the caller's latest ask on the
+    account first (`last_asked_at`, newest first), then never-asked accounts by most room left (`left_pct`)."""
     linked = await store.linked_people(session, user_id, group_id)
     q = (
         select(Account)
@@ -118,9 +120,13 @@ async def askable(session: AsyncSession, user_id: str, group_id: str, now: datet
         )
         .order_by(Account.connected_at, Account.id)
     )
-    accounts = [a for a in (await session.execute(q)).scalars() if rules.has_gifts(a.plan)]
+    accounts = [  # personal accounts only: a group account (no owner) is never askable
+        (a, a.owner_id)
+        for a in (await session.execute(q)).scalars()
+        if a.owner_id is not None and rules.has_gifts(a.plan)
+    ]
     names = {g.id: g.name for g in (await session.execute(select(Group))).scalars()}
-    people = await store.people(session, {a.owner_id for a in accounts})
+    people = await store.people(session, {owner for _, owner in accounts})
     open_asks = {
         x.account_id: x
         for x in (
@@ -129,10 +135,17 @@ async def askable(session: AsyncSession, user_id: str, group_id: str, now: datet
             )
         ).scalars()
     }
-    out = []
-    for a in accounts:
-        home = await store.group_of(session, a.owner_id)
-        if home is None or home != a.group_id or (home != group_id and a.owner_id not in linked):
+    last_asked = dict(
+        (
+            await session.execute(
+                select(Ask.account_id, func.max(Ask.created_at)).where(Ask.asker_id == user_id).group_by(Ask.account_id)
+            )
+        ).all()
+    )
+    out: list[dict[str, Any]] = []
+    for a, owner in accounts:
+        home = await store.group_of(session, owner)
+        if home is None or home != a.group_id or (home != group_id and owner not in linked):
             continue
         r = await store.group_rules(session, home)
         reason = asks_mod.why_not_askable(a)
@@ -149,7 +162,7 @@ async def askable(session: AsyncSession, user_id: str, group_id: str, now: datet
                 "account_id": a.id,
                 "label": a.label,
                 "provider_name": await store.provider_name(session, a),
-                "owner": people[a.owner_id],
+                "owner": people[owner],
                 "unit": rules.unit(a.plan),
                 "window_label": await store.label(session, a),
                 "max_amount": rules.biggest(r, a.plan, a.weekly_budget_usd),
@@ -158,9 +171,12 @@ async def askable(session: AsyncSession, user_id: str, group_id: str, now: datet
                 "left_pct": rules.room_pct(a.plan, a.weekly_budget_usd, a.limit_pct, given),
                 "group_name": None if home == group_id else names.get(home, home),
                 "ask_only": home != group_id,
+                "last_asked_at": _iso(last_asked.get(a.id)),
             }
         )
-    out.sort(key=lambda x: (x["ask_only"], x["group_name"] or ""))  # stable: home group first, by connection
+    out.sort(key=lambda x: -x["left_pct"])
+    out.sort(key=lambda x: -last_asked[x["account_id"]].timestamp() if x["last_asked_at"] else math.inf)
+    out.sort(key=lambda x: (x["ask_only"], x["group_name"] or ""))  # stable: home group first
     return out
 
 

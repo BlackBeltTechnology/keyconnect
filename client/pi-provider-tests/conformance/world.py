@@ -32,7 +32,14 @@ from test_passthrough import claude, fake_text_answer, upstream  # noqa: E402
 
 FAMILIES_FILE = "/usr/share/keyconnect/chat-completions-families.json"
 # serving provider prefix of each conformance family (server/api/.../catalog/conformance_families.py)
-PREFIX = {"claude": "anthropic", "openai": "openai", "gemini": "google", "deepseek": "deepseek", "kimi": "moonshotai", "glm": "zai"}
+PREFIX = {
+    "claude": "anthropic",
+    "openai": "openai",
+    "gemini": "google",
+    "deepseek": "deepseek",
+    "kimi": "moonshotai",
+    "glm": "zai",
+}
 
 fake = kcfixtures.Fake()
 admin = httpx.Client(
@@ -171,6 +178,62 @@ def do_requests(a: dict) -> dict:
     return {"requests": [{"path": r.get("path"), "body": r.get("body")} for r in log[-int(a.get("last", 4)) :]]}
 
 
+def do_approve_device(a: dict) -> dict:
+    """The person's side of a device sign-in (group-admins-and-admin-plugin 9.7): a new member of a new group signs in
+    to the web client and approves the typed code (or denies it with `deny`)."""
+    import uuid
+
+    import kcmembership as members
+    from kcstack import KEYCLOAK_ADMIN
+    from test_websec_bff import Browser, reset_signin_limit
+
+    env = kcfixtures._env()
+    tok = httpx.post(
+        f"{KEYCLOAK_ADMIN}/realms/master/protocol/openid-connect/token",
+        data={
+            "grant_type": "password",
+            "client_id": "admin-cli",
+            "username": env.get("KC_BOOTSTRAP_ADMIN_USERNAME", "bootstrap-admin"),
+            "password": env["KC_BOOTSTRAP_ADMIN_PASSWORD"],
+        },
+    ).json()["access_token"]
+    name, password = f"pi-{uuid.uuid4().hex[:6]}@test.invalid", uuid.uuid4().hex
+    made = httpx.post(
+        f"{KEYCLOAK_ADMIN}/admin/realms/keyconnect/users",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={
+            "username": name,
+            "enabled": True,
+            "email": name,
+            "emailVerified": True,
+            "firstName": "Pi",
+            "lastName": "Device",
+            "credentials": [{"type": "password", "value": password, "temporary": False}],
+        },
+    )
+    made.raise_for_status()
+    uid = made.headers["Location"].rsplit("/", 1)[1]
+    members.join(uid, members.group(f"pi-{uid[:6]}"))
+    reset_signin_limit()
+    b = Browser()
+    b.sign_in(name, password)
+    h = {"X-CSRF-Token": b.csrf()}
+    seen = b.post("/api/web/device/lookup", json={"user_code": a["user_code"]}, headers=h)
+    seen.raise_for_status()
+    answer = "deny" if a.get("deny") else "approve"
+    b.post(f"/api/web/device/{answer}", json={"user_code": a["user_code"]}, headers=h).raise_for_status()
+    browsers[:] = [b]
+    return {"name": seen.json()["name"], "answer": answer}
+
+
+browsers: list = []  # the last approving person's web client (device_keys)
+
+
+def do_device_keys(a: dict) -> dict:
+    """The key names on the last approving person's API access page."""
+    return {"keys": [k["name"] for k in browsers[-1].get("/api/web/keys").json()]}
+
+
 def do_reset(a: dict) -> dict:
     fake.reset()
     return {}
@@ -185,6 +248,8 @@ OPS = {
     "sent_thinking": do_sent_thinking,
     "requests": do_requests,
     "reset": do_reset,
+    "approve_device": do_approve_device,
+    "device_keys": do_device_keys,
     "families_file": lambda a: (write_families(a["names"]), {})[1],
     "restore_families": lambda a: (restore_families(), {})[1],
     "info": lambda a: {"proxy": PROXY},

@@ -28,6 +28,8 @@ async function bars(page: Page): Promise<Locator> {
   await expect(q.first()).toBeVisible();
   // CSSOM writes are allowed under the strict CSP (no style attribute is parsed)
   await q.evaluateAll((els, w) => els.forEach((el) => { (el as HTMLElement).style.width = `${w}px`; }), WIDTH);
+  // at the part of a pixel of the mockup's baselines, whatever the width of the columns before it
+  await q.evaluateAll((els) => els.forEach((el) => { const x = el.getBoundingClientRect().x; Object.assign((el as HTMLElement).style, { position: "relative", left: `${Math.ceil(x) + 0.046875 - x}px` }); }));
   await page.evaluate(() => document.fonts.ready);
   return q;
 }

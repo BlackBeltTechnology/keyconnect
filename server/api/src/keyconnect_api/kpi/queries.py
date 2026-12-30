@@ -13,12 +13,14 @@ Sources (P311): every tab aggregates one row source with the columns of `request
 the rollups for the whole buckets inside the range (daily, then hourly at the edges) plus the raw rows of the
 sub-hour edges, materialised once per request in temp tables; its percentiles are nearest-rank over the
 log-binned histograms (bin mean as value: exact for a single value, within the 20% bin width otherwise).
+The histogram rollups hold no person: with a people filter the histogram is built once from the raw rows of
+the window.
 """
 
 import itertools
 import math
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -41,11 +43,14 @@ from sqlalchemy import (
     select,
     table,
     text,
+    true,
     union_all,
+    values,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Account, Device, RequestEventRow, RequestRollup, RequestRollupHist, User, WebSession
+from ..identity import store as identity_store
 from .buckets import Window, iso
 
 T = RequestEventRow.__table__.c
@@ -53,8 +58,10 @@ R = RequestRollup.__table__.c
 H = RequestRollupHist.__table__.c
 RETRY_ENABLED = True  # retry spike 2.2 passed (`num_retries: 1`); False hides the failover count (None)
 TOP_N = 10
+COMPARED = 5  # models drawn against each other over time, most expensive first (the order of the filters)
 SUCCESS = "success"
 ROLLUP_MIN_ROWS = 50_000
+ROLLUP_MIN_ROWS_PEOPLE = 10_000  # one person's rows lie all over the table: histograms earlier
 ROLLUP_BUCKETS = {"7d": 3600, "30d": 86400}  # range -> rollup bucket (= the range's KPI bucket)
 KEYS = ("t", "group_id", "user_id", "model", "provider_family", "source", "status_class")
 SUMS = (
@@ -79,24 +86,35 @@ class Scope:
     user_id: str
     group_id: str | None = None  # group scope: the group; all scope: optional filter
     empty: bool = False  # admin without a group on me/group: no data, "You have no group"
+    models: tuple[str, ...] = ()  # only these models (none: all)
+    people: tuple[str, ...] = ()  # only these user ids (none: all; scope me: always the caller)
 
     def rows(self) -> list[ColumnElement[bool]]:
         return self.on(T)
 
     def on(self, c: Any) -> list[ColumnElement[bool]]:
-        """The scope's filter on any table with `user_id` and `group_id` columns."""
+        """The scope's filter on any table with `user_id`, `group_id` and `model` columns."""
         if self.empty:
             return [false()]
+        out = [c.model.in_(self.models)] if self.models else []
         if self.kind == "me":
-            return [c.user_id == self.user_id]
-        return [c.group_id == self.group_id] if self.group_id else []
+            return [*out, c.user_id == self.user_id]
+        if self.people:
+            out.append(c.user_id.in_(self.people))
+        return [*out, c.group_id == self.group_id] if self.group_id else out
 
     def accounts(self) -> list[ColumnElement[bool]]:
+        """Accounts of these owners that can answer one of these models."""
         if self.empty:
             return [false()]
+        out: list[ColumnElement[bool]] = []
+        if self.models:
+            out.append(or_(*[Account.models.contains([m]) for m in self.models]))
         if self.kind == "me":
-            return [Account.owner_id == self.user_id]
-        return [Account.group_id == self.group_id] if self.group_id else []
+            return [*out, Account.owner_id == self.user_id]
+        if self.people:
+            out.append(Account.owner_id.in_(self.people))
+        return [*out, Account.group_id == self.group_id] if self.group_id else out
 
 
 @dataclass(frozen=True)
@@ -206,24 +224,53 @@ async def _rolled_up(s: AsyncSession, scope: Scope, start: float, end: float, b:
     )
     if not hist:
         return Src(tmp, None)
+    if scope.people:  # the histogram rollups hold no person: one from the raw rows of the whole window
+        segs = []
+        e = _raw(*scope.rows(), T.ts >= _dt(start), T.ts < _dt(end)).subquery("e")
     hparts: list[Any] = [
         select(_rebin(b, H.t).label("t"), H.model, H.metric, H.bin, H.n, H.total).where(
             H.bucket_s == lvl, H.t >= _dt(x), H.t < _dt(y), *scope.on(H)
         )
         for lvl, x, y in segs
     ]
-    for metric, code in METRICS.items():
-        v = cast(e.c[metric], Float)
-        hparts.append(
-            select(_rebin(b, e.c.t), e.c.model, literal(code), func.kc_rollup_bin(v), literal(1), v).where(
-                e.c.status_class == SUCCESS, e.c[metric].is_not(None)
-            )
+    # one pass over the raw rows, however many metrics: VALUES (code, value) beside each row
+    m = (
+        values(column("metric", Integer), column("v", Float), name="m")
+        .data([(literal_column(str(code)), cast(e.c[metric], Float)) for metric, code in METRICS.items()])
+        .lateral()
+    )
+    hparts.append(
+        select(
+            _rebin(b, e.c.t).label("t"),
+            e.c.model,
+            m.c.metric,
+            func.kc_rollup_bin(m.c.v).label("bin"),
+            literal(1).label("n"),
+            m.c.v.label("total"),
         )
+        .select_from(e.join(m, true()))
+        .where(e.c.status_class == SUCCESS, m.c.v.is_not(None))
+    )
     h = union_all(*hparts).subquery("h")
     hkeys = [h.c.t, h.c.model, h.c.metric, h.c.bin]
     hrows = select(*hkeys, func.sum(h.c.n), func.sum(h.c.total)).group_by(*hkeys)
     cols = {"t": "timestamptz", "model": "text", "metric": "int", "bin": "int", "n": "bigint", "total": "float8"}
     return Src(tmp, await _temp(s, "kpi_hist", cols, hrows))
+
+
+def _hourly(scope: Scope, start: float, end: float) -> FromClause:
+    """(t, requests) of the scope from the hourly rollups, raw rows at the edges: counted where they are, without the
+    copy `_rolled_up` makes (every person and model of 720 hours)."""
+    segs, raw = _cover(start, end, (3600,))
+    parts: list[Any] = [
+        select(R.t.label("t"), R.requests.label("requests")).where(
+            R.bucket_s == lvl, R.t >= _dt(x), R.t < _dt(y), *scope.on(R)
+        )
+        for lvl, x, y in segs
+    ]
+    e = _raw(*scope.rows(), or_(false(), *[and_(T.ts >= _dt(x), T.ts < _dt(y)) for x, y in raw])).subquery("e")
+    parts.append(select(e.c.t.label("t"), e.c.requests.label("requests")))
+    return union_all(*parts).subquery("hourly")
 
 
 async def _rollup_bucket(s: AsyncSession, scope: Scope, w: Window) -> int | None:
@@ -235,7 +282,9 @@ async def _rollup_bucket(s: AsyncSession, scope: Scope, w: Window) -> int | None
         q = select(func.coalesce(func.sum(R.requests), 0)).where(
             R.bucket_s == b, R.t >= _dt(w.first), R.t < _dt(w.end), *scope.on(R)
         )
-        if int(await s.scalar(q) or 0) <= ROLLUP_MIN_ROWS:
+        if int(await s.scalar(q) or 0) <= (
+            min(ROLLUP_MIN_ROWS, ROLLUP_MIN_ROWS_PEOPLE) if scope.people else ROLLUP_MIN_ROWS
+        ):
             return None
     return b
 
@@ -248,7 +297,12 @@ async def source(
     end = w.end if end is None else end
     b = await _rollup_bucket(s, scope, w)
     if b is None:
-        return Src(_raw(*scope.rows(), T.ts >= _dt(start), T.ts < _dt(end)).subquery("src"), None)
+        raw = _raw(*scope.rows(), T.ts >= _dt(start), T.ts < _dt(end))
+        if w.range not in ROLLUP_BUCKETS or scope.empty:
+            return Src(raw.subquery("src"), None)
+        # days of rows: read once, a page asks them for a dozen numbers (one busy person's lie all over the table)
+        cols = {"t": "timestamptz", **{k: "text" for k in KEYS[1:]}, **{k: "numeric" for k in SUMS}}
+        return Src(await _temp(s, "kpi_raw", cols | {k: "float8" for k in METRICS}, raw), None)
     return await _rolled_up(s, scope, start, end, b, hist)
 
 
@@ -331,6 +385,42 @@ async def _pct_series(s: AsyncSession, w: Window, src: Src, metric: str) -> list
     for i, p in enumerate(pts):
         p["p95"] = _f(vals.get(i, (None, None))[1])
     return pts
+
+
+async def _model_series(
+    s: AsyncSession, w: Window, src: Src, metric: str, models: list[str]
+) -> dict[str, list[dict[str, Any]]]:
+    """p50 per bucket for each of `models` (null where it had no successful request), drawn against each other."""
+    by: dict[str, dict[int, float | None]] = defaultdict(dict)
+    rows: Any
+    if not models:
+        return {}
+    if src.hist is None:
+        c = src.rows.c
+        idx = _idx(c, w)
+        q = (
+            select(c.model, idx, func.percentile_cont(0.5).within_group(c[metric].asc()))
+            .where(c.status_class == SUCCESS, c.model.in_(models))
+            .group_by(c.model, idx)
+        )
+        for m, i, v in (await s.execute(q)).all():
+            by[m][int(i)] = v
+    else:
+        hc = src.hist.c
+        idx = _idx(hc, w)
+        q = (
+            select(hc.model, idx, hc.bin, func.sum(hc.n), func.sum(hc.total))
+            .where(hc.metric == METRICS[metric], hc.model.in_(models))
+            .group_by(hc.model, idx, hc.bin)
+            .order_by(hc.model, idx, hc.bin)
+        )
+        bins: dict[tuple[str, int], list[tuple[int, float]]] = defaultdict(list)
+        rows = (await s.execute(q)).all()
+        for m, i, _, n, ms in rows:
+            bins[m, int(i)].append((int(n), float(ms)))
+        for (m, i), b in bins.items():
+            by[m][i] = _nearest_rank(b, 0.5)
+    return {m: _points(w, by[m], None, True) for m in models}
 
 
 async def _split_series(
@@ -485,25 +575,100 @@ async def cost(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
     }
 
 
+USAGE = ("requests", "input", "output", "cache_read", "cost")
+
+
+def _usage_sums(c: Any) -> list[Any]:
+    return [
+        _sum(c.requests),
+        _sum(c.input_tokens),
+        _sum(c.output_tokens),
+        _sum(c.cache_read_tokens),
+        _sum(c.cost_list_usd),
+    ]
+
+
+def _usage_row(values: Any) -> dict[str, Any]:
+    *counts, usd = values
+    return {**dict(zip(USAGE, (int(v) for v in counts), strict=False)), "cost": float(usd)}
+
+
+async def usage(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
+    """The Usage page: every number counts only the scope's models; `models` still lists every model of the range, most
+    expensive first, so the page can offer the others. `hours` (7d and 30d) is per hour, so the browser can show
+    weekdays in its own time zone."""
+    every = replace(scope, models=())
+    whole = (await source(s, every, w, hist=False)).rows
+
+    def only(rows: FromClause) -> FromClause:
+        return select(rows).where(rows.c.model.in_(scope.models)).subquery("only") if scope.models else rows
+
+    c, o = only(whole).c, whole.c
+    per_model = await s.execute(
+        select(o.model, *_usage_sums(o), _sum(o.cost_estimate_n))
+        .group_by(o.model)
+        .order_by(func.sum(o.cost_list_usd).desc(), func.sum(o.requests).desc(), o.model)
+    )
+    idx = _idx(c, w)
+    buckets: dict[str, dict[int, Any]] = defaultdict(dict)
+    for model, i, *sums in (await s.execute(select(c.model, idx, *_usage_sums(c)).group_by(c.model, idx))).all():
+        buckets[model][int(i)] = sums
+    by_source = await s.execute(select(c.source, *_usage_sums(c)).group_by(c.source))
+    sources = {k: _usage_row(v) for k, *v in by_source.all()}
+    before = only((await source(s, every, w, w.start - w.length_s, w.start, hist=False)).rows).c
+    hours = None
+    if w.range in ROLLUP_BUCKETS:
+        rolled = await _rollup_bucket(s, every, w)
+        h = (only(whole) if rolled is None else _hourly(scope, w.start, w.end)).c
+        t = _rebin(3600, h.t)
+        found = (await s.execute(select(t, func.sum(h.requests)).group_by(t).order_by(t))).all()
+        hours = [{"t": iso(at.timestamp()), "requests": int(n)} for at, n in found]
+    return {
+        "meta": meta(scope, w),
+        "totals": _usage_row((await s.execute(select(*_usage_sums(c)))).one()),
+        "previous": _usage_row((await s.execute(select(*_usage_sums(before)))).one()),
+        "series": {
+            m: [{"t": iso(w.bucket_start(i)), **_usage_row(found.get(i, (0,) * len(USAGE)))} for i in range(w.n)]
+            for m, found in buckets.items()
+        },
+        # `shared`, `none` (refused) and any source added later too: the rows always add up to the totals
+        "sources": {k: _usage_row((0,) * len(USAGE)) for k in ("own", "gift", "spare")} | sources,
+        "hours": hours,
+        "models": [{"model": m, **_usage_row(v), "estimate": bool(e)} for m, *v, e in per_model.all()],
+    }
+
+
 async def performance(
     s: AsyncSession, scope: Scope, w: Window, rooms: dict[str, list[dict[str, Any]]] | None = None
 ) -> dict[str, Any]:
+    """`models` lists every model of the range, also with a model filter, so the page can offer the others; all the
+    rest counts only the filtered ones."""
     src = await source(s, scope, w)
-    c = src.rows.c
+    every = await source(s, replace(scope, models=()), w) if scope.models else src
+    c, o = src.rows.c, every.rows.c
     l50, l95 = (await _pcts(s, src, "latency_ms", (0.5, 0.95), w))[0]
     t50, t95 = (await _pcts(s, src, "ttft_ms", (0.5, 0.95), w))[0]
     (sp,) = (await _pcts(s, src, "speed", (0.5,), w))[0]
-    order = (
-        await s.execute(
+    order = list(
+        await s.scalars(
+            select(o.model)
+            .where(o.status_class == SUCCESS)
+            .group_by(o.model)
+            .order_by(func.sum(o.requests).desc(), o.model)
+        )
+    )
+    top = list(
+        await s.scalars(
             select(c.model)
             .where(c.status_class == SUCCESS)
             .group_by(c.model)
-            .order_by(func.sum(c.requests).desc(), c.model)
+            .order_by(func.sum(c.cost_list_usd).desc(), func.sum(c.requests).desc(), c.model)
+            .limit(COMPARED)
         )
-    ).scalars()
-    ttft = await _pcts(s, src, "ttft_ms", (0.5, 0.95), w, "model")
-    lat = await _pcts(s, src, "latency_ms", (0.5,), w, "model")
-    speed = await _pcts(s, src, "speed", (0.5,), w, "model")
+    )
+    ttft = await _pcts(s, every, "ttft_ms", (0.5, 0.95), w, "model")
+    lat = await _pcts(s, every, "latency_ms", (0.5,), w, "model")
+    speed = await _pcts(s, every, "speed", (0.5,), w, "model")
     return {
         "meta": meta(scope, w),
         "latency_p50_ms": l50,
@@ -513,6 +678,11 @@ async def performance(
         "output_speed_p50_tps": sp,
         "latency_over_time": await _pct_series(s, w, src, "latency_ms"),
         "ttft_over_time": await _pct_series(s, w, src, "ttft_ms"),
+        "by_model": {
+            "latency": await _model_series(s, w, src, "latency_ms", top),
+            "ttft": await _model_series(s, w, src, "ttft_ms", top),
+            "speed": await _model_series(s, w, src, "speed", top),
+        },
         "models": [
             {
                 "model": m,
@@ -570,11 +740,34 @@ async def reliability(
 
 
 def _members(scope: Scope) -> list[ColumnElement[bool]]:
-    """Current members of the scope's group(s): enabled users whose one group (identity store) is in scope."""
+    """Current members of the scope's group(s): active users whose home group (membership records) is in scope."""
     if scope.empty:
         return [false()]
-    group = User.group_id == scope.group_id if scope.group_id else User.group_id.is_not(None)
-    return [User.enabled.is_(True), User.group_state == "one", group]
+    home = identity_store.home_of()
+    group = home == scope.group_id if scope.group_id else home.is_not(None)
+    return [User.status == "active", group, *([User.id.in_(scope.people)] if scope.people else [])]
+
+
+async def filters(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
+    """What the Models and People filters offer: every model used in the range, most expensive first, and every member
+    of the scope plus whoever made a request in the range (a former member). People is empty for scope me."""
+    scope = replace(scope, models=(), people=())
+    c = (await source(s, scope, w, hist=False)).rows.c
+    models = await s.scalars(
+        select(c.model)
+        .group_by(c.model)
+        .order_by(func.sum(c.cost_list_usd).desc(), func.sum(c.requests).desc(), c.model)
+    )
+    out: dict[str, Any] = {"models": list(models), "people": []}
+    if scope.kind == "me":
+        return out
+    ids = {
+        *(await s.scalars(select(User.id).where(*_members(scope)))),
+        *(await s.scalars(select(c.user_id).distinct())),
+    }
+    names = await _names(s, list(ids))
+    people = [{"user_id": u, "name": names.get(u, u)} for u in ids]
+    return {**out, "people": sorted(people, key=lambda p: (p["name"].casefold(), p["user_id"]))}
 
 
 async def people(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
@@ -632,7 +825,7 @@ async def accounts(s: AsyncSession, r: aioredis.Redis, scope: Scope, w: Window, 
 
     q = (
         select(Account, User.display_name)
-        .join(User, User.id == Account.owner_id)
+        .outerjoin(User, User.id == Account.owner_id)  # group and shared accounts have no owner
         .where(*scope.accounts(), ~Account.admin_removed, Account.status != "removed")
         .order_by(Account.label, Account.id)
     )
@@ -657,7 +850,8 @@ async def accounts(s: AsyncSession, r: aioredis.Redis, scope: Scope, w: Window, 
                 "id": a.id,
                 "label": a.label,
                 "provider_name": providers[a.provider_id],
-                "owner": {"user_id": a.owner_id, "name": name or a.owner_id},
+                "owner": {"user_id": a.owner_id, "name": name or a.owner_id} if a.owner_id else None,
+                "shared_all": a.shared_all,
                 "plan": a.plan,
                 "status": a.status,
                 "windows": [] if dollar else led["windows"],

@@ -8,7 +8,46 @@ use url::Url;
 /// API version this app speaks (major.minor).
 pub const APP_API_VERSION: &str = "1.0";
 pub const VERSION_MISMATCH: &str = "Your server and app versions don't match";
-pub const SERVER_UNUSABLE: &str = "This server could not be used";
+
+/// Why a server could not be used (easy-first-sign-in D9); the text is what the person sees.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    NotFound,
+    NoAnswer,
+    Certificate,
+    NotKeyConnect,
+    /// Its config names an issuer on another origin: reached under an alias or by IP address.
+    OtherAddress,
+    Error(u16),
+}
+
+impl Why {
+    /// From the text of a failed request with its causes (`api::causes`): reqwest has no kinds for these.
+    pub fn of_network(e: &str) -> Self {
+        if e.contains("dns error") {
+            Why::NotFound
+        } else if e.contains("certificate") {
+            Why::Certificate
+        } else if e.contains("corrupt message") {
+            Why::NotKeyConnect // no TLS on that port
+        } else {
+            Why::NoAnswer
+        }
+    }
+}
+
+impl std::fmt::Display for Why {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Why::NotFound => "Address not found. Check the spelling and your internet connection.",
+            Why::NoAnswer => "The server does not answer. Check the address, or try again later.",
+            Why::Certificate => "This computer does not trust the server's certificate. Ask the people who run the server.",
+            Why::NotKeyConnect => "There is no KeyConnect server at this address.",
+            Why::OtherAddress => "This server uses another address. Take the one from your team's KeyConnect website.",
+            Why::Error(status) => return write!(f, "The server has a problem (error {status}). Try again later."),
+        })
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ConfigError {

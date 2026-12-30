@@ -17,6 +17,8 @@ modules = [
 ]
 
 [settings]
+KEYCONNECT_CONFIG_DIR = "config"                            # config/seed.yaml: groups and settings of the new server
+KEYCONNECT_FIRST_ADMIN_EMAIL = "admin@example.com"         # the first realm admin: `jobs admin-password` makes the account
 KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"
 KEYCONNECT_COMPOSE_PROJECT = "keyconnect"
 KEYCONNECT_VERSION = "0.0.0"

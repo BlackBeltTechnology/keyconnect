@@ -89,6 +89,12 @@ def test_logout_token_replay_key():
     assert spec.type is keys.KeyType.STRING and spec.ttl_s is not None and spec.ttl_s > 2 * 120 and not spec.durable
 
 
+def test_passkey_offer_key():
+    assert keys.api_passkey_offered(user_id="u-1") == "kc:api:passkeyoffered:u-1"
+    spec = keys.SPECS["api_passkey_offered"]
+    assert spec.type is keys.KeyType.STRING and spec.ttl_s == 30 * 86400 and not spec.durable
+
+
 def test_login_binding_key():
     # BFF sign-in: the states still pending for one browser binding (`__Host-kc-login`), as long as a login record
     assert keys.api_login_binding(binding="b-1") == "kc:api:loginbind:b-1"

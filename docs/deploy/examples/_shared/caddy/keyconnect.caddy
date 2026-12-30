@@ -5,7 +5,6 @@
 # Site snippets:
 #   import keyconnect_main             main host: inference, models, Keycloak, keyconnect-api
 #   import keyconnect_litellm_admin    LiteLLM admin host, behind the admin gate
-#   import keyconnect_kc_admin         Keycloak admin host, behind the admin gate
 #   import keyconnect_log_fields       redaction field list for the global error log (see the global block below)
 #
 # Upstreams and limits come from environment placeholders, read when Caddy loads the config:
@@ -41,7 +40,8 @@
 # TCP peer unless the request comes from a trusted proxy; Caddy replaces any client-sent X-Forwarded-For otherwise.
 
 (keyconnect_log_fields) {
-	request>uri regexp \?.*$ ?[redacted]
+	# the query, and join tokens in the path (`/join/<token>`, `/api/web/invite-links/<token>`; link ids are shorter)
+	request>uri regexp (\?).*$|^(/join/|/api/web/invite-links/)[A-Za-z0-9_-]{40,} ${1}${2}[redacted]
 	request>headers>Authorization delete
 	request>headers>Proxy-Authorization delete
 	request>headers>Cookie delete
@@ -146,8 +146,19 @@
 	handle @litellm_admin {
 		respond 404
 	}
+	# LiteLLM's MCP gateway and its OAuth routes: admins only, on the LiteLLM admin host (edge-route-contract).
+	@litellm_mcp path_regexp ^/(mcp|mcp-rest|\.well-known/oauth-[^/]+)(/|$)|^/.+/mcp(/|$)|^/(authorize|token|register|revoke|introspect)(/|$)
+	handle @litellm_mcp {
+		respond 404
+	}
 
 	handle /auth/admin* {
+		respond 404
+	}
+
+	# The KeyConnect plugin UI exists only on the LiteLLM admin host (group-admins-and-admin-plugin).
+	@kc_plugin path /kc-plugin /kc-plugin/*
+	handle @kc_plugin {
 		respond 404
 	}
 
@@ -169,25 +180,32 @@
 		import keyconnect_max_body {$KEYCONNECT_BODY_CAP_DEFAULT:1MB}
 		import keyconnect_to_api
 	}
+	# The KeyConnect plugin UI and its API (served by keyconnect-api), behind the same gate as the LiteLLM admin site.
+	@kc_plugin path /kc-plugin /kc-plugin/*
+	handle @kc_plugin {
+		import keyconnect_gate
+		import keyconnect_to_api
+	}
 	handle {
-		request_header -X-KeyConnect-User
-		import keyconnect_max_body {$KEYCONNECT_BODY_CAP_DEFAULT:1MB}
-		forward_auth {$KEYCONNECT_API_UPSTREAM} {
-			uri /internal/authz
-			copy_headers X-KeyConnect-User
-			transport http {
-				dial_timeout {$KEYCONNECT_EDGE_AUTH_DIAL_TIMEOUT:5s}
-				response_header_timeout {$KEYCONNECT_EDGE_AUTH_TIMEOUT:10s}
-			}
-		}
+		import keyconnect_gate
 		reverse_proxy {args[0]}
+	}
+}
+
+# Admin gate: keyconnect-api /internal/authz decides every admin-host request (fail closed).
+(keyconnect_gate) {
+	request_header -X-KeyConnect-User
+	import keyconnect_max_body {$KEYCONNECT_BODY_CAP_DEFAULT:1MB}
+	forward_auth {$KEYCONNECT_API_UPSTREAM} {
+		uri /internal/authz
+		copy_headers X-KeyConnect-User
+		transport http {
+			dial_timeout {$KEYCONNECT_EDGE_AUTH_DIAL_TIMEOUT:5s}
+			response_header_timeout {$KEYCONNECT_EDGE_AUTH_TIMEOUT:10s}
+		}
 	}
 }
 
 (keyconnect_litellm_admin) {
 	import keyconnect_admin_host {$KEYCONNECT_LITELLM_ADMIN_UPSTREAM}
-}
-
-(keyconnect_kc_admin) {
-	import keyconnect_admin_host {$KEYCONNECT_KEYCLOAK_UPSTREAM}
 }

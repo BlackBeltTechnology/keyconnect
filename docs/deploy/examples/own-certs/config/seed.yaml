@@ -1,0 +1,40 @@
+# Settings a new KeyConnect server starts with. The file is read at each start until the server has its first group; after
+# that the admin site owns the settings, and changing this file does nothing. A mistake stops the start, and the log of
+# keyconnect-api names the line. No keys, passwords or tokens in here.
+version: 1
+
+# The longest an invite link may work, in days: 1, 7, 14 or 30.
+inviteLinkMaxDays: 7
+
+# Groups. Without any, the first admin creates the first group in the admin site.
+groups: []
+# groups:
+#   - name: platform
+#     rules:                    # each one is optional; these are KeyConnect's defaults
+#       highestLimit: 80        # the most of an account its owner can let others use, in percent (steps of 5)
+#       defaultLimit: 50        # what a newly connected account starts with
+#       biggestGift: 50         # the most one person can give another
+#       leftoverMargin: 10      # stays with an owner who shares what they won't use
+#       askExpiryDays: 7        # an unanswered ask ends after this many days (1 to 30)
+#       spareMovable: true      # members may use shared tokens before their own
+#       providerHighestLimit:   # a lower highestLimit for one provider
+#         anthropic: 60
+
+models:
+  # A short name people can call instead of the full model id.
+  shortNames: {}
+  #   sonnet: anthropic/claude-sonnet-4-5
+  # Seconds to wait for a model: the whole answer (30 to 600), and the first part of a streamed one (10 to 600).
+  timeouts: {}
+  #   anthropic/claude-sonnet-4-5: {timeout: 600, streamTimeout: 120}
+
+# API keys every group can use. The key itself is in a file next to this one.
+sharedProviders: []
+#   - provider: deepseek            # the id shown by `jobs settings-export`, or the admin site's provider in small letters
+#     name: Company DeepSeek        # optional
+#     keyFile: deepseek.key         # a file in this folder that holds only the key
+#     weeklyBudgetUsd: 100          # all groups together stop at this
+#     groupCaps: {platform: 60}     # optional, percent of the budget; "*" = every other group. Without it: an even split
+#     fields: {}                    # other fields the provider needs. Your own server (provider: custom_openai):
+#     # fields: {api_base: https://llm.example.com/v1, input_price_per_1m: 0.5, output_price_per_1m: 2}
+#     # prices in $ per 1M tokens, 0 if it costs nothing; the weekly budget is counted with them

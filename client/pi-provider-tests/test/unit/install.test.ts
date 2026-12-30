@@ -39,9 +39,9 @@ describe("pi install ./client/pi-provider with the pinned pi", () => {
     assert.ok(readFileSync(join(dir, "settings.json"), "utf8").includes("pi-provider"));
     // what an interactive pi start does in the background: a network refresh that persists the list
     const rt = await ModelRuntime.create({ authPath: join(dir, "auth.json"), modelsPath: join(dir, "models.json"), refreshOnCreate: false });
-    (factory as any)({ registerProvider: (n: string, c: any) => rt.registerProvider(n, c) });
     process.env.KEYCONNECT_BASE_URL = fake.url;
     process.env.KEYCONNECT_API_KEY = "kc-install-key";
+    (factory as any)({ registerProvider: (n: string, c: any) => rt.registerProvider(n, c) });
     const r = await rt.refresh({ allowNetwork: true });
     assert.equal(r.errors.size, 0, String(r.errors.get("keyconnect")?.message));
     delete process.env.KEYCONNECT_BASE_URL;

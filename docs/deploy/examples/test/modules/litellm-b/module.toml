@@ -30,6 +30,11 @@ required = true
 secret = true
 doc = "LiteLLM master key"
 
+[settings.LITELLM_SALT_KEY]
+required = true
+secret = true
+doc = "LiteLLM's salt key: encrypts stored credentials and keys the KeyConnect plugin's sign-in claim (LiteLLM only)"
+
 [settings.KEYCLOAK_LITELLM_CLIENT_SECRET]
 required = true
 secret = true
@@ -57,10 +62,6 @@ doc = "auto (ACME), internal (Caddy's local CA) or off (a front proxy ends TLS)"
 [settings.KEYCONNECT_LITELLM_ADMIN_HOST]
 default = ""
 doc = "LiteLLM admin host; empty = gateway.<public host>"
-
-[settings.KEYCONNECT_KC_ADMIN_HOST]
-default = ""
-doc = "Keycloak admin host; empty = kcadmin.<public host>"
 
 [hooks]
 preflight = "hooks/preflight"

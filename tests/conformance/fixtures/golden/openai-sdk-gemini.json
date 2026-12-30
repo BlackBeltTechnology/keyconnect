@@ -51,6 +51,7 @@
      "role": "user"
     }
    ],
+   "session_id": "UUID",
    "tools": [
     {
      "function_declarations": [

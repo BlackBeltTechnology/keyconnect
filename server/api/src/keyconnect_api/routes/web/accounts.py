@@ -19,7 +19,9 @@ class AccountSummary(BaseModel):
     provider: str
     provider_name: str  # "Claude"
     family: str
-    owner: Person
+    owner: Person | None  # None: a group account (D24), owned by the group
+    managed_by: Person | None = None  # group account: the admin who connected it ("Managed by Ana Kovacs")
+    shared_all: bool = False  # a provider shared with all groups (D18): "Shared with all groups", no owner
     plan: Plan
     status: AccountStatus
     sharing_enabled: bool

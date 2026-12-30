@@ -12,12 +12,12 @@ client (pi, Codex, Claude Code, SDK) ──HTTPS──> Caddy (proxy) ──POST
 browser ─────────────────────────────> Caddy ── / , /api/web/*, /api/public/*, /updates, /downloads ─> keyconnect-api
 desktop app (Tauri) ─────────────────> Caddy ── /api/app/* (bearer), GET /v1/models*, POST /v1/messages/count_tokens ─> keyconnect-api
 admin hosts gateway./kcadmin.<domain> ─> Caddy forward_auth /internal/authz ─> LiteLLM admin UI / Keycloak console
-browser sign-in ─────────────────────> Caddy ── /auth/* ─> Keycloak (+ KeyConnect theme, keyconnect-events SPI)
+browser sign-in ─────────────────────> Caddy ── /auth/* ─> Keycloak (+ KeyConnect theme)
 
 LiteLLM plugin ──reads/writes──> redis-kc (ledger)  <──mirror/rehydrate── keyconnect-api ──> Postgres keyconnect
 LiteLLM plugin ──XADD──> redis-kc streams ──XREADGROUP──> keyconnect-api ──> request_events, cooldowns
 keyconnect-api ──/model/*, /key/*, /team/*, /reload/*──> LiteLLM (internal network, master key)
-Keycloak SPI ──HMAC POST /internal/keycloak-events──> keyconnect-api ──re-read user──> Keycloak admin API
+keyconnect-api ──kc-sessions service account──> Keycloak admin API (users, sessions, stored `LOGIN_ERROR` events)
 keyconnect-api ──SSE /api/app/events (app_events outbox)──> desktop app
 ```
 
@@ -25,6 +25,9 @@ keyconnect-api ──SSE /api/app/events (app_events outbox)──> desktop app
   key. The plugin's pre-call hook validates (dialect items, bare ids, ignorable fields) and only rejects. The
   KeyConnect routing strategy picks the account from redis-kc alone (membership, rules, queue, gifts, limit,
   taper, leftovers, fair split, pins, cooldowns), reserves in the account's unit, and returns the deployment.
+  Inside the group's spare tokens it ranks the allowed accounts by the group's spare order (`keyconnect.sharing`
+  `spareOrder`, default: binding window reset earliest first, then most headroom; pins and account id break ties).
+  `routing.explain` is the same decision with a trace and no writes (the plugin's "Who answers?" page).
   Hooks settle or release the reservation, observe quota headers, classify failures (spike 2.9), guard
   output (spike 2.14) and write one `RequestEvent` per request. `/v1` never calls keyconnect-api.
 - **Everything else** is keyconnect-api: BFF sessions, desktop API, KPIs, provider OAuth and refresh,
@@ -81,6 +84,7 @@ All api paths are under `server/api/src/keyconnect_api/`. Tests live beside thei
 | `server/api/src/keyconnect_api/services.py` | shared hook (WP-sync wrote it) | Background services started by the app lifespan: append one `register(name, start, stop)` line in `_register_all()`; skipped without `KEYCONNECT_DATABASE_URL`. |
 
 Cross-WP functions frozen now (owner implements first, others call them; until then callers mock them):
+
 - `keyconnect_api.audit.record(session, *, actor, action, source, object_type=None, object_id=None,
   group_id=None, before=None, after=None) -> None` (WP-sync): one `audit_events` row.
 - `keyconnect_api.sharing.notify.emit(session, user_id, type: AppEventType, payload: dict, dedupe_key=None)
@@ -135,6 +139,7 @@ them as `ledger/lua/<op>.lua`. Connection setup: [`ledger/client.py`](../server/
 ### 4.3 Event streams, channels and app events
 
 [`events.py`](../server/plugin/src/keyconnect_plugin/events.py):
+
 - Stream `kc:stream:requests`, consumer group `keyconnect-api`: one `RequestEvent` (flat string fields,
   `v=1`) per request; trimmed by `MINID` to 24 h; drops counted in `kc:stream:requests:dropped`.
 - Stream `kc:stream:signals`, same group: `Signal` (`cooldown` persisted to `cooldowns`, `refresh` handed
@@ -154,11 +159,11 @@ keyconnect_api.openapi`, test-enforced). Route classes, each path exactly one:
 |---|---|---|
 | public | `/healthz`, `/api/public/config`, `/updates/latest.json`, `/updates/{version}/{file}`, static assets | none |
 | OIDC login | `/api/web/auth/*` (incl. `gate/*` on the admin hosts) | `__Host-kc-login` transaction cookie |
-| browser | `/api/web/*` (`me`, `devices`, `access`, `keys`, `accounts`, `downloads`, `kpi/*`) | `auth.WebUser` + `auth.web_csrf` on changes |
+| browser | `/api/web/*` (`me`, `devices`, `access`, `keys`, `accounts`, `downloads`, `kpi/*`, `group/*` (group admins), `invites/*`, `invite-links/*` (the link lookup and hold are anonymous)) | `auth.WebUser` + `auth.web_csrf` on changes |
 | desktop | `/api/app/*` (`me`, `device`, `signout`, `events`, `providers`, `accounts`, `logins`, `gifts`, `queue`, `group/accounts`, `asks`) | `auth.AppUser` (bearer, `azp`, 426) |
 | model | `GET /v1/models`, `GET /v1/models/{id}`, `POST /v1/messages/count_tokens` | `keyauth.ApiKeyUser` |
 | logout token | `POST /api/keycloak/backchannel-logout` | realm-signed logout token |
-| internal | `/internal/authz`, `/internal/keycloak-events`, `/internal/model-cost-map.json` | compose network only (Caddy 404) |
+| internal | `/internal/authz`, `/internal/model-cost-map.json` | compose network only (Caddy 404) |
 | downloads | `/downloads/{version}/{file}` | signed URL + session |
 
 Every handler is a 501 stub until its WP fills it. Errors use
@@ -178,6 +183,8 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_DOMAIN` | `keyconnect.example.com` | Main host when `KEYCONNECT_PUBLIC_URL` is unset |
 | `KEYCONNECT_PUBLIC_URL` | derived | Public URL (scheme, host, port) of the main host; issuer, cookies, links, admin origins. Unset: from domain + deprecated `KEYCONNECT_HTTP_PORT`/`KEYCONNECT_HTTPS_PORT` |
 | `KEYCONNECT_LITELLM_ADMIN_HOST` | `gateway.<host>` | LiteLLM admin hostname |
+| `KEYCONNECT_FIRST_ADMIN_EMAIL` | empty | While no active realm admin exists, the first verified sign-in with this email becomes realm admin |
+| `KEYCONNECT_ADMIN_CHECK_DAYS` | 30 | Realm admins confirm a second check (passkey or authenticator code) on the LiteLLM admin host at most once per this many days (1..90); KeyConnect records each admin's last one |
 | `KEYCONNECT_KC_ADMIN_HOST` | `kcadmin.<host>` | Keycloak admin hostname |
 | `KEYCONNECT_HTTP_PORT` | unset | Dev only: plain HTTP port |
 | `KEYCONNECT_HTTPS_PORT` | 443 | Public HTTPS port; not 443 only for local staging (`ops/staging.sh`) |
@@ -185,11 +192,14 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_MIN_APP_VERSION` | `0.0.0` | Desktop apps below it get 426 |
 | `KEYCONNECT_WEB_DIST` | `/web` | Built web client |
 | `KEYCONNECT_DOWNLOADS_DIR` | `/downloads` | Installers and update files volume |
-| `KEYCONNECT_CONFIG_FILE` | `/etc/keyconnect/config.yaml` | Git-managed config: realm default sharing rules, `catalog.acceptNext`, `compat.claudeCode` |
+| `KEYCONNECT_CONFIG_FILE` | `/etc/keyconnect/config.yaml` | Git-managed config: realm default sharing rules, `catalog.acceptNext` |
+| `KEYCONNECT_DEFAULT_SEED_FILE` | `/usr/share/keyconnect/seed.yaml` | Settings of a new server without its own `seed.yaml` (which lies next to `KEYCONNECT_CONFIG_FILE`) |
 | `KEYCONNECT_CHAT_FAMILIES_FILE` | `/usr/share/keyconnect/chat-completions-families.json` | JSON list of the conformance families on the chat completions fallback (`/api/web/access`, `/v1/models` `recommended_api`); baked into the image. Keep it outside a config directory mounted over `/etc/keyconnect` (the old path is used with a warning if only it exists) |
 | `KEYCONNECT_DATABASE_URL` | secret | `postgresql://` URL of the keyconnect database |
 | `KEYCONNECT_REDIS_URL` | required | redis-kc URL (no default; start fails without it) |
 | `KEYCONNECT_TEST_CLOCK` | `false` | Tests only: test clock |
+| `KEYCONNECT_PROMPT_CACHE` | on | LiteLLM: `off` turns prompt caching off ([deploy](deploy.md#prompt-caching); old name `KEYCONNECT_ANTHROPIC_PROMPT_CACHE` still read) |
+| `KEYCONNECT_TEST_PROMPT_CACHE_HOSTS` | empty | Tests only (LiteLLM, needs `KEYCONNECT_TEST_CLOCK`): hosts treated as Anthropic's and Copilot's for prompt caching (the test example: `fake-anthropic`, an alias of the fake provider) |
 | `LITELLM_URL` | required | LiteLLM management API (no default) |
 | `LITELLM_REPLICAS_HOST` | required | DNS name resolving to every LiteLLM replica (no default) |
 | `LITELLM_MASTER_KEY` | secret | LiteLLM master key (litellm and keyconnect-api only) |
@@ -202,11 +212,9 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCLOAK_DESKTOP_CLIENT_ID` | `kc-desktop` | Desktop public client |
 | `KEYCLOAK_GATE_CLIENT_ID` | `kc-gate` | Admin gate client |
 | `KEYCLOAK_GATE_CLIENT_SECRET` | secret | |
-| `KEYCLOAK_SYNC_CLIENT_ID` | `kc-sync` | Service account for the admin API |
-| `KEYCLOAK_SYNC_CLIENT_SECRET` | secret | |
-| `KEYCLOAK_SESSIONS_CLIENT_ID` | `kc-sessions` | Service account deleting revoked desktop offline sessions (WP-websec) |
+| `KEYCLOAK_SESSIONS_CLIENT_ID` | `kc-sessions` | Service account: deletes revoked desktop offline sessions, manages people, reads failed admin sign-ins (`view-events` realm-management role) for the operator alert, evaluated every `KEYCONNECT_ALERT_INTERVAL_S` (WP-websec) |
 | `KEYCLOAK_SESSIONS_CLIENT_SECRET` | secret | |
-| `KEYCONNECT_EVENTS_HMAC_SECRET` | secret | HMAC of the keyconnect-events SPI |
+| `KC_PLUGIN_AUTH_KEY` | secret | Derived plugin claim key, `urlsafe_b64(HMAC-SHA256(LITELLM_SALT_KEY, "keyconnect"))`; keyconnect-api never gets the salt key |
 | `KEYCONNECT_SESSION_SECRET` | secret | Session id and CSRF HMAC |
 | `KEYCONNECT_DOWNLOAD_URL_SECRET` | secret | Signed installer URLs |
 | `KEYCONNECT_HSTS_PRELOAD` | `false` | HSTS preload (operator choice) |
@@ -215,10 +223,22 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_RATELIMIT_SIGNIN_PER_MIN` | `10` | Per IP |
 | `KEYCONNECT_RATELIMIT_API_PER_MIN` | `120` | Per user |
 | `KEYCONNECT_RATELIMIT_KEYS_PER_HOUR` | `10` | Per user |
+| `KEYCONNECT_RATELIMIT_PLUGIN_WRITES_PER_MIN` | `60` | KeyConnect plugin writes per realm admin |
 | `KEYCONNECT_RATELIMIT_KEY_PER_MIN` | `120` | Per API key: `/v1/models*` + count_tokens |
 | `KEYCONNECT_RATELIMIT_KEY_IP_PER_MIN` | `1200` | Per IP: `/v1/models*` + count_tokens |
 | `KEYCONNECT_RATELIMIT_KEY_FAIL_PER_MIN` | `30` | Per IP: unknown API keys looked up |
 | `KEYCONNECT_RATELIMIT_LOGINS_PER_10MIN` | `10000` | All IPs: sign-in starts (bounds login records in redis-kc) |
+| `KEYCONNECT_RATELIMIT_GROUP_INVITES_PER_HOUR` | `20` | Per group admin: new users, invites and invite links |
+| `KEYCONNECT_RATELIMIT_GROUP_WRITES_PER_HOUR` | `60` | Per group admin: other group-admin writes |
+| `KEYCONNECT_RATELIMIT_JOIN_PER_MIN` | `30` | Join page link lookups and accepts, per client IP and per user |
+| `KEYCLOAK_SMTP_HOST` | empty | The install's one mail server, used by Keycloak (sign-up, password mails) and KeyConnect (security notices); empty = KeyConnect sends no mail |
+| `KEYCLOAK_SMTP_PORT` | `587` | SMTP port |
+| `KEYCLOAK_SMTP_FROM` | empty | Sender address; empty = KeyConnect sends no mail |
+| `KEYCLOAK_SMTP_AUTH` | `false` | SMTP authentication with user and password |
+| `KEYCLOAK_SMTP_USER` | empty | SMTP user |
+| `KEYCLOAK_SMTP_PASSWORD` | secret | SMTP password (same secret as Keycloak's) |
+| `KEYCLOAK_SMTP_STARTTLS` | `true` | STARTTLS |
+| `KEYCLOAK_SMTP_SSL` | `false` | Implicit TLS (SMTPS) instead of STARTTLS |
 | `KEYCONNECT_ENCRYPTION_KEY` | secret | `<key_id>:<base64 32 bytes>` AES-256-GCM |
 | `KEYCONNECT_ENCRYPTION_KEYS_OLD` | secret | Retired keys, decrypt only |
 | `KEYCONNECT_TEST_OUTBOUND_PRIVATE_HOSTS` | empty | Tests only (needs `KEYCONNECT_TEST_CLOCK`): provider hosts (fake OAuth) allowed on private addresses |
@@ -228,7 +248,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 
 The `litellm` service additionally gets `KEYCONNECT_REDIS_URL` (plugin ledger),
 `LITELLM_MODEL_COST_MAP_URL=http://keyconnect-api:8000/internal/model-cost-map.json` and, in tests,
-`KEYCONNECT_TEST_CLOCK=1`; the Keycloak SPI gets `KEYCONNECT_EVENTS_HMAC_SECRET`. Wiring them into compose is
+`KEYCONNECT_TEST_CLOCK=1`. Wiring them into compose is
 WP-gateway's and WP-sync's (append-only rule).
 
 ## 5. LiteLLM internal touchpoints
@@ -255,6 +275,7 @@ Public extension points (D1): `CustomLogger` hooks from `litellm_settings.callba
 | `/v1/messages` adapter: thinking block `index` opens a new thinking block and releases the held signature | `llms/anthropic/messages/adapters/streaming_iterator.py:187-220, 515-536, 1559-1566` | each signed Gemini thought part stays its own signed thinking block (GEM-2) | `test_gemini_code_assist_wire.py::test_each_thought_part_is_its_own_signed_thinking_block` |
 | `LiteLLMAnthropicMessagesAdapter.translate_streaming_openai_chunk_to_anthropic_content_block` (and its `_`-prefixed alias), patched at hooks import (`signature_guard.py`) | `llms/anthropic/messages/adapters/transformation.py:1718-1777` | a thinking block opened by a signed chunk got the signature in `content_block_start` and again in `signature_delta` (client kept it doubled); the start now carries signature "" (GEM-6, D2) | `test_gemini_code_assist_wire.py::test_signed_empty_thought_reaches_messages_clients_with_its_signature_once`, `test_thinking_guard.py`, `test_touchpoints.py` |
 | Gemini body: one unsigned thought part from `reasoning_content`, placeholder `thoughtSignature` base64(`skip_thought_signature_validator`) on unsigned function calls | `llms/vertex_ai/gemini/transformation.py:870-872`, `litellm_core_utils/prompt_templates/factory.py:1344` | Code Assist rebuilds one thought part per replayed thinking block with its own signature and removes the placeholder (no fabricated signature, GEM-3) | `test_gemini_code_assist_wire.py::test_replayed_signatures_go_back_on_their_thought_parts_over_messages` (and `_over_responses`) |
+| `_hidden_params["additional_headers"]` (`llm_provider-*`) on the answer, else on the Router's `FallbackResponsesStreamWrapper._billing_source`, else on the streamed Responses bridge's `litellm_custom_stream_wrapper`, else `litellm_logging_obj.model_call_details["response_headers"]` (raw, set per attempt by the Messages handler; only with `custom_llm_provider == "anthropic"`) | `types/utils.py:2264`, `router_python_core.py:4378`, `responses/litellm_completion_transformation/streaming_iterator.py:164`, `llms/custom_httpx/llm_http_handler.py:2737` | Anthropic `anthropic-ratelimit-unified-*` headers to the client (`ratelimit_headers.py`) | `server/plugin/tests/unit/test_ratelimit_headers_wire.py` |
 
 Reconcile alerts on any `router_settings.routing_strategy` and any `api_base` change (2.3, 2.13).
 

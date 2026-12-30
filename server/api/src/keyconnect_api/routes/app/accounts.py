@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from ...accounts import allowlist, definitions, logins, naming, plans, service, views
+from ...accounts import allowlist, definitions, logins, naming, plans, scope, service, views
 from ...accounts import disconnect as disconnect_mod
 from ...auth import AppUser
 from ...errors import Code, KeyConnectError
@@ -78,6 +78,7 @@ class OwnAccount(BaseModel):
     fee_usd: Decimal | None  # the detected plan's price or the owner's "Plan fee"; None: unknown
     fee_by_owner: bool
     provider_email: str | None  # the owner's only; group members never see it
+    managed_by: Person | None = None  # group account (D24): the admin who connected it; it has no owner
     gifts_given: list[GiftGiven]
 
 
@@ -88,6 +89,7 @@ class LoginStart(StrictBody):
     fee_usd: Decimal | None = None  # ignored (older apps): the fee comes from the detected plan
     use_device_code: bool = False  # device-code fallback (provider `device_code_fallback`)
     label: str | None = Field(default=None, max_length=200)  # account name; default "Claude", "Claude 2", ...
+    for_group: str | None = Field(default=None, max_length=64)  # a group account of this group (D24, admins only)
 
 
 class DeviceCode(BaseModel):
@@ -104,6 +106,13 @@ class LoginStarted(BaseModel):
     loopback_port: int | None
     redirect_path: str | None
     device: DeviceCode | None
+
+
+class PageLogin(LoginStarted):
+    provider_name: str
+    account_name: str  # the account signed in again, or the new one's name
+    group_name: str | None  # None: shared with all groups
+    sign_in_again: bool
 
 
 class LoginStatus(BaseModel):
@@ -128,6 +137,7 @@ class ApiKeyAccount(StrictBody):
     weekly_budget_usd: int | None = Field(default=None, ge=1, le=100_000)
     fee_usd: Decimal | None = None  # ignored (older apps)
     label: str | None = Field(default=None, max_length=200)  # account name; default the provider name, numbered
+    for_group: str | None = Field(default=None, max_length=64)  # a group account of this group (D24, admins only)
 
 
 class AccountPatch(StrictBody):
@@ -194,20 +204,22 @@ async def add_api_key_account(body: ApiKeyAccount, who: AppUser) -> OwnAccount:
     values = {**body.fields, **({"api_key": body.api_key} if body.api_key is not None else {})}
     a = await logins.connect_api_key(
         deps,
-        who.user_id,
+        scope.Actor.of(who),
         who.require_group(),
         body.provider_id,
         values,
         body.weekly_budget_usd,
         body.fee_usd,
         label=body.label,
+        for_group=body.for_group,
     )
     return await _own(deps, who.user_id, a.id)
 
 
 async def _own(deps: service.Deps, user_id: str, account_id: uuid.UUID) -> OwnAccount:
+    """The account as its owner (or, for a group account, its admins) sees it."""
     async with deps.sessions() as s:
-        return next(OwnAccount.model_validate(x) for x in await views.own(s, user_id) if x["id"] == account_id)
+        return OwnAccount.model_validate((await views.own(s, user_id, [account_id]))[0])
 
 
 @router.patch("/api/app/accounts/{account_id}")
@@ -219,17 +231,18 @@ async def rename_account(account_id: uuid.UUID, body: AccountPatch, who: AppUser
     if not body.model_fields_set & {"label", "fee_usd"} or ("label" in body.model_fields_set and body.label is None):
         raise KeyConnectError(400, Code.BAD_REQUEST, "Send a name or a plan fee.")
     plans.check_fee(body.fee_usd)  # before the rename: a bad fee changes nothing
+    actor = scope.Actor.of(who)
     if body.label is not None:
-        await naming.rename(deps, who.user_id, account_id, body.label)
+        await naming.rename(deps, actor, account_id, body.label)
     if "fee_usd" in body.model_fields_set:
-        await plans.set_fee(deps, who.user_id, account_id, body.fee_usd)
+        await plans.set_fee(deps, actor, account_id, body.fee_usd)
     return await _own(deps, who.user_id, account_id)
 
 
 @router.delete("/api/app/accounts/{account_id}", status_code=204)
 async def disconnect(account_id: uuid.UUID, who: AppUser) -> None:
     """Unroutable at once; gifts end, queues and open asks close; then LiteLLM delete, then credentials."""
-    await disconnect_mod.disconnect(service.get(), who.user_id, account_id)
+    await disconnect_mod.disconnect(service.get(), scope.Actor.of(who), account_id)
 
 
 @router.post("/api/app/logins", status_code=201)
@@ -238,13 +251,14 @@ async def start_login(body: LoginStart, who: AppUser) -> LoginStarted:
     deps = service.get()
     st = await logins.start(
         deps,
-        who.user_id,
+        scope.Actor.of(who),
         who.require_group(),
         body.provider_id,
         body.account_id,
         body.fee_usd,
         body.use_device_code,
         label=body.label,
+        for_group=body.for_group,
     )
     if st.kind == "device":
         logins.spawn_device_poller(deps, st.login_id)
@@ -257,9 +271,23 @@ async def login_status(login_id: uuid.UUID, who: AppUser) -> LoginStatus:
     return _status(await logins.status(service.get(), who.user_id, login_id))
 
 
+@router.get("/api/app/logins/{login_id}/page")
+async def page_login(login_id: uuid.UUID, who: AppUser) -> PageLogin:
+    """A sign-in started in the web client or the plugin and opened here by `keyconnect://signin` (D32): what the app
+    asks the person to confirm, and where it listens. 403: somebody else started it; 409: used, cancelled or expired."""
+    p = await logins.page_login(service.get(), scope.Actor.of(who), login_id)
+    return PageLogin(
+        **_started(p.started).model_dump(),
+        provider_name=p.provider_name,
+        account_name=p.account_name,
+        group_name=p.group_name,
+        sign_in_again=p.sign_in_again,
+    )
+
+
 @router.post("/api/app/logins/{login_id}/redirect")
 async def finish_login(login_id: uuid.UUID, body: LoginRedirect, who: AppUser) -> LoginStatus:
-    return _status(await logins.finish_redirect(service.get(), who.user_id, login_id, body.redirect_url))
+    return _status(await logins.finish_from_app(service.get(), scope.Actor.of(who), login_id, body.redirect_url))
 
 
 @router.delete("/api/app/logins/{login_id}", status_code=204)

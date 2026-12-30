@@ -1,0 +1,52 @@
+/* Tailwind for the plugin's shadcn/ui components (design D33). Classes carry the `tw:` prefix, so they never meet the
+   class names of the other pages; no reset, and only our tokens exist as values (public/styles/tokens.css). */
+@import "tailwindcss/theme.css" layer(theme) prefix(tw);
+@import "tailwindcss/utilities.css" prefix(tw) source(none);
+@source "./**/*.jsx";
+@source "../lib/*.jsx";
+@source "../metrics/*.jsx";
+
+@theme inline {
+  --*: initial;
+  --spacing: 0.25rem;
+  --breakpoint-sm: 40rem;
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-background: var(--bg);
+  --color-surface: var(--surface);
+  --color-muted: var(--surface-2);
+  --color-raised: var(--surface-3);
+  --color-foreground: var(--text);
+  --color-muted-foreground: var(--text-muted);
+  --color-faint: var(--text-faint);
+  --color-border: var(--border);
+  --color-input: var(--border-strong);
+  --color-primary: var(--accent);
+  --color-primary-hover: var(--accent-hover);
+  --color-primary-foreground: var(--accent-fg);
+  --color-primary-soft: var(--accent-soft);
+  --color-ring: var(--focus);
+  --color-success: var(--ok);
+  --color-warning: var(--warn);
+  --color-warning-soft: var(--warn-soft);
+  --color-destructive: var(--danger);
+  --color-destructive-soft: var(--danger-soft);
+  --color-overlay: var(--overlay);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-full: var(--radius-full);
+  --text-xs: var(--text-xs);
+  --text-sm: var(--text-sm);
+  --text-md: var(--text-md);
+  --text-lg: var(--text-lg);
+  --font-weight-normal: var(--weight-regular);
+  --font-weight-medium: var(--weight-medium);
+  --font-weight-semibold: var(--weight-semibold);
+  /* opaque tints: the text keeps its contrast on a hovered row */
+  --color-warning-tint: color-mix(in srgb, var(--warn) 12%, var(--surface));
+  --color-destructive-tint: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  --shadow-lg: var(--shadow);
+}

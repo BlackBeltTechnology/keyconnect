@@ -15,13 +15,12 @@
 .w-full { width: 100%; }
 .w-group { width: 190px; }
 .min-w-bar { min-width: 320px; }
+@media (max-width: 640px) { .min-w-bar { min-width: 0; flex: 1; } } /* stacked table rows: the bar fills the row, no sideways scroll */
 .track-thin { height: 6px; }
 .btn-tall { height: 44px; width: 100%; }
-.pull-up { margin-top: calc(-1 * var(--space-3)); }
+.path { list-style: none; margin: 0; padding: 0; }
 .modal[data-wide] { width: min(760px, calc(100vw - 32px)); }
 /* Outside KeyConnect (not in the mockup): a quiet neutral, not a split colour, so the owner/Gifts/Group split stays
    the visual focus; same token as the mockup's Free swatch outline */
 .quota-seg.outside, .sw.outside { background: var(--border-strong); }
 .nowrap { white-space: nowrap; }
-/* chart(): no values at all in the range */
-.chart-empty { display: grid; place-items: center; border: 1px dashed var(--border); border-radius: var(--radius-md); }

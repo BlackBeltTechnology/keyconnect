@@ -11,9 +11,7 @@ import httpx
 import pytest
 from kcstack import COMPOSE, KEYCLOAK_ADMIN, PROXY, ROOT, wait_until
 from test_websec_bff import Browser, admin, group, user  # noqa: F401 (fixtures)
-from test_websec_gate import KA, PORT, REALM, HostBrowser, admin_api, enrol_totp, form_action, make_user  # noqa: F401
-
-GW = KA.replace("kcadmin.", "gateway.", 1)
+from test_websec_gate import GW, PORT, HostBrowser, _seat, admin_api, enrol_totp, form_action, make_user, second_check  # noqa: F401
 
 
 def compose(*args: str) -> None:
@@ -40,14 +38,15 @@ def healthy(service: str) -> bool:
 
 def gate_session(host: str, admin_api) -> HostBrowser:  # noqa: F811
     """An admin with TOTP enrolled and a `__Host-kc-gate` session on `host`."""
-    _uid, name, password = make_user(admin_api, admin=True)
+    uid, name, password = make_user(admin_api, admin=True)
+    _seat(uid)
     b = HostBrowser()
     r = b.go("GET", f"http://{host}:{PORT}/")
     assert r.status_code == 302 and "/api/web/auth/gate/login" in r.headers["location"], r.text[:200]
     r = b.go("GET", r.headers["location"])
     page = b.go("GET", r.headers["location"])
     answer = b.go("POST", form_action(page.text), data={"username": name, "password": password, "credentialId": ""})
-    done = enrol_totp(b, answer)
+    done = enrol_totp(b, second_check(b, answer))  # one check, then the gate asks for level 2
     cb = b.go("GET", done.headers["location"])
     assert cb.status_code == 302 and "__Host-kc-gate" in b.jar, cb.text[:200]
     return b
@@ -55,12 +54,12 @@ def gate_session(host: str, admin_api) -> HostBrowser:  # noqa: F811
 
 def test_authz_hanging_fails_closed_within_the_timeout(admin_api):  # noqa: F811
     """X315: /internal/authz does not answer (api paused) -> error status after Caddy's 10 s, nothing forwarded."""
-    b = gate_session(KA, admin_api)
-    assert wait_until(lambda: b.go("GET", f"http://{KA}:{PORT}/auth/admin/{REALM}/console/").status_code == 200, 15)
+    b = gate_session(GW, admin_api)
+    assert wait_until(lambda: b.go("GET", f"http://{GW}:{PORT}/key/list").status_code != 403, 15)  # admitted
     compose("pause", "keyconnect-api")
     try:
         t0 = time.monotonic()
-        r = b.go("GET", f"http://{KA}:{PORT}/auth/admin/{REALM}/console/")
+        r = b.go("GET", f"http://{GW}:{PORT}/key/list")
         took = time.monotonic() - t0
     finally:
         compose("unpause", "keyconnect-api")
@@ -69,18 +68,16 @@ def test_authz_hanging_fails_closed_within_the_timeout(admin_api):  # noqa: F811
 
 
 def test_api_stopped_admin_hosts_refuse_and_model_routes_still_work(admin_api, kc):  # noqa: F811
-    """X314 / X126: keyconnect-api stopped -> gateway.<domain>/ui and kcadmin.<domain>/ refused, LiteLLM gets no
+    """X314 / X126: keyconnect-api stopped -> gateway.<domain>/ui refused, LiteLLM gets no
     admin-host request; `/v1/responses` keeps working (model routes bypass keyconnect-api)."""
     b = gate_session(GW, admin_api)
     me = kc.user("outage", "g")
     key, _acct = kc.key(me), kc.account("A", me, "g")
-    kcb = gate_session(KA, admin_api)
     time.sleep(1.1)
     since = time.time()
     compose("stop", "keyconnect-api")
     try:
         r = b.go("GET", f"http://{GW}:{PORT}/ui")
-        rk = kcb.go("GET", f"http://{KA}:{PORT}/auth/admin/{REALM}/console/")
         m = httpx.post(
             f"{PROXY}/v1/responses",
             headers={"Authorization": f"Bearer {key}"},
@@ -91,7 +88,6 @@ def test_api_stopped_admin_hosts_refuse_and_model_routes_still_work(admin_api, k
         compose("start", "keyconnect-api")
         assert wait_until(lambda: healthy("keyconnect-api"), 90)
     assert r.status_code >= 500 or r.status_code == 403, r.status_code
-    assert rk.status_code >= 500 or rk.status_code == 403, rk.status_code
     assert m.status_code not in (502, 503, 504) and "x-keyconnect-api" not in m.headers, (m.status_code, m.text[:200])
     seen = logs(since, "litellm", "litellm-b")
     assert "POST /v1/responses" in seen  # served by LiteLLM

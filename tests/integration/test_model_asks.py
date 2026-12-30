@@ -9,14 +9,12 @@ and disconnects it at the end, which also closes what is still open (spec "Asks 
 
 from __future__ import annotations
 
-import time
 from collections import deque
 from dataclasses import dataclass
 
 import httpx
+import kcmembership as members
 import pytest
-from kcstack import wait_until
-from test_ask_across_teams import set_home
 from test_sharing_api import Person, account, people
 from test_sync_events import admin_client, new_group
 
@@ -106,19 +104,17 @@ def kc(stack) -> httpx.Client:
 @pytest.fixture(scope="module")
 def cast(kc) -> dict[str, tuple[Person, Person]]:
     """(asker, owner) per relation. platform: Priya, Kenji, Ana (home platform, also in design); design: Mei;
-    data: Zed (not linked); Olga in platform and design with no home group (suspended)."""
+    data: Zed (not linked); Olga ask-only in design with her home group removed (no access)."""
     platform, design, data = new_group(kc, "mdl-p"), new_group(kc, "mdl-d"), new_group(kc, "mdl-x")
-    path = kc.get(f"/groups/{platform}").json()["path"]
     priya, kenji, ana = people(kc, platform, "Priya", "Kenji", "Ana")
     (mei,) = people(kc, design, "Mei")
     (zed,) = people(kc, data, "Zed")
     (olga,) = people(kc, platform, "Olga")
-    set_home(kc, ana.id, path)
-    kc.put(f"/users/{ana.id}/groups/{design}").raise_for_status()
-    kc.put(f"/users/{olga.id}/groups/{design}").raise_for_status()
-    time.sleep(2)
-    assert wait_until(ana.in_group, timeout=20), "Ana keeps platform as home"
-    assert wait_until(lambda: olga.req("GET", "/api/app/me").json().get("group_state") == "many", timeout=20)
+    members.join(ana.id, design)  # ask-only
+    members.join(olga.id, design)
+    members.home(olga.id, None)
+    assert ana.in_group(), "Ana keeps platform as home"
+    assert olga.req("GET", "/api/app/me").json().get("group_state") == "none"
     return {
         "home": (priya, kenji),
         "ask_only_asker": (ana, mei),

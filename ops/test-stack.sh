@@ -4,7 +4,9 @@
 # Usage: eval "$(ops/test-stack.sh env 2)"; ops/test-stack.sh 2 up --build
 #   N up [--build] [-d] [--wait]   build the images if asked or missing, then `deploy.sh up` (ends with verify)
 #   N up <flags> <service...>      compose `up` of single services of the running stack (e.g. api-b)
-#   N down [-v]                    `deploy.sh down`; -v also removes the slot's volumes
+#   N web                          build server/web here and put it into the running slot (seconds, no image, no restart)
+#   N api                          rebuild the api image and restart only both keyconnect-api
+#   N down [-v]                    compose down of the slot and its overlays, `deploy.sh down`; -v also the volumes
 #   N restore-check <dir> <identity>  ops/restore-check.sh with the slot's setup
 #   N deploy <command>             deploy.sh <command> on the slot's setup (upgrade, verify, status, ...)
 #   N <compose args...>            any other compose command on the running stack (logs, ps, exec, stop, ...)
@@ -16,7 +18,7 @@ cd "$(dirname "$0")/.."
 root=$(pwd)
 if [ "$1" = env ]; then
   n=$2; o=$((n * 10))
-  echo "export COMPOSE_PROJECT_NAME=keyconnect-s$n KEYCONNECT_HTTP_PORT=$((8480 + o)) KC_PORT_LITELLM_A=$((14000 + o)) KC_PORT_LITELLM_B=$((14001 + o)) KC_PORT_API=$((18000 + o)) KC_PORT_API_B=$((18001 + o)) KC_PORT_REDIS_KC=$((16379 + o)) KC_PORT_KEYCLOAK=$((18081 + o)) KC_PORT_FAKE=$((19000 + o)) KC_KEYCLOAK_ADMIN_URL=http://127.0.0.1:$((18081 + o))/auth KC_IMAGE_TAG=s$n KC_STACK_COMPOSE_DIR=$root/.kc-stack/keyconnect-s$n"
+  echo "export COMPOSE_PROJECT_NAME=keyconnect-s$n KEYCONNECT_HTTP_PORT=$((8480 + o)) KC_BASE_URL=http://localhost:$((8480 + o)) KC_PORT_LITELLM_A=$((14000 + o)) KC_PORT_LITELLM_B=$((14001 + o)) KC_PORT_API=$((18000 + o)) KC_PORT_API_B=$((18001 + o)) KC_PORT_REDIS_KC=$((16379 + o)) KC_PORT_KEYCLOAK=$((18081 + o)) KC_PORT_FAKE=$((19000 + o)) KC_KEYCLOAK_ADMIN_URL=http://127.0.0.1:$((18081 + o))/auth KC_IMAGE_TAG=s$n KC_STACK_COMPOSE_DIR=$root/.kc-stack/keyconnect-s$n"
   exit 0
 fi
 n=$1; shift
@@ -29,6 +31,14 @@ setup=docs/deploy/examples/test/setup.toml
 export KEYCONNECT_COMPOSE_PROJECT="$COMPOSE_PROJECT_NAME" KEYCONNECT_IMAGE_TAG="$KC_IMAGE_TAG" \
   KEYCONNECT_PUBLIC_URL="http://localhost:$KEYCONNECT_HTTP_PORT" KEYCONNECT_EDGE_BIND_HTTP="127.0.0.1:$KEYCONNECT_HTTP_PORT" \
   KEYCONNECT_COMPOSE_EXPORT="$KC_STACK_COMPOSE_DIR"
+# KC_STACK_TLS=1: the slot answers https://kc.localhost:<its port> (Caddy's internal CA, copied to
+# .kc-stack/keyconnect-sN.crt); the desktop app takes https servers only (client/scripts/linux-first-run.sh)
+if [ "${KC_STACK_TLS:-}" = 1 ]; then
+  mkdir -p "$(dirname "$KC_STACK_COMPOSE_DIR")"
+  export KEYCONNECT_TLS=internal KEYCONNECT_PUBLIC_URL="https://kc.localhost:$KEYCONNECT_HTTP_PORT" \
+    KEYCONNECT_EDGE_BIND_HTTP="" KEYCONNECT_EDGE_BIND_HTTPS="127.0.0.1:$KEYCONNECT_HTTP_PORT" \
+    KEYCONNECT_VERIFY_CONNECT="127.0.0.1:$KEYCONNECT_HTTP_PORT" KEYCONNECT_VERIFY_CA="$KC_STACK_COMPOSE_DIR.crt"
+fi
 # the full test stack includes api-b (second keyconnect-api); KC_EXTRA_PROFILE=none leaves it out
 export COMPOSE_PROFILES="${KC_EXTRA_PROFILE:-api-replica}"
 : "${KEYCONNECT_PYTHON:=$(command -v python3.13 || command -v python3.12 || command -v python3.11 || uv python find '>=3.11' 2>/dev/null || echo python3)}"
@@ -113,6 +123,18 @@ case "${1:-}" in
     # shellcheck disable=SC2086 # one word per service
     compose up -d --wait --no-deps $services
     ;;
+  web)
+    npm run build --prefix server/web --silent > /dev/null
+    for c in keyconnect-api api-b; do
+      docker cp -q server/web/dist/. "$COMPOSE_PROJECT_NAME-$c-1:/web"
+    done
+    echo "test-stack: the web client and the plugin of slot $n are replaced (older hashed files stay)"
+    ;;
+  api)
+    docker build -q -f ops/api/Dockerfile -t "keyconnect-local/keyconnect-api:$KC_IMAGE_TAG" . > /dev/null
+    docker tag "keyconnect-local/keyconnect-api:$KC_IMAGE_TAG" "keyconnect/api:$KC_IMAGE_TAG"
+    compose up -d --wait --no-deps keyconnect-api api-b
+    ;;
   deploy)
     # ops/test-stack.sh N deploy <command>: deploy.sh <command> on the slot's setup (e.g. upgrade, verify)
     shift
@@ -124,7 +146,17 @@ case "${1:-}" in
     ;;
   down)
     shift
+    # the overlay's services (KC_OVERLAY, or the one remembered from `up`) are not in deploy.sh's files: compose down
+    # over the exported files plus the overlay, with --remove-orphans, so no container of the slot stays
+    if [ -d "$KC_STACK_COMPOSE_DIR" ]; then
+      # shellcheck disable=SC2046 # one word per file argument
+      docker compose -p "$COMPOSE_PROJECT_NAME" $(compose_files) down --remove-orphans || true
+    fi
     ops/deploy.sh down "$setup" || true
+    # anything the project still has (an overlay whose file is gone, a one-off `run` container)
+    left=$(docker ps -aq -f "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")
+    # shellcheck disable=SC2086 # one word per container id
+    if [ -n "$left" ]; then docker rm -f $left > /dev/null; fi
     if [ "${1:-}" = -v ]; then
       vols=$(docker volume ls -q -f "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")
       if [ -n "$vols" ]; then docker volume rm $vols > /dev/null; fi

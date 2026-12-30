@@ -23,9 +23,10 @@ class Me(BaseModel):
     user_id: str
     name: str
     email: str | None
-    group: Group | None  # None: no group, or 2+ groups (`group_state`)
-    group_state: str  # one|none|many
+    group: Group | None  # the home group; None without one ("You need an invite")
+    group_state: str  # one (home group) | none
     is_admin: bool  # adds the "All groups" metrics scope; nothing else
+    is_group_admin: bool = False  # group admin of the home group: "My group" section, role "Group admin"
     csrf_token: str  # send as `X-CSRF-Token` on POST/PUT/PATCH/DELETE
     open_asks: int  # "Answer in the desktop app"
     groups: list[Group] | None = None  # admins only: every group (metrics "Group filter"); None for members
@@ -74,6 +75,7 @@ async def me(request: Request, who: WebUser) -> Me:
         group=Group(id=group.id, name=group.name) if group else None,
         group_state=who.group_state,
         is_admin=who.is_admin,
+        is_group_admin=bool(who.group_id and who.group_admin_of == who.group_id),
         csrf_token=sessions.csrf_token(rt, request.cookies.get(sessions.SESSION_COOKIE, "")),
         open_asks=int(open_asks or 0),
         groups=groups,

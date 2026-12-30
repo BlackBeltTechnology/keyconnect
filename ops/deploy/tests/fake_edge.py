@@ -1,15 +1,27 @@
 """An in-process fake KeyConnect edge + upstreams for L1 verify tests. Correct by default; `broken` names rules to
-break: forward-management, log-query, skip-gate, open-internal, no-dot-check, no-cap, loose-v1 (`/v1x/responses`
+break: forward-management, log-query, log-join-token (join tokens after `/join/` and `/api/web/invite-links/` kept
+in the access log), skip-gate, open-internal, no-dot-check, no-cap, loose-v1 (`/v1x/responses`
 to LiteLLM), fail-open (admin hosts open while `api_down`, the auth service stopped), error-log-leak (the
-error line of a failed upstream carries the query)."""
+error line of a failed upstream carries the query), plugin-on-main (`/kc-plugin/` served on the main host),
+gate-gets-only-get (admin writes reach LiteLLM because the gate is asked about GET / instead of the real method and
+path), forward-mcp (LiteLLM's MCP paths reach LiteLLM on the main host); the event stream check
+`/api/public/stream-check`
+(a comment every 0.1 s, 4 in all): buffer-stream (all at the end, after 0.8 s), compress-stream (gzip),
+stall-stream (0.8 s pause after 2 comments), no-stream-check (the old API without the route)."""
 
+import gzip
 import http.server
 import re
 import threading
+import time
 
 MGMT = re.compile(
     r"^/(key|model|team|user|reload|config|global|spend|sso|v3|fallback|onboarding)/|^/(ui|login|v2/login)(/|$)"
 )
+MCP = re.compile(
+    r"^/(mcp|mcp-rest|\.well-known/oauth-[^/]+)(/|$)|^/.+/mcp(/|$)|^/(authorize|token|register|revoke|introspect)(/|$)"
+)
+JOIN_TOKEN = re.compile(r"^(/join/|/api/web/invite-links/)[A-Za-z0-9_-]{40,}")
 INFERENCE = {"/v1/responses", "/v1/chat/completions", "/v1/messages"}
 CAP_DEFAULT, CAP_INFERENCE = 1_000_000, 32_000_000
 
@@ -42,6 +54,8 @@ class Edge:
                 self.end_headers()
                 self.wfile.write(body)
                 raw = self.path if "log-query" in edge.broken else self.path.split("?")[0]
+                if "log-join-token" not in edge.broken:
+                    raw = JOIN_TOKEN.sub(r"\1[redacted]", raw)
                 line = f"{self.command} {raw} {status}"
                 if "log-query" in edge.broken:
                     line += " " + str(self.headers.get("Authorization", ""))
@@ -50,10 +64,34 @@ class Edge:
                     with open(edge.log_file, "a") as f:
                         f.write(line + "\n")
 
+            def stream_check(self):
+                comment, n = b": keyconnect stream-check\n\n", 4
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                if "compress-stream" in edge.broken:
+                    self.send_header("Content-Encoding", "gzip")
+                self.end_headers()
+                if "compress-stream" in edge.broken:
+                    self.wfile.write(gzip.compress(comment * n))
+                elif "buffer-stream" in edge.broken:
+                    time.sleep(0.8)
+                    self.wfile.write(comment * n)
+                else:
+                    for i in range(n):
+                        self.wfile.write(comment)
+                        self.wfile.flush()
+                        time.sleep(0.8 if "stall-stream" in edge.broken and i == 1 else 0.1)
+                edge.log.append(f"GET {self.path.split('?')[0]} 200")
+                self.close_connection = True
+
             def route(self):
                 host = (self.headers.get("Host") or "").split(":")[0]
                 raw = self.path
                 path = raw.split("?")[0]
+                if (host, path, self.command) == (edge.host, "/api/public/stream-check", "GET"):
+                    if "no-stream-check" not in edge.broken:
+                        return self.stream_check()
                 if "/./" in path or "/../" in path or path.endswith(("/.", "/..")):
                     if "no-dot-check" not in edge.broken:
                         return self.send(404, "edge")
@@ -69,6 +107,10 @@ class Edge:
                     return self.send(413, "edge")
                 if length:
                     self.rfile.read(length)
+                if host == edge.host and re.match(r"^/kc-plugin(/|$)", path):  # the plugin only on the admin host
+                    if "plugin-on-main" in edge.broken:
+                        return self.send(200, "api", b"<html>KeyConnect plugin</html>")
+                    return self.send(404, "edge")
                 if host != edge.host:  # admin hosts
                     if edge.api_down:
                         if "fail-open" in edge.broken:
@@ -76,6 +118,8 @@ class Edge:
                         if "error-log-leak" in edge.broken:  # an error log carrying the request line (query)
                             edge.log.append(f"ERROR upstream down: {self.command} {self.path}")
                         return self.send(502, "edge")
+                    if "gate-gets-only-get" in edge.broken and self.command not in ("GET", "HEAD"):
+                        return self.send(200, "litellm", b'{"key":"sk-x"}')
                     if "skip-gate" in edge.broken:
                         return self.send(200, "litellm", b"<html>LiteLLM Dashboard</html>")
                     return self.send(302, "api", headers={"Location": "/api/web/auth/gate/login"})
@@ -91,6 +135,10 @@ class Edge:
                     return self.send(401, "api")
                 if path.startswith("/v1/"):
                     return self.send(404, "edge")
+                if MCP.search(path):
+                    if "forward-mcp" in edge.broken:
+                        return self.send(200, "litellm", b'{"jsonrpc":"2.0"}')
+                    return self.send(404, "edge")
                 if MGMT.search(path):
                     if "forward-management" in edge.broken:
                         return self.send(200, "litellm", b'{"key":"sk-x"}')
@@ -101,7 +149,7 @@ class Edge:
                     return self.send(200, "keycloak")
                 return self.send(401, "api")
 
-            do_GET = do_POST = do_PUT = do_DELETE = route
+            do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = route
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.port = self.server.server_address[1]

@@ -8,6 +8,7 @@ Values are never logged or echoed in errors.
 """
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,8 +18,9 @@ from keyconnect_plugin import basehost
 from keyconnect_plugin.ledger import keys
 
 from . import oauth
-from .definitions import SECRET_KINDS, Definition
+from .definitions import PRICE_PARAMS, SECRET_KINDS, Definition
 
+PRICE = re.compile(r"\d{1,6}(\.\d{1,6})?", re.A)
 MAX_VALUE = 16_384  # a service-account JSON is ~2.5 KB
 
 
@@ -28,7 +30,7 @@ class FormError(ValueError):
 
 @dataclass(frozen=True)
 class Checked:
-    params: dict[str, str]  # LiteLLM params (credentials, api_base, api_version, ...)
+    params: dict[str, str]  # LiteLLM params (credentials, api_base, api_version, ...) and the entered prices
     endpoint: str | None  # SageMaker endpoint name: the one model of the account
     user_base: bool  # an entered endpoint (re-checked by the strategy before each request)
 
@@ -43,9 +45,14 @@ def allowed_base_hosts(config_file: str | Path) -> list[str]:
     return [str(h) for h in hosts if isinstance(h, str | int)]
 
 
-async def mirror_base_hosts(redis: Any, hosts: list[str]) -> None:
-    """For the strategy's request-time check."""
-    await redis.set(keys.cfg_base_hosts(), json.dumps(sorted(hosts)))
+async def mirror_base_hosts(redis: Any, config_file: str | Path) -> None:
+    """For the strategy's request-time check. Without a config file here another server may have it: never written."""
+    if Path(config_file).is_file():
+        await redis.set(keys.cfg_base_hosts(), json.dumps(sorted(allowed_base_hosts(config_file))))
+
+
+def price_problem(value: str) -> str | None:
+    return None if PRICE.fullmatch(value) else "use a number such as 0.50, or 0 if it costs nothing"
 
 
 async def check(d: Definition, values: dict[str, Any], allowed: list[str], resolver: basehost.Resolver) -> Checked:
@@ -65,6 +72,8 @@ async def check(d: Definition, values: dict[str, Any], allowed: list[str], resol
         x = v[f.name]
         if f.kind == "select" and f.options and x not in f.options:
             raise FormError(f"Pick one of the listed values for {f.label}.")
+        if f.name in PRICE_PARAMS and (why := price_problem(x)):
+            raise FormError(f"{f.label}: {why}.")
         if f.kind == "json":
             try:
                 ok = isinstance(json.loads(x), dict)

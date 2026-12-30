@@ -3,12 +3,12 @@ WP-sync, tasks 5.84, 5.13. The owner sets limits with the desktop route (`PUT /a
 """
 
 import json
-import subprocess
 import uuid
 
 import httpx
+import kcmembership as members
 import pytest
-from kcstack import COMPOSE, ROOT, wait_until
+from kcstack import wait_until
 from keyconnect_api.identity.rules import DEFAULTS
 from test_sharing_api import account, people
 from test_sync_admin import RULES
@@ -22,13 +22,9 @@ def kca(stack) -> httpx.Client:
     return admin_client(stack)
 
 
-FULL = "import asyncio; from keyconnect_api.identity import service; asyncio.run(service.get().full())"
-
-
 def set_rules(kca, gid: str, rules: dict) -> None:
-    g = kca.get(f"/groups/{gid}").json()
-    g["attributes"] = {**(g.get("attributes") or {}), "keyconnect.sharing": [json.dumps(rules)]}
-    kca.put(f"/groups/{gid}", json=g).raise_for_status()
+    """KeyConnect stores the rules (membership service, source cli)."""
+    members.rules(gid, rules)
 
 
 def test_provider_highest_limit_bounds_only_that_provider(kca):
@@ -50,18 +46,14 @@ def test_provider_highest_limit_bounds_only_that_provider(kca):
     assert put(claude, 50).status_code == 200
 
 
-def test_new_group_with_invalid_first_rules_uses_realm_defaults(kca):
-    """E1011 (5.13): new group "labs" whose first `keyconnect.sharing` has highestLimit 73 -> realm defaults,
-    error logged, operator alert."""
-    name = f"labs-{uuid.uuid4().hex[:6]}"
-    r = kca.post("/groups", json={"name": name, "attributes": {"keyconnect.sharing": ['{"highestLimit": 73}']}})
-    r.raise_for_status()
-    gid = r.headers["Location"].rsplit("/", 1)[1]
-    p = subprocess.run([*COMPOSE, "exec", "-T", "keyconnect-api", "/venv/bin/python", "-c", FULL],
-                       cwd=ROOT, capture_output=True, text=True, check=True)  # fmt: skip
-    logs = subprocess.run([*COMPOSE, "logs", "keyconnect-api"], cwd=ROOT, capture_output=True, text=True, check=True)
-    # logged by whichever sync saw the group first: the event-driven one (api log) or this full sync
-    assert f"group {gid}: invalid keyconnect.sharing" in p.stderr + logs.stdout + logs.stderr
+def test_new_group_has_the_realm_defaults_and_invalid_rules_are_refused(kca):
+    """E1011 (5.13): a new group "labs" has the realm defaults; rules with highestLimit 73 are refused and the
+    defaults stay."""
+    gid = members.group(f"labs-{uuid.uuid4().hex[:6]}")
+    try:
+        members.rules(gid, {"highestLimit": 73})
+        raise AssertionError("invalid rules accepted")
+    except members.MembershipError as e:
+        assert e.status == 400
     state = json.loads(_py(RULES, gid, "0"))
-    assert state["rules"] == DEFAULTS
-    assert f"sharing_rules_invalid:{gid}" in state["alerts"]
+    assert state["rules"] in (None, DEFAULTS)

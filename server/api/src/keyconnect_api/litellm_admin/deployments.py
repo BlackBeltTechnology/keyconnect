@@ -5,9 +5,14 @@ foreign deployments). Desired state is the `accounts` row (+ credential expiry);
 - `kc_*` drift is put back (one `/model/update`, audited), except `kc_status` of an admin-disabled account.
 - Live `kc_status: paused` that KeyConnect did not write last = admin disable (`admin_disabled`, paused by
   admin); `active` again on an admin-disabled account = admin re-enable.
-- Missing deployment after KeyConnect's last successful write = admin delete (`removed`, `admin_removed`,
-  `sharing.account_gone`, owner notified); last write failed (creation 500) = recreated. More than 20 % of
-  KeyConnect's deployments missing at once = restore/crash: all recreated, operator alert, none removed.
+- Missing deployment after KeyConnect's last successful write = deleted outside KeyConnect: never a disconnect
+  (never-sign-users-out D7). Recreated and paused by an admin (`admin_disabled`, audited
+  `account.admin_delete_paused`, owner notified); the login stays alive. Last write failed (creation 500) =
+  recreated. More than 20 % of KeyConnect's deployments missing at once = restore/crash: all recreated unchanged,
+  operator alert.
+- Route settings (design D28): the `litellm_params` they own (`timeout`, `stream_timeout`, `extra_headers`) are compared
+  with the desired state and drift is put back with one `/model/update` (`deployment.restore_params`, header names
+  only). A missing timeout reads as the gateway value; a header value `/model/info` masks is checked by name only.
 - Deployments without a KeyConnect account are foreign: `kc_status: disabled` once, audited, alerted (the
   strategy routes only to accounts in redis-kc, so they get no traffic).
 A `/model/info` failure raises before any change (caller logs it).
@@ -23,7 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
-from ..accounts import definitions
+from ..accounts import definitions, route_settings, scope
 from ..accounts import deployments as acc_dep
 from ..accounts import store as acc_store
 from ..accounts.crypto import KeyRing
@@ -33,7 +38,8 @@ from .client import LiteLLM, LiteLLMError, value_hash
 from .reconcile import _alert, _when, attribute
 
 log = logging.getLogger("keyconnect.litellm_admin")
-MASS_SHARE = 0.2  # more than this share missing at once is a restore, not admin deletes
+MASS_SHARE = 0.2  # more than this share missing at once is a restore, not admin deletes ...
+MASS_MIN = 2  # ... from this many on (one delete is over 20% on an install with fewer than 5 accounts)
 NOT_DEPLOYED = ("disconnected", "removed")
 FOREIGN_STATUS = "disabled"
 STATUS_FIELD = "model_info.kc_status"
@@ -44,7 +50,7 @@ class DeploymentReport:
     restored: list[str] = field(default_factory=list)
     admin_disabled: list[str] = field(default_factory=list)
     admin_enabled: list[str] = field(default_factory=list)
-    removed: list[str] = field(default_factory=list)
+    paused: list[str] = field(default_factory=list)
     recreated: list[str] = field(default_factory=list)
     foreign: list[str] = field(default_factory=list)
 
@@ -61,6 +67,7 @@ def desired_info(a: Account, cred: AccountCredential | None) -> dict[str, Any]:
         models=list(a.models or []),
         token_expires_ms=acc_store.ms(cred.access_expires_at) if cred else 0,
         paused_by=a.paused_by,
+        shared_all=a.shared_all,
     )
 
 
@@ -81,7 +88,8 @@ async def _notify_status(session: AsyncSession, a: Account) -> None:
     payload = {"account_id": str(a.id), "status": a.status}
     if a.paused_by:
         payload["paused_by"] = a.paused_by
-    await tenancy.notify(session, a.owner_id, AppEventType.ACCOUNT_CHANGED, payload)
+    for uid in [a.owner_id] if a.owner_id else await scope.admins(session, a.group_id):  # group account: its admins
+        await tenancy.notify(session, uid, AppEventType.ACCOUNT_CHANGED, payload)
 
 
 async def _admin_state(session: AsyncSession, a: Account, live_status: Any, dep: dict[str, Any]) -> str | None:
@@ -138,21 +146,94 @@ async def _restore(session: AsyncSession, ll: LiteLLM, a: Account, live: dict[st
     return True
 
 
-async def _remove(session: AsyncSession, a: Account) -> None:
-    a.status, a.admin_removed, a.paused_by = "removed", True, None
+def _masked(v: Any) -> bool:
+    return "*" in str(v)
+
+
+def _params_drift(live: dict[str, Any], want: dict[str, Any]) -> dict[str, Any]:
+    diff: dict[str, Any] = {}
+    for f in ("timeout", "stream_timeout"):
+        if route_settings.effective(live, f) != route_settings.effective(want, f):
+            diff[f] = route_settings.effective(want, f)
+    lh, wh = live.get("extra_headers") or {}, want.get("extra_headers") or {}
+    lower = {k.lower(): v for k, v in lh.items()}
+    if {k.lower() for k in lh} != {k.lower() for k in wh} or any(
+        lower[k.lower()] != v and not _masked(lower[k.lower()]) for k, v in wh.items()
+    ):
+        diff["extra_headers"] = wh
+    return diff
+
+
+def _shown(params: dict[str, Any]) -> dict[str, Any]:
+    """Audit form: timeouts as they are, headers by name only."""
+    out = {k: v for k, v in params.items() if k != "extra_headers"}
+    if "extra_headers" in params:
+        out["headers"] = sorted(params["extra_headers"] or {}, key=str.lower)
+    return out
+
+
+async def _restore_params(
+    session: AsyncSession, ll: LiteLLM, a: Account, dep: dict[str, Any], want: dict[str, Any]
+) -> bool:
+    assert a.deployment_id
+    live = dep.get("litellm_params") or {}
+    diff = _params_drift(live, want)
+    if not diff:
+        return False
+    await acc_dep.update(session, ll, a.deployment_id, acc_dep.params_body(a.deployment_id, diff))
+    before = {k: live.get(k) for k in diff}
     audit.record(
         session,
-        actor="unknown admin (LiteLLM admin site)",
-        action="account.admin_remove",
+        actor=await attribute(session, _when(dep.get("model_info") or {})),
+        action="deployment.restore_params",
         source="reconcile",
         object_type="account",
         object_id=str(a.id),
         group_id=a.group_id,
-        after={"status": "removed", "admin_removed": True},
+        before=_shown({k: v for k, v in before.items() if v is not None or k == "extra_headers"}),
+        after=_shown(diff),
     )
-    gone = tenancy._frozen("sharing", "account_gone")
-    if gone is not None:
-        await gone(session, a.id, "account_removed")
+    return True
+
+
+class _Routes:
+    """Route settings and definitions for one pass; header values decrypted only for routes that have headers."""
+
+    def __init__(self, session: AsyncSession, ring: KeyRing | None) -> None:
+        self.session, self.ring = session, ring
+        self.defs: dict[str, definitions.Definition | None] = {}
+        self.stored: dict[str, dict[str, Any]] | None = None
+
+    async def want(self, provider_id: str) -> dict[str, Any] | None:
+        if self.stored is None:
+            self.stored = await route_settings.load(self.session, route_settings.ROUTE_KEY)
+        if provider_id not in self.defs:
+            self.defs[provider_id] = await definitions.active(self.session, provider_id)
+        d = self.defs[provider_id]
+        if d is None:
+            return None
+        entry = self.stored.get(provider_id)
+        if route_settings.header_names(entry) and self.ring is None:
+            self.ring = _ring()
+        return route_settings.deployment_params(d, entry, self.ring)
+
+
+async def _pause_missing(session: AsyncSession, a: Account) -> None:
+    """Deleted outside KeyConnect (an admin in LiteLLM, or a partial LiteLLM restore): paused by an admin, never
+    removed, so the owner keeps the login; only the owner, a group admin or a realm admin disconnects."""
+    before = {"status": a.status, "admin_disabled": a.admin_disabled}
+    a.admin_disabled, a.status, a.paused_by = True, "paused", "admin"
+    audit.record(
+        session,
+        actor="unknown admin (LiteLLM admin site)",
+        action="account.admin_delete_paused",
+        source="reconcile",
+        object_type="account",
+        object_id=str(a.id),
+        group_id=a.group_id,
+        before=before,
+        after={"status": a.status, "admin_disabled": True},
+    )
     await _notify_status(session, a)
 
 
@@ -165,7 +246,9 @@ async def _recreate(session: AsyncSession, ll: LiteLLM, ring: KeyRing, a: Accoun
         return False
     secret = ring.open_json(cred.ciphertext, cred.key_id)
     key = secret.get("access") or secret.get("api_key") or ""
-    body = acc_dep.new_body(d, key, desired_info(a, cred), extra=secret.get("params"))
+    entry = (await route_settings.load(session, route_settings.ROUTE_KEY)).get(a.provider_id)
+    route = route_settings.deployment_params(d, entry, ring)
+    body = acc_dep.new_body(d, key, desired_info(a, cred), extra=secret.get("params"), route=route)
     await acc_dep.create(session, ll, a.deployment_id, body)
     return True
 
@@ -206,6 +289,7 @@ async def reconcile_deployments(session: AsyncSession, ll: LiteLLM, ring: KeyRin
         live.pop(busy, None)  # ours, only busy: never counted as foreign or missing
     touched: list[uuid.UUID] = []
     missing: list[Account] = []
+    routes = _Routes(session, ring)
     for a in ours:
         assert a.deployment_id
         dep = live.pop(a.deployment_id, None)
@@ -221,7 +305,11 @@ async def reconcile_deployments(session: AsyncSession, ll: LiteLLM, ring: KeyRin
         want = desired_info(a, cred)
         if cred is not None and not cred.deployment_synced:
             want.pop("kc_token_expires")  # the deployment still holds the old token (WP-accounts retries)
-        if await _restore(session, ll, a, info, want):
+        restored = await _restore(session, ll, a, info, want)
+        params = await routes.want(a.provider_id)
+        if params is not None and await _restore_params(session, ll, a, dep, params):
+            restored = True
+        if restored:
             report.restored.append(str(a.id))
     deleted: list[Account] = []
     retry: list[Account] = []
@@ -229,7 +317,7 @@ async def reconcile_deployments(session: AsyncSession, ll: LiteLLM, ring: KeyRin
         assert a.deployment_id
         w = await _last_write(session, a.deployment_id)
         (deleted if w is not None and w.ok else retry).append(a)
-    if ours and len(deleted) > MASS_SHARE * len(ours):
+    if len(deleted) >= MASS_MIN and len(deleted) > MASS_SHARE * len(ours):
         await _alert(
             session,
             "deployments_vanished",
@@ -238,9 +326,11 @@ async def reconcile_deployments(session: AsyncSession, ll: LiteLLM, ring: KeyRin
         log.error("%d of %d KeyConnect deployments vanished: recreating", len(deleted), len(ours))
         retry, deleted = retry + deleted, []
     for a in deleted:
-        await _remove(session, a)
-        touched.append(a.id)
-        report.removed.append(str(a.id))
+        if not a.admin_disabled:  # an earlier pass paused it and could not recreate it: only retry the creation
+            await _pause_missing(session, a)
+            touched.append(a.id)
+            report.paused.append(str(a.id))
+        retry.append(a)
     if retry:
         ring = ring or _ring()
         for a in retry:

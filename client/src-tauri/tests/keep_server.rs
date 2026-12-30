@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 fn onboarded_survives_sign_out() {
     let mut s = Settings::default();
     assert!(!s.onboarded && !s.setup_done);
-    s.finished_setup();
+    s.signed_in();
     assert!(s.onboarded && s.setup_done);
     s.signed_out();
     assert!(s.onboarded && !s.setup_done);
@@ -42,18 +42,30 @@ fn installs_that_finished_setup_count_as_onboarded() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-// 1.3: after a sign-in an onboarded app goes to Accounts; a first run continues the wizard.
+// Quitting before the first sign-in finishes keeps the typed address for the next start; it is no server yet.
 #[test]
-fn sign_in_finishes_setup_only_when_onboarded() {
-    let mut s = Settings {
-        onboarded: true,
+fn typed_address_survives_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let s = Settings {
+        typed: Some("https://kc.example.com".into()),
         ..Default::default()
     };
-    s.signed_in();
-    assert!(s.setup_done);
-    let mut first = Settings::default();
-    first.signed_in();
-    assert!(!first.setup_done);
+    s.save(&path).unwrap();
+    let mut s = Settings::load(&path);
+    assert_eq!(s.typed.as_deref(), Some("https://kc.example.com"));
+    assert!(s.server.is_none() && s.used_servers.is_empty() && !s.onboarded);
+    s.upsert_account(
+        "https://b.example",
+        "i",
+        "c",
+        "u",
+        "Nora",
+        None,
+        1,
+        &mut || "a".into(),
+    );
+    assert_eq!(s.typed, None); // a sign-in counted
 }
 
 // 1.2: "Sign in as someone else" asks Keycloak for a fresh login; a normal sign-in does not.

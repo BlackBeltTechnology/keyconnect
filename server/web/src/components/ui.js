@@ -1,9 +1,13 @@
 // Reusable UI components. Each is a pure function (props) => template, matching the
 // React component it becomes in the live app (see ui-contract.md "Component inventory").
 import { html, cls } from "../lib/html.js";
+import { note } from "../lib/tables.js";
 import { initials } from "../lib/format.js";
+import { markLetters, markOf } from "../lib/provider-mark.js";
 
-export const icon = (name, extra = "") => html`<svg class="${cls("icon", extra)}" aria-hidden="true"><use href="/vendor/icons.svg#i-${name}"/></svg>`;
+let sprite = "/vendor/icons.svg"; // the plugin is served under /kc-plugin/ (its own sprite copy): setSprite()
+export const setSprite = (path) => { sprite = path; };
+export const icon = (name, extra = "") => html`<svg class="${cls("icon", extra)}" aria-hidden="true"><use href="${sprite}#i-${name}"/></svg>`;
 
 export const button = ({ label, icon: ic, variant = "", size = "", action, href, attrs = "", disabled, title, type = "button" }) => {
   const c = cls("btn", variant && `btn-${variant}`, size && `btn-${size}`, !label && "btn-icon");
@@ -26,7 +30,9 @@ const STATUS = {
   needs_login: ["Needs login", "danger", "alert-triangle"], paused: ["Paused", "warn", "clock"], admin_disabled: ["Disabled by admin", "", "circle-x"],
   removed: ["Removed", "", "circle-x"],
 };
-export const status = (key) => { const [t, tone, ic] = STATUS[key] || [key, "", "info-circle"]; return badge(t, tone, ic); };
+export const quiet = (text, dot = true) => html`<span class="${dot ? "quiet-state" : "quiet-state plain"}">${text}</span>`;
+export const status = (key) => { if (key === "active") return quiet("Active");
+  const [t, tone, ic] = STATUS[key] || [key, "", "info-circle"]; return badge(t, tone, ic); };
 
 export const planBadge = (plan) => ({
   subscription_window: badge("Subscription windows", "", "clock"),
@@ -38,7 +44,11 @@ export const planBadge = (plan) => ({
 }[plan]);
 
 export const avatar = (name, small) => html`<span class="${cls("avatar", small && "avatar-sm")}" aria-hidden="true">${initials(name)}</span>`;
-export const providerLogo = (p) => html`<span class="provider-logo" aria-hidden="true">${p.short}</span>`;
+/** A provider's one-colour logo (vendor/providers.svg), or its first two letters. */
+export const providerMark = (id, name = id) => {
+  const m = markOf(id, name);
+  return html`<span class="provider-logo" aria-hidden="true">${m ? html`<svg><use href="/vendor/providers.svg#p-${m}"/></svg>` : markLetters(name)}</span>`;
+};
 
 export const panel = ({ title, sub, actions, body, foot, flush, icon: ic, id, span }) => html`
   <section class="${cls("panel", span)}" ${id ? html`id="${id}"` : ""} aria-label="${title || ""}">
@@ -48,12 +58,18 @@ export const panel = ({ title, sub, actions, body, foot, flush, icon: ic, id, sp
     ${foot ? html`<footer class="panel-foot">${foot}</footer>` : ""}
   </section>`;
 
+/** A panel that starts closed (`<details>`): for what few visitors need. `open`: whether it is open now. */
+export const foldPanel = ({ title, sub, body, flush, icon: ic, id, open }) => html`
+  <details class="panel panel-fold" id="${id}" ${open ? "open" : ""}>
+    <summary class="panel-head"><div><h3>${ic ? icon(ic, "icon-sm") : ""}${title}</h3>${sub ? html`<div class="panel-sub">${sub}</div>` : ""}</div>${icon("chevron-down", "icon-sm fold-chev")}</summary>
+    <div class="${cls("panel-body", flush && "flush")}">${body}</div>
+  </details>`;
+
 export const stat = ({ label, value, unit, delta, deltaTone, sub, help }) => html`
   <div class="stat"><span class="stat-label">${label}${help ? html`<span title="${help}" class="faint">${icon("info-circle", "icon-sm")}</span>` : ""}</span>
   <span class="stat-value">${value}${unit ? html`<small>${unit}</small>` : ""}</span>
   ${delta ? html`<span class="stat-delta ${deltaTone || "muted"}">${delta}</span>` : ""}${sub ? html`<span class="stat-delta muted">${sub}</span>` : ""}</div>`;
 
-export const statPanel = (props) => panel({ body: html`<div class="pt-4">${stat(props)}</div>` });
 
 /** segments: [{pct, kind:'owner'|'grant'|'public'|'me'|'used'|'warn'|'danger', label}] */
 export const quotaBar = ({ label, right, segments, marker, meta, aria }) => html`
@@ -68,17 +84,19 @@ export const quotaKey = (items, free) => html`<span class="quota-key">${items.fi
 
 export const usageTone = (used) => (used >= 90 ? "danger" : used >= 75 ? "warn" : "used");
 
-export const table = ({ columns, rows, empty, caption }) => html`
-  <div class="table-wrap" tabindex="0" role="region" aria-label="${caption || "Table"}"><table class="table">${caption ? html`<caption class="sr-only">${caption}</caption>` : ""}
+/** A table of a page. `columns`: { label, render, align?, value?(row), filter? }: `value` is what sorting and filtering use
+ *  (default: the cell's text); filter and kinds: plugin/ui/data-table.jsx. lib/tables.js makes it sortable. */
+export const table = ({ columns, rows, empty = emptyState({ title: "Nothing here yet" }), caption, rowMain }) => html`
+  <div data-island="${note({ caption, columns, rows, empty, rowMain })}"><div class="table-wrap" tabindex="0" role="region" aria-label="${caption}"><table class="table"><caption class="sr-only">${caption}</caption>
     <thead><tr>${columns.map((c) => html`<th scope="col" class="${c.align === "right" ? "r" : ""}">${c.label}</th>`)}</tr></thead>
-    <tbody>${rows.length ? rows.map((r) => html`<tr ${r._href ? html`data-href="${r._href}" tabindex="0"` : ""}>${columns.map((c) => html`<td class="${c.align === "right" ? "r" : ""}">${c.render ? c.render(r) : r[c.key]}</td>`)}</tr>`)
-      : html`<tr><td colspan="${columns.length}">${empty || emptyState({ title: "Nothing here yet" })}</td></tr>`}</tbody></table></div>`;
+    <tbody>${rows.length ? rows.map((r) => html`<tr class="${rowMain ? "row-link" : ""}">${columns.map((c) => html`<td class="${c.align === "right" ? "r" : ""}" data-label="${c.labelText ?? (typeof c.label === "string" ? c.label : "")}">${c.render ? c.render(r) : r[c.key]}</td>`)}</tr>`)
+      : html`<tr><td colspan="${columns.length}">${empty}</td></tr>`}</tbody></table></div></div>`;
 
 export const tabs = (items, current, action) => html`<div class="tabs" role="tablist">${items.map((t) => html`
-  <button class="tab" role="tab" aria-selected="${t.id === current}" data-action="${action}" data-value="${t.id}">${t.label}${t.count != null ? html` <span class="badge">${t.count}</span>` : ""}</button>`)}</div>`;
+  <button class="tab" role="tab" aria-selected="${String(t.id === current)}" data-action="${action}" data-value="${t.id}">${t.label}${t.count != null ? html` <span class="badge">${t.count}</span>` : ""}</button>`)}</div>`;
 
 export const segmented = (items, current, action, label) => html`<div class="segmented" role="group" aria-label="${label || ""}">${items.map((t) => html`
-  <button aria-pressed="${t.id === current}" data-action="${action}" data-value="${t.id}">${t.label}</button>`)}</div>`;
+  <button aria-pressed="${String(t.id === current)}" data-action="${action}" data-value="${t.id}">${t.label}</button>`)}</div>`;
 
 export const field = ({ id, label, hint, error, control, optional }) => html`
   <div class="field"><label for="${id}">${label}${optional ? html` <span class="faint">(optional)</span>` : ""}</label>${control}
@@ -88,8 +106,8 @@ export const input = ({ id, value = "", placeholder = "", type = "text", invalid
   html`<input class="input ${mono ? "mono" : ""}" id="${id}" name="${id}" type="${type}" value="${value}" placeholder="${placeholder}" ${invalid ? html`aria-invalid="true" aria-describedby="${id}-err"` : ""} ${html([attrs])}>`;
 
 export const select = ({ id, options, value, label }) => html`<select class="select" id="${id}" name="${id}" ${label ? html`aria-label="${label}"` : ""}>${options.map((o) => {
-  const [v, l] = Array.isArray(o) ? o : [o, o];
-  return html`<option value="${v}" ${v === value ? "selected" : ""}>${l}</option>`;
+  const [v, l, hint] = Array.isArray(o) ? o : [o, o]; // hint: a second line, also searched
+  return html`<option value="${v}" ${v === value ? "selected" : ""} ${hint ? html`data-hint="${hint}"` : ""}>${l}</option>`;
 })}</select>`;
 
 export const toggle = ({ id, label, checked, action }) => html`<label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}" ${checked ? "checked" : ""} ${action ? html`data-action="${action}"` : ""}><span>${label}</span></label>`;
@@ -125,15 +143,15 @@ export const copyable = (text, label = "Copy") => html`<div class="copyable"><co
 export const pageHead = ({ title, desc, actions }) => html`<header class="page-head"><div><h1>${title}</h1>${desc ? html`<p>${desc}</p>` : ""}</div>${actions ? html`<div class="row wrap">${actions}</div>` : ""}</header>`;
 
 export const modal = ({ title, body, foot, wide }) => html`<div class="overlay" data-action="close-overlay"></div>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" ${wide ? html`data-wide=""` : ""}>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1" ${wide ? html`data-wide=""` : ""}>
     <header class="modal-head"><h2 id="modal-title" class="text-lg">${title}</h2>${button({ icon: "x", variant: "ghost", title: "Close", action: "close-overlay" })}</header>
     <div class="modal-body">${body}</div>${foot ? html`<footer class="modal-foot">${foot}</footer>` : ""}</div>`;
 
 export const drawer = ({ title, sub, body, foot }) => html`<div class="overlay" data-action="close-overlay"></div>
-  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabindex="-1">
     <header class="drawer-head"><div><h2 id="drawer-title" class="text-lg">${title}</h2>${sub ? html`<div class="muted text-sm">${sub}</div>` : ""}</div>
       ${button({ icon: "x", variant: "ghost", title: "Close", action: "close-overlay" })}</header>
-    <div class="drawer-body">${body}</div>${foot ? html`<footer class="drawer-foot">${foot}</footer>` : ""}</aside>`;
+    <div class="drawer-body" tabindex="0">${body}</div>${foot ? html`<footer class="drawer-foot">${foot}</footer>` : ""}</aside>`;
 
 export const steps = (items, current) => html`<ol class="steps">${items.map((s, i) => html`<li data-state="${i < current ? "done" : i === current ? "current" : "todo"}" ${i === current ? html`aria-current="step"` : ""}>${s}</li>`)}</ol>`;
 

@@ -77,7 +77,7 @@ jobs:
           - external-postgres
           - external-redis
           - external-keycloak
-          - external-keycloak_without_the_listener_fails_check
+          - external-keycloak_without_the_theme_fails_check
           - all-external
           - litellm-replicas
           - no-backup

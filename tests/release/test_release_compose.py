@@ -17,8 +17,17 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "docs/deploy/examples"
 LONG = {"proxy", "litellm", "keyconnect-api", "keycloak", "postgres", "redis", "redis-kc", "backup"}
-ONE_SHOT = {"migrate", "model-map-init", "installers-init", "realm-sync"}
-OWN_IMAGES = {"litellm", "keyconnect-api", "keycloak", "backup", "migrate", "model-map-init", "installers-init"}
+ONE_SHOT = {"migrate", "model-map-init", "installers-init", "realm-cleanup", "realm-sync"}
+OWN_IMAGES = {
+    "litellm",
+    "keyconnect-api",
+    "keycloak",
+    "backup",
+    "migrate",
+    "model-map-init",
+    "installers-init",
+    "realm-cleanup",
+}
 
 
 def python() -> str:
@@ -89,13 +98,22 @@ def test_only_the_proxy_publishes_80_and_443(prod):
 
 def test_no_fixed_domain(tmp_path):
     """Another public URL leaves no trace of the placeholder; every URL is a service name or the domain."""
-    rendered = json.dumps(config(tmp_path, KEYCONNECT_PUBLIC_URL="https://kc.operator.test"))
+    rendered = json.dumps(
+        config(
+            tmp_path,
+            KEYCONNECT_PUBLIC_URL="https://kc.operator.test",
+            KEYCLOAK_SMTP_HOST="smtp.kc.operator.test",
+            KEYCLOAK_SMTP_FROM="keyconnect@kc.operator.test",
+            KEYCONNECT_FIRST_ADMIN_EMAIL="admin@kc.operator.test",
+        )
+    )
     assert "example.com" not in rendered
     hosts = set(re.findall(r"https?://([a-z0-9.-]+)", rendered))
     allowed = LONG | ONE_SHOT | {"127.0.0.1", "kc.operator.test"}
     for host in hosts:
         assert host in allowed or host.endswith(".kc.operator.test"), host
-    assert {"kc.operator.test", "gateway.kc.operator.test", "kcadmin.kc.operator.test"} <= hosts
+    assert {"kc.operator.test", "gateway.kc.operator.test"} <= hosts
+    assert "kcadmin.kc.operator.test" not in hosts  # two hosts (keyconnect-owns-membership 3.4)
     for f in [
         *(EXAMPLES / "_shared").rglob("*.yaml"),
         *(EXAMPLES / "_shared").rglob("*.caddy"),
@@ -108,7 +126,7 @@ def test_no_fixed_domain(tmp_path):
 def test_production_urls_are_https(prod):
     kc = prod["keycloak"]["environment"]
     assert kc["KC_HOSTNAME"] == "https://keyconnect.example.com/auth"
-    assert kc["KC_HOSTNAME_ADMIN"] == "https://kcadmin.keyconnect.example.com/auth"
+    assert "KC_HOSTNAME_ADMIN" not in kc  # the Keycloak console is internal only (break-glass)
     assert prod["litellm"]["environment"]["PROXY_BASE_URL"] == "https://gateway.keyconnect.example.com"
     assert prod["keyconnect-api"]["environment"]["KEYCONNECT_PUBLIC_URL"] == "https://keyconnect.example.com"
 
@@ -123,13 +141,13 @@ def test_local_staging_example(prod, tmp_path):
     assert {(p["host_ip"], p["target"], p["published"]) for p in proxy["ports"]} == {("127.0.0.1", 443, "8443")}
     kc = s["keycloak"]["environment"]
     assert kc["KC_HOSTNAME"] == "https://kc.localhost:8443/auth"
-    assert kc["KC_HOSTNAME_ADMIN"] == "https://kcadmin.kc.localhost:8443/auth"
+    assert "KC_HOSTNAME_ADMIN" not in kc
     assert kc["KC_REALM_HOST"] == "kc.localhost:8443" and kc["KC_REALM_PUBLIC_URL"] == "https://kc.localhost:8443"
     litellm = s["litellm"]["environment"]
     assert litellm["PROXY_BASE_URL"] == "https://gateway.kc.localhost:8443"
     assert litellm["GENERIC_AUTHORIZATION_ENDPOINT"].startswith("https://kc.localhost:8443/auth/")
     assert s["keyconnect-api"]["environment"]["KEYCONNECT_PUBLIC_URL"] == "https://kc.localhost:8443"
-    assert litellm["FORWARDED_ALLOW_IPS"] == "*"  # https redirects (staging has no port 80)
+    assert litellm["FORWARDED_ALLOW_IPS"] == "*"  # https redirects (staging and own-certs have no port 80)
 
 
 def test_litellm_admin_site_goes_straight_to_sso(prod):

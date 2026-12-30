@@ -65,6 +65,12 @@
             },
             "doc": {
               "type": "string"
+            },
+            "warn_empty": {
+              "type": "string"
+            },
+            "missing_hint": {
+              "type": "string"
             }
           }
         }

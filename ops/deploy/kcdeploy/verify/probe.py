@@ -5,6 +5,7 @@ where to connect (like curl --resolve); `ca` adds a CA file (an internal CA). St
 import http.client
 import socket
 import ssl
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
@@ -14,7 +15,6 @@ from urllib.parse import urlsplit
 class Target:
     public_url: str
     litellm_admin_host: str
-    kc_admin_host: str
     connect: tuple[str, int] | None = None  # override the address to connect to
     ca: str | None = None
     cap_default: int = 1024 * 1024
@@ -107,5 +107,48 @@ def request(
         except (OSError, http.client.HTTPException) as e:
             return Response(0, error=f"no HTTP answer: {e}")
         return Response(resp.status, {k.lower(): v for k, v in resp.getheaders()}, data)
+    finally:
+        sock.close()
+
+
+def comment_times(t: Target, target: str, wait: float, limit: float = 30) -> tuple[Response, list[float], str]:
+    """GET an event stream; returns (response head, seconds after the request at which each SSE comment line
+    arrived, why reading stopped: "" at the end of the stream, else what went wrong). `wait` bounds the time to the
+    first byte of each line; `limit` the whole read."""
+    host = t.host
+    head = (
+        f"GET {target} HTTP/1.1\r\nHost: {t.host_header(host)}\r\nConnection: close\r\n"
+        "User-Agent: kcdeploy-verify\r\nAccept: text/event-stream\r\n\r\n"
+    )
+    try:
+        sock = _open(t, host, limit)  # a buffering proxy holds even the head back until the stream ends
+    except (OSError, ssl.SSLError) as e:
+        return Response(0, error=f"connect failed: {e}"), [], ""
+    times: list[float] = []
+    try:
+        t0 = time.monotonic()
+        sock.sendall(head.encode("latin-1"))
+        resp = http.client.HTTPResponse(sock, method="GET")
+        try:
+            resp.begin()
+        except (OSError, http.client.HTTPException) as e:
+            return Response(0, error=f"no HTTP answer: {e}"), [], ""
+        r = Response(resp.status, {k.lower(): v for k, v in resp.getheaders()})
+        if r.status != 200 or r.headers.get("content-encoding"):
+            r.body = resp.read(4096)
+            return r, [], ""
+        sock.settimeout(wait)
+        while time.monotonic() - t0 < limit:
+            try:
+                line = resp.readline()
+            except TimeoutError:
+                return r, times, f"no data for {wait:g} s"
+            except (OSError, http.client.HTTPException) as e:
+                return r, times, f"read failed: {e}"
+            if not line:
+                return r, times, ""
+            if line.startswith(b":"):
+                times.append(time.monotonic() - t0)
+        return r, times, f"still open after {limit:g} s"
     finally:
         sock.close()

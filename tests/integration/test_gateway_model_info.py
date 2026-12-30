@@ -8,7 +8,7 @@ import uuid
 
 import pytest
 from kcstack import ROOT
-from test_websec_gate import HostBrowser, enrol_totp, make_user, start_gate
+from test_websec_gate import HostBrowser, make_user, start_gate
 from test_websec_litellm_sso import GW, gate_signed_in, kc  # noqa: F401  (fixture)
 
 URL = f"{GW}/model/info"
@@ -37,10 +37,10 @@ def test_x114_model_info_reaches_litellm_only_for_a_2fa_admin(kc, secret_deploym
     r = admin.go("GET", URL, headers={"Authorization": f"Bearer {master_key}"})
     assert r.status_code == 200 and isinstance(r.json().get("data"), list), r.text[:300]
     assert f"sk-{secret_deployment}-secret" not in r.text  # never the decrypted deployment key
-    # (b) member with a second factor: the gate refuses a session, /model/info goes to the gate's sign-in
+    # (b) member (never asked for a second check): the gate refuses a session, /model/info goes to the gate's sign-in
     _uid, name, password = make_user(kc, admin=False)
     member = HostBrowser()
-    done = enrol_totp(member, start_gate(member, name, password, URL))
+    done = start_gate(member, name, password, URL)
     assert member.go("GET", done.headers["location"]).status_code == 403
     assert _gate_answer(member.go("GET", URL))
     # (c) a key alone (even LiteLLM's master key) never passes the gate

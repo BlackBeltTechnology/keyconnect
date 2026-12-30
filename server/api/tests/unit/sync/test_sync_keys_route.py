@@ -6,6 +6,7 @@ import uuid
 
 import httpx
 import pytest
+from keyconnect_api import keyauth
 from keyconnect_api.app import create_app
 from keyconnect_api.auth import Principal, web_csrf, web_principal
 from keyconnect_api.db.models import ApiKey, AuditEvent
@@ -14,13 +15,13 @@ from sqlalchemy import select
 
 
 @pytest.fixture
-async def web(sync, keycloak):
-    keycloak.group("G1", "platform")
-    keycloak.user("ben", "G1")
-    keycloak.user("ana", "G1")
-    keycloak.user("adm", admin=True)
-    await sync.full()
+async def web(sync, people, redis):
+    await people.group("G1", "platform")
+    await people.user("ben", "G1")
+    await people.user("ana", "G1")
+    await people.user("adm", admin=True)
     service.set_sync(sync)
+    keyauth.configure(None, redis)
     app = create_app()
     who = {"p": Principal("ben", "G1", "one", False, "web")}
     app.dependency_overrides[web_principal] = lambda: who["p"]
@@ -29,6 +30,7 @@ async def web(sync, keycloak):
         c.who = who  # type: ignore[attr-defined]
         yield c
     service.set_sync(None)
+    keyauth.configure(None, None)
 
 
 async def _audit(sessions, action):
@@ -42,6 +44,19 @@ async def test_access_page_data(web):
     body = r.json()
     assert body["base_url"].endswith("/v1") and body["key_prefix"] == "sk-kc-"
     assert body["chat_completions_families"] == []
+
+
+async def test_access_says_whether_the_group_has_a_model_for_the_caller(web, redis):
+    """The API access page's "No models yet": the same answer as the caller's own /v1/models."""
+    assert (await web.get("/api/web/access")).json()["has_models"] is False
+    await redis.sadd("kc:group:G1:accounts", "a1")
+    await redis.sadd("kc:acct:a1:models", "deepseek/deepseek-chat")
+    await redis.hset("kc:acct:a1", mapping={"owner": "ana", "group": "G1", "status": "active", "sharing": "0"})
+    assert (await web.get("/api/web/access")).json()["has_models"] is False  # Ana's own, not shared
+    await redis.hset("kc:acct:a1", "sharing", "1")
+    assert (await web.get("/api/web/access")).json()["has_models"] is True
+    web.who["p"] = Principal("adm", None, "none", True, "web")
+    assert (await web.get("/api/web/access")).json()["has_models"] is False
 
 
 async def test_create_lists_prefix_only_and_binds_team(web, fake_litellm, sessions):

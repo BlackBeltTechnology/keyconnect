@@ -14,8 +14,11 @@ EXPECTED = {
     # public
     ("GET", "/healthz"),
     ("GET", "/api/public/config"),
+    ("GET", "/api/public/stream-check"),
     ("GET", "/updates/latest.json"),
     ("GET", "/updates/{version}/{filename}"),
+    ("POST", "/api/device/start"),  # device sign-in for tools (group-admins-and-admin-plugin 9.6)
+    ("POST", "/api/device/poll"),
     # signed-URL downloads
     ("GET", "/downloads/{version}/{filename}"),
     # OIDC login + logout token
@@ -42,7 +45,41 @@ EXPECTED = {
     ("GET", "/api/web/kpi/reliability"),
     ("GET", "/api/web/kpi/accounts"),
     ("GET", "/api/web/kpi/people"),
+    ("GET", "/api/web/kpi/usage"),
+    ("GET", "/api/web/kpi/filters"),
     ("GET", "/api/web/kpi/model-insight"),
+    ("POST", "/api/web/device/lookup"),
+    ("POST", "/api/web/device/approve"),
+    ("POST", "/api/web/device/deny"),
+    # browser: group admins (group-admins-and-admin-plugin 4.5)
+    ("GET", "/api/web/group"),
+    ("PUT", "/api/web/group/settings"),
+    ("GET", "/api/web/group/preview-options"),
+    ("POST", "/api/web/group/preview"),
+    ("GET", "/api/web/group/members"),
+    ("DELETE", "/api/web/group/members/{user_id}"),
+    ("PUT", "/api/web/group/members/{user_id}/home"),
+    ("GET", "/api/web/group/sharing"),
+    ("GET", "/api/web/group/audit"),
+    ("GET", "/api/web/group/accounts"),  # group accounts (task 9.10)
+    ("POST", "/api/web/group/accounts"),
+    ("PATCH", "/api/web/group/accounts/{account_id}"),
+    ("DELETE", "/api/web/group/accounts/{account_id}"),
+    ("POST", "/api/web/group/accounts/{account_id}/relogin"),
+    ("GET", "/api/web/group/providers"),
+    ("POST", "/api/web/group/logins"),
+    ("GET", "/api/web/group/logins/{login_id}"),
+    ("POST", "/api/web/group/logins/{login_id}/redirect"),
+    # browser: invitations and invite links
+    ("GET", "/api/web/invite-links"),
+    ("POST", "/api/web/invite-links"),
+    ("PUT", "/api/web/invite-links/settings"),
+    ("DELETE", "/api/web/invite-links/{link_id}"),
+    ("GET", "/api/web/invite-links/held"),
+    ("POST", "/api/web/invite-links/held/accept"),
+    ("GET", "/api/web/invite-links/{token}"),
+    ("POST", "/api/web/invite-links/{token}/hold"),
+    ("POST", "/api/web/invite-links/{token}/accept"),
     # desktop
     ("GET", "/api/app/me"),
     ("PUT", "/api/app/me/notifications"),
@@ -72,7 +109,6 @@ EXPECTED = {
     ("GET", "/v1/models/{model_id}"),
     ("POST", "/v1/messages/count_tokens"),
     # internal (compose network only)
-    ("POST", "/internal/keycloak-events"),
     ("GET", "/internal/authz"),
     ("GET", "/internal/model-cost-map.json"),
 }
@@ -85,16 +121,22 @@ ROUTE_CLASSES = [  # (class, path regex); order = first match (web-security "Eve
     ("logout_token", r"^/api/keycloak/backchannel-logout$"),
     ("internal", r"^/internal/"),
     ("downloads", r"^/downloads/"),
-    ("public", r"^(/healthz|/api/public/config|/updates/.*)$"),
+    ("public", r"^(/healthz|/api/public/(config|stream-check)|/api/device/(start|poll)|/updates/.*)$"),
+    ("plugin", r"^/kc-plugin/api/"),  # LiteLLM admin host only: gate + plugin session (admin-plugin)
 ]
 
-OPEN = {("GET", "/healthz"), ("POST", "/internal/keycloak-events")}
+OPEN = {("GET", "/healthz")}
 # WP-websec: implemented routes without a credential dependency (own tests in test_websec_*.py)
 OPEN |= {("GET", "/api/public/config"), ("GET", "/api/web/auth/login"), ("POST", "/api/keycloak/backchannel-logout")}
 OPEN |= {("GET", "/api/web/auth/gate/login"), ("GET", "/api/web/auth/gate/callback"), ("GET", "/internal/authz")}
 OPEN |= {("GET", "/v1/models"), ("GET", "/v1/models/{model_id}"), ("POST", "/v1/messages/count_tokens")}  # API key
 OPEN |= {("GET", "/internal/model-cost-map.json")}  # WP-gateway: internal network only (Caddy 404s it)
 OPEN |= {("GET", "/updates/latest.json"), ("GET", "/updates/{version}/{filename}")}  # WP-release: public
+OPEN |= {("GET", "/api/public/stream-check")}  # edge stream check (fix-desktop-reconnecting)
+OPEN |= {("POST", "/api/device/start"), ("POST", "/api/device/poll")}  # device sign-in (test_websec_device.py)
+# join page: the anonymous link lookup and hold (generic 404 for every invalid link; tests in unit/groupadmin)
+OPEN |= {("GET", "/api/web/invite-links/{token}"), ("POST", "/api/web/invite-links/{token}/hold")}
+OPEN |= {("GET", "/api/web/invite-links/held")}
 
 
 def _routes(app):
@@ -173,3 +215,11 @@ def test_committed_openapi_matches_app():
     committed = pathlib.Path(openapi.OUT).read_text()
     assert json.loads(committed) == create_app().openapi(), "run: uv run python -m keyconnect_api.openapi"
     assert committed == openapi.render(create_app())
+
+
+def test_openapi_schema_names_are_unique_and_short():
+    """Two route modules with a model of the same name make FastAPI emit module-path names
+    (keyconnect_api__routes__…__LoginStatus), and the desktop app's generated client (client/src-tauri/build.rs) loses
+    the short name it imports."""
+    names = list(create_app().openapi()["components"]["schemas"])
+    assert [n for n in names if "__" in n] == []

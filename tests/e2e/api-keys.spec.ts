@@ -34,7 +34,7 @@ test.describe("API keys (real stack)", () => {
     const posts = keyPosts(page);
     await page.goto("/api-access");
     await page.getByRole("button", { name: "New key" }).click();
-    await page.getByLabel("Name").fill(name);
+    await page.getByLabel("Name", { exact: true }).fill(name);
     // the staging bug: Enter, then a click (or a double click) while the first request is still in flight
     await page.evaluate(() => {
       const form = document.getElementById("new-key-form") as HTMLFormElement;
@@ -55,7 +55,7 @@ test.describe("API keys (real stack)", () => {
     expect(posts).toHaveLength(1);
 
     await page.getByRole("button", { name: "New key" }).click();
-    await page.getByLabel("Name").fill(name.toUpperCase());
+    await page.getByLabel("Name", { exact: true }).fill(name.toUpperCase());
     await page.getByRole("button", { name: "Create key" }).click();
     await expect(page.getByRole("dialog", { name: "New key" })).toContainText("You already have a key with this name.");
     await expect(page.getByRole("button", { name: "Create key" })).toBeEnabled();

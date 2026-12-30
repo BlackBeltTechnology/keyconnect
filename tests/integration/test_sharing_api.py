@@ -13,6 +13,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
+import kcmembership as members
 import pytest
 from kcstack import COMPOSE, PROXY, ROOT, wait_until
 from test_sync_events import admin_client, full_sync, new_group
@@ -98,13 +99,13 @@ class Person:
     """A Keycloak user in the group with a kc-desktop bearer; `base` picks the api replica (default Caddy)."""
 
     def __init__(self, kc: httpx.Client, group: str, name: str):
-        self.username, self.password = f"sh-{name.lower()}-{uuid.uuid4().hex[:6]}", uuid.uuid4().hex
+        self.username, self.password = f"sh-{name.lower()}-{uuid.uuid4().hex[:6]}@sharing.invalid", uuid.uuid4().hex
         r = kc.post(
             "/users",
             json={
                 "username": self.username,
                 "enabled": True,
-                "email": f"{self.username}@sharing.invalid",
+                "email": self.username,
                 "emailVerified": True,
                 "firstName": name,
                 "lastName": "Sharing",
@@ -114,7 +115,7 @@ class Person:
         r.raise_for_status()
         self.id = r.headers["Location"].rsplit("/", 1)[1]
         self.group = group
-        kc.put(f"/users/{self.id}/groups/{group}").raise_for_status()
+        members.join(self.id, group)
         self.token = desktop_token({"username": self.username, "password": self.password})
         self.h = {**APP, "Authorization": f"Bearer {self.token}"}
 
@@ -254,16 +255,13 @@ def test_gifts_are_audited(team, kc):
     start = max(e["id"] for e in state(acct)["audit"])
     assert ana.answer(no, "no").status_code == 200
     gid = ana.group
-    name = kc.get(f"/groups/{gid}").json()["name"]
     try:
-        attrs = {"keyconnect.sharing": [json.dumps({"biggestGift": 15})]}
-        kc.put(f"/groups/{gid}", json={"name": name, "attributes": attrs}).raise_for_status()
-        full_sync()
-        # the sync stores the new rules and calls sharing.apply_bounds (5.14)
+        members.rules(gid, {"biggestGift": 15})
+        # the membership service stores the new rules and calls sharing.apply_bounds (5.14)
         rows = [e for e in state(acct)["audit"] if e["id"] > start]
     finally:
-        kc.put(f"/groups/{gid}", json={"name": name, "attributes": {}}).raise_for_status()
-        full_sync()
+        members.rules(gid, {})
+    rows = [e for e in rows if e["action"] != "group.rules"]  # the rules change itself (membership service)
     assert [(e["action"], e["object_type"]) for e in rows] == [("ask.answer", "ask"), ("gift.change", "gift")]
     no_row, clamp_row = rows
     assert no_row["actor"] == ana.id and no_row["object_id"] == no and no_row["source"] == "app"

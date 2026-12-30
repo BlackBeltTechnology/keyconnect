@@ -1,16 +1,18 @@
-// Desktop app page (ported from the `download` view in mockups/web/js/views/welcome.js). Installers are identical for
-// every server and come from /api/web/downloads with short-lived signed URLs. "Open in app" passes only the server
-// address (keyconnect://open?server=...); the app confirms the host, then signs in with Keycloak itself.
+// Desktop app page (ported from the `download` view in mockups/web/js/views/welcome.js): download, install, sign in.
+// Installers are identical for every server and come from /api/web/downloads with short-lived signed URLs; the file name
+// ends in this server's address, which the app offers on its first start (easy-first-sign-in). "Open in app" passes the server
+// address and a short code of who is signed in here (`whoCode`: no name, email or id), so the app can say that it is open for
+// somebody else; the app confirms the host, then signs in with Keycloak itself.
 import { html } from "../lib/html.js";
-import { icon, button, segmented, panel, pageHead, table, copyable, kv, asksNote, alert, skeletonPanels, errorState } from "../components/ui.js";
+import { icon, button, segmented, panel, foldPanel, pageHead, table, copyable, kv, asksNote, alert, skeletonPanels, errorState } from "../components/ui.js";
 import { api } from "../api/client.js";
 import { state, render } from "../app.js";
 import { serverOf } from "./api.js";
 
 const OS = {
-  macos: { name: "macOS", req: "macOS 12+, Apple silicon. Intel is linked below." },
-  windows: { name: "Windows", req: "Windows 10 or 11, x64. ARM64 is linked below; a portable .zip is under All downloads." },
-  linux: { name: "Linux", req: "AppImage for x64. Other formats and ARM64 are listed below." },
+  macos: { name: "macOS", req: "macOS 12 or newer.", install: "Open the file and drag KeyConnect to Applications." },
+  windows: { name: "Windows", req: "Windows 10 or 11. A portable .zip is under All downloads.", install: "Open the file and follow the installer." },
+  linux: { name: "Linux", req: "The .deb is for Debian and Ubuntu. The AppImage runs on any Linux.", install: "AppImage: right-click the file, choose Properties, allow it to run as a program, then open it. .deb: open the file and click Install." },
 };
 const ARCH = { x64: "x64", arm64: "ARM64" };
 const MAC = { arm64: "Apple silicon", x64: "Intel" };
@@ -19,23 +21,30 @@ const label = (i) => (i.format === "dmg" ? `${MAC[i.arch]} .dmg` : i.format === 
 const autoUpdates = (i) => i.format !== "deb";
 const updateNote = (i) => (autoUpdates(i) ? "Updates itself" : "Download new versions from this page");
 const size = (b) => `${(b / 1e6).toFixed(1)} MB`;
-const serverLabel = (f) => (f.kind === "bundle" ? "Server bundle (deploy.sh, deployment examples)" : `Offline images ${f.arch}`);
+const serverLabel = (f) => (f.kind === "bundle" ? "Server bundle" : `Offline images ${f.arch}`);
+
+// The lower panels start closed; what the visitor opened stays open when the page is drawn again (another system chosen).
+const isOpen = (id, first = false) => state.ui.dlOpen?.[id] ?? first;
+document.addEventListener("click", (e) => { const d = e.target.closest?.(".panel-fold > summary")?.parentElement; if (d) state.ui.dlOpen = { ...state.ui.dlOpen, [d.id]: !d.open }; });
 
 /** Server release artifacts: the bundle and the offline image sets (absent when the release has none). */
 const serverPanel = (files) => {
   if (!files?.length) return "";
-  const bundle = files.find((f) => f.kind === "bundle");
-  const images = files.find((f) => f.kind === "images");
-  return panel({ id: "server-downloads", title: "Server", sub: "Run your own KeyConnect server: Docker Compose on Linux, amd64 or arm64.", icon: "server", flush: true, body: html`${table({ caption: "Server downloads", columns: [
+  return foldPanel({ id: "server-downloads", open: isOpen("server-downloads"), title: "Server", sub: "Run your own KeyConnect server: Docker Compose on Linux, amd64 or arm64.", icon: "server", flush: true, body: table({ caption: "Server downloads", columns: [
     { label: "Package", render: serverLabel }, { label: "File", render: (f) => html`<code>${f.file_name}</code>` },
-    { label: "Size", align: "right", render: (f) => (f.size_bytes == null ? html`<span class="faint">Large</span>` : html`<span title="${f.size_bytes} bytes">${size(f.size_bytes)}</span>`) },
+    { label: "Size", align: "right", value: (f) => f.size_bytes, render: (f) => (f.size_bytes == null ? html`<span class="faint">Large</span>` : html`<span title="${f.size_bytes} bytes">${size(f.size_bytes)}</span>`) },
     { label: "", align: "right", render: (f) => dl(f, { size: "sm" }) },
-  ], rows: files })}
-    <div class="stack gap-2 pad">${bundle ? copyable(bundle.install, "Copy install command") : ""}
-      ${images ? html`<p class="faint text-sm">${images.install}. See docs/deploy.md in the bundle.</p>` : ""}</div>` });
+  ], rows: files }) });
 };
-/** The OS default: macOS Apple silicon .dmg, Windows x64 installer, Linux x86_64 AppImage (whatever the CPU). */
-const DEFAULT = { macos: (i) => i.format === "dmg" && i.arch === "arm64", windows: (i) => i.format === "exe" && i.arch === "x64", linux: (i) => i.format === "AppImage" && i.arch === "x64" };
+/** What a system installs from, and its processor when the browser doesn't say (Apple silicon, else x64). */
+const DEFAULT = { macos: ["dmg", "arm64"], windows: ["exe", "x64"], linux: ["AppImage", "x64"] };
+/** Firefox of Debian and Ubuntu says so; Chrome never does. */
+const debian = () => /ubuntu|debian/i.test(navigator.userAgent);
+/** The offered installer: the system's format (or `format`) for this processor, else its usual one, else any file for it. */
+export const pickInstaller = (files, os, arch, format = DEFAULT[os]?.[0]) => {
+  const usual = DEFAULT[os]?.[1], of = (a) => files.find((i) => i.os === os && i.format === format && i.arch === a);
+  return of(arch) ?? of(usual) ?? files.find((i) => i.os === os);
+};
 
 /** macos | windows | linux, or null on phones, tablets and ChromeOS (no installer for them). */
 export const detectOS = (ua = navigator.userAgent) => {
@@ -47,76 +56,78 @@ export const detectOS = (ua = navigator.userAgent) => {
   return null;
 };
 
-/** Linux verification lines: detached GPG signatures for .deb and AppImage (only files that have one). */
-export const verifyCommands = (installers) => installers.filter((i) => i.os === "linux" && i.signature_url)
-  .map((i) => `gpg --verify ${i.file_name}.asc ${i.file_name}`);
+/** arm64 | x64, or null when the browser doesn't say (Safari and Firefox on a Mac): then each system's usual one. */
+export const detectArch = async (nav = navigator) => {
+  const { architecture } = (await nav.userAgentData?.getHighEntropyValues(["architecture"]).catch(() => null)) ?? {};
+  return architecture === "arm" || /aarch64|arm64/i.test(nav.userAgent) ? "arm64" : architecture === "x86" ? "x64" : null;
+};
 
-// coreutils on Linux (shasum needs perl, absent on minimal systems); shasum ships with macOS
-export const SUMS_CHECKS = ["sha256sum -c --ignore-missing SHA256SUMS", "shasum -a 256 -c --ignore-missing SHA256SUMS"];
-
-// Claims only what this release has: GPG parts only with a fingerprint (an unsigned release has none; v0.1.1).
-const verifyPanel = (d) => {
-  const gpg = Boolean(d.gpg_fingerprint);
-  const sums = html`<a href="${d.sha256sums_url || `/updates/${d.version}/SHA256SUMS`}">${icon("file-text", "icon-sm")} SHA256SUMS</a>`;
-  const body = gpg
-    ? html`<div class="stack-lg"><div class="row wrap gap-4 text-sm">${sums}
-        <a href="${d.gpg_public_key_url}">${icon("key", "icon-sm")} Public key</a></div>
-      ${kv([["GPG key fingerprint", html`<code>${d.gpg_fingerprint}</code>`]])}
-      <div class="stack gap-2"><span class="faint text-sm">In the download folder, after importing the public key:</span>
-        ${verifyCommands(d.installers).map((c) => copyable(c, "Copy verify command"))}</div></div>`
-    : html`<div class="stack-lg"><div class="row wrap gap-4 text-sm">${sums}</div>
-      <div class="stack gap-2"><span class="faint text-sm">In the download folder, next to SHA256SUMS (Linux, then macOS):</span>
-        ${SUMS_CHECKS.map((c) => copyable(c, "Copy check command"))}</div></div>`;
-  const sub = gpg ? "Optional. Linux files carry GPG signatures; every file is listed in SHA256SUMS."
-    : "Optional. Every file is listed in SHA256SUMS.";
-  return panel({ title: "Verify your download", sub, icon: "shield-check", body });
+/** Who is signed in here, for the app to compare with its own account (deeplink.rs `who_code`): the first 12 hex digits of
+ * SHA-256 over server and random user id. It names nobody and differs per server. Null without https (no crypto.subtle). */
+export const whoCode = async (server, userId) => {
+  if (!globalThis.crypto?.subtle) return null;
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${server}|${userId}`));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 12);
 };
 
 export const load = async () => {
-  const [downloads, access] = await Promise.all([api.downloads(), api.access()]);
-  return { downloads, access };
+  const [downloads, access, arch, me] = await Promise.all([api.downloads(), api.access(), detectArch(), state.me ?? api.me()]);
+  return { downloads, access, arch, who: await whoCode(serverOf(access), me.user_id) };
 };
+
+/** `/download?welcome`: a new person who just joined through an invite link (join.js). */
+const welcome = (group) => (group && new URLSearchParams(location.search).has("welcome")
+  ? alert({ tone: "ok", body: `You're in ${group}. Next: ${detectOS() ? "get the desktop app." : "open this page on your computer to get the desktop app."}` }) : "");
 
 const dl = (i, opts = {}) => html`<a class="${["btn", opts.variant && `btn-${opts.variant}`, opts.size && `btn-${opts.size}`, opts.cls].filter(Boolean).join(" ")}" href="${i.url}" download="${i.file_name}">${icon("download", opts.size === "sm" ? "icon-sm" : "")}<span>${opts.label || "Download"}</span></a>`;
 
+const step = (n, title, body) => html`<li class="stack gap-2"><h3 class="label">${n}. ${title}</h3>${body}</li>`;
+
 export const view = ({ page }) => {
   const me = state.me;
-  const h = pageHead({ title: "Desktop app", desc: "Runs quietly in the background: notifies you about share requests and expiring logins, with quick actions for your accounts and requests. Tools connect through API access, not the app." });
+  const h = pageHead({ title: "Desktop app", desc: "Your accounts, share requests and expiring sign-ins, in the menu bar or tray." });
   if (page.status === "loading") return html`${h}${skeletonPanels(2)}`;
   if (page.status === "error") return html`${h}${panel({ body: errorState({}) })}`;
-  const { downloads: d, access } = page.data;
+  const { downloads: d, access, arch, who } = page.data;
   const server = serverOf(access);
   const os = state.ui.os === undefined ? detectOS() : state.ui.os;
   const p = os && OS[os];
   const files = d.installers.filter((i) => i.os === os);
-  const main = files.find(DEFAULT[os] || (() => false));
-  const alt = os === "windows" ? files.find((i) => i.arch === "arm64" && i.format === "exe") : os === "macos" ? files.find((i) => i.arch === "x64") : null;
+  const main = pickInstaller(files, os, arch, os === "linux" && debian() ? "deb" : undefined);
+  const second = main && os === "linux" ? files.find((i) => i.format !== main.format && i.arch === main.arch) : null;
+  const alt = main && os !== "linux" ? files.find((i) => i.format === main.format && i.arch !== main.arch) : null;
+  const other = alt && { macos: { arm64: ["On an Apple silicon Mac?", "Apple silicon .dmg"], x64: ["On an Intel Mac?", "Intel .dmg"] }, windows: { arm64: ["On an ARM64 PC?", "ARM64 installer"], x64: ["On an x64 PC?", "x64 installer"] } }[os][alt.arch];
   const updates = os === "linux" ? "AppImage: Automatic, from this server. .deb: Download new versions from this page."
     : os ? "Automatic, from this server" : "macOS, Windows and AppImage: Automatic, from this server. .deb: Download new versions from this page.";
+  const openInApp = detectOS() ? button({ label: "Open in app", icon: "external-link", href: `keyconnect://open?server=${server}${who ? `&who=${who}` : ""}` }) : ""; // no app on a phone
   return html`${h}
-  <div class="stack-lg">${asksNote(me.open_asks)}<div class="grid grid-2">
+  <div class="stack-lg">${welcome(me.group?.name)}${asksNote(me.open_asks)}<div class="grid grid-2">
     ${panel({ title: "Get the desktop app", sub: `Version ${d.version}`, icon: "download", body: html`<div class="stack-lg">
       ${segmented(Object.entries(OS).map(([id, x]) => ({ id, label: x.name })), os, "dl-os", "Operating system")}
-      ${main ? html`${dl(main, { label: `Download for ${p.name}`, variant: "primary", cls: "btn-tall" })}
-      <p class="faint text-xs pull-up">${p.req}</p>` : html`<p class="muted text-sm">Choose your system above, or pick a file from All downloads.</p>`}
-      ${alt ? html`<p class="text-sm">${os === "macos" ? "On an Intel Mac?" : "On an ARM64 PC?"} <a href="${alt.url}" download="${alt.file_name}">Download the ${os === "macos" ? "Intel .dmg" : "ARM64 installer"}</a></p>` : ""}
-      ${os === "linux" ? html`<p class="text-sm">Need .deb or ARM64? <a href="#all-downloads">See all Linux downloads</a></p>` : ""}
-      <div class="stack gap-2">${button({ label: "Open in app", icon: "external-link", href: `keyconnect://open?server=${server}` })}
-        <p class="faint text-xs">Already installed? This opens the app with this server's address. Confirm it there and sign in.</p></div></div>` })}
-    ${panel({ title: "Connect to this server", sub: "Only needed if you don't use Open in app", icon: "plug", body: html`<div class="stack-lg">
+      ${main ? html`<ol class="stack-lg path">
+      ${step(1, "Download", html`${dl(main, { label: `Download for ${p.name}`, variant: "primary", cls: "btn-tall" })}
+      ${second ? dl(second, { label: `Download the ${second.format === "deb" ? ".deb (Debian, Ubuntu)" : "AppImage"}` }) : ""}
+      <p class="faint text-xs">${label(main)}. ${p.req}</p>
+      ${alt ? html`<p class="text-sm">${other[0]} <a href="${alt.url}" download="${alt.file_name}">Download the ${other[1]}</a></p>` : ""}
+      ${os === "linux" ? html`<p class="text-sm">Another processor? <a href="#all-downloads" data-action="dl-all">See all Linux downloads</a></p>` : ""}`)}
+      ${step(2, "Install", html`<p class="muted text-sm">${p.install}</p>`)}
+      ${step(3, "Open and sign in", html`<p class="muted text-sm">The app shows this server. Click <b>Sign in</b>.</p>
+      ${openInApp ? html`${openInApp}<p class="faint text-xs">Already installed, or the app asks for an address? Use Open in app.</p>` : ""}`)}</ol>`
+      : html`<p class="muted text-sm">Choose your system above, or pick a file from All downloads.</p>${openInApp}`}</div>` })}
+    ${panel({ title: "Connect to this server", sub: "Only needed if the app asks for the address", icon: "plug", body: html`<div class="stack-lg">
       ${kv([["Server", server.replace(/^https:\/\//, "")], ["Signed in as", `${me.name} · ${me.group?.name || "no group"}`], ["Updates", updates]])}
       ${copyable(server, "Copy server address")}</div>` })}
   </div>
   ${os ? "" : alert({ tone: "info", title: "The desktop app is not available for this device", body: "It runs on macOS, Windows and Linux. Every installer is listed below." })}
-  ${panel({ id: "all-downloads", title: "All downloads", sub: "The same installers work for every team.", flush: true, body: table({ caption: "All installers", columns: [
-    { label: "System", render: (i) => OS[i.os].name }, { label: "Package", render: label }, { label: "File", render: (i) => html`<code>${i.file_name}</code>` },
-    { label: "Size", align: "right", render: (i) => html`<span title="${i.size_bytes} bytes">${size(i.size_bytes)}</span>` }, { label: "Updates", render: updateNote },
+  ${foldPanel({ id: "all-downloads", open: isOpen("all-downloads", !os), icon: "file-text", title: "All downloads", sub: "Every installer for macOS, Windows and Linux.", flush: true, body: table({ caption: "All installers", columns: [
+    { label: "System", filter: "choice", value: (i) => OS[i.os].name, render: (i) => OS[i.os].name }, { label: "Package", render: label }, { label: "File", render: (i) => html`<code>${i.file_name}</code>` },
+    { label: "Size", align: "right", value: (i) => i.size_bytes, render: (i) => html`<span title="${i.size_bytes} bytes">${size(i.size_bytes)}</span>` }, { label: "Updates", render: updateNote },
     { label: "", align: "right", render: (i) => dl(i, { size: "sm" }) },
   ], rows: d.installers }) })}
-  ${serverPanel(d.server)}
-  ${verifyPanel(d)}</div>`;
+  ${serverPanel(d.server)}</div>`;
 };
 
 export const actions = {
   "dl-os": (el) => { state.ui.os = el.dataset.value; render(); },
+  "dl-all": () => { const all = document.getElementById("all-downloads"); all.open = true; state.ui.dlOpen = { ...state.ui.dlOpen, "all-downloads": true }; all.scrollIntoView({ block: "start" }); },
 };

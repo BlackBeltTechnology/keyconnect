@@ -59,11 +59,13 @@ pub struct Settings {
     pub client_id: Option<String>,
     /// Servers confirmed before: an "Open in app" link for them needs no confirmation.
     pub used_servers: Vec<String>,
+    /// Address typed for the first sign-in, until a sign-in counts: only fills the field at the next start.
+    pub typed: Option<String>,
     /// Settings device label; `None`/empty means the OS computer name.
     pub device_label: Option<String>,
     pub setup_done: bool,
-    /// The setup wizard reached Done on this computer once; Sign out never clears it, so a later sign-in skips
-    /// the Notifications and Background steps (keep-server-on-sign-in).
+    /// Someone signed in on this computer once; Sign out never clears it, so a later sign-in needs no Server step
+    /// (keep-server-on-sign-in).
     pub onboarded: bool,
     /// `system`, `light`, `dark` or `contrast`.
     pub theme: Option<String>,
@@ -87,6 +89,17 @@ pub struct Upsert {
     pub existed: bool,
     /// Another row of the same person on the same server merged into `id`: its session is to be revoked.
     pub merged: Option<String>,
+}
+
+/// Whose the website's "Open in app" link is, compared with the active account (`Settings::person`).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Person {
+    /// The active account's, or nothing to compare.
+    Same,
+    /// This other account's on this computer.
+    Known(String),
+    /// Somebody's without an account here.
+    Unknown,
 }
 
 pub const SETTINGS_UNREADABLE: &str = "Settings could not be read. Sign in again.";
@@ -122,27 +135,38 @@ impl Settings {
         s
     }
 
-    /// Done on the Background step.
-    pub fn finished_setup(&mut self) {
-        self.setup_done = true;
-        self.onboarded = true;
-    }
-
     /// Sign out: the app needs a sign-in again; server, theme, device label and onboarding stay.
     pub fn signed_out(&mut self) {
         self.setup_done = false;
     }
 
-    /// A sign-in completed: an onboarded app goes straight to Accounts, a first run continues the wizard.
+    /// A session is connected: setup is done, also on a first run (easy-first-sign-in).
     pub fn signed_in(&mut self) {
-        if self.onboarded {
-            self.setup_done = true;
-        }
+        self.setup_done = true;
+        self.onboarded = true;
     }
 
     pub fn active_account(&self) -> Option<(&String, &Account)> {
         let id = self.active.as_ref()?;
         self.accounts.get_key_value(id)
+    }
+
+    /// Whose a link with `code` (`deeplink::who_code`) to `server` is.
+    pub fn person(&self, server: &str, code: &str) -> Person {
+        let is = |a: &Account| {
+            a.server == server
+                && a.user_id
+                    .as_deref()
+                    .is_some_and(|u| crate::deeplink::who_code(server, u) == code)
+        };
+        match self.active_account() {
+            Some((_, a)) if a.server == server && a.user_id.is_some() && !is(a) => self
+                .accounts
+                .iter()
+                .find(|(_, a)| is(a))
+                .map_or(Person::Unknown, |(id, _)| Person::Known(id.clone())),
+            _ => Person::Same,
+        }
     }
 
     /// Accounts by last use, newest first; the active one always first.
@@ -241,6 +265,7 @@ impl Settings {
         a.name = Some(name.into()).filter(|n: &String| !n.is_empty());
         a.ended = false;
         a.last_event_id = a.last_event_id.max(merged_cursor);
+        self.typed = None;
         self.mark_used(server);
         self.activate(&id, now);
         Upsert {

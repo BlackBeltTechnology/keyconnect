@@ -219,6 +219,21 @@ fn open_in_app_link() {
     assert!(deeplink::parse("keyconnect://open?server=http://keyconnect.example.com").is_err());
     assert!(deeplink::parse("https://open?server=https://keyconnect.example.com").is_err());
 
+    // A short code of who is signed in on the website (the same vector in server/web/src/__tests__/pages.test.ts).
+    let ben = deeplink::who_code("https://kc.test.example", "u-ana");
+    assert_eq!(ben, "447f82267460");
+    let q = "keyconnect://open?server=https://kc.test.example";
+    assert_eq!(deeplink::who(&format!("{q}&who={ben}")), Some(ben));
+    for bad in [
+        "",
+        "&who=",
+        "&who=447f8226746",
+        "&who=447f8226746z",
+        "&who=<b>nora</b>",
+    ] {
+        assert_eq!(deeplink::who(&format!("{q}{bad}")), None, "{bad}");
+    }
+
     use deeplink::Next::*;
     let s = "https://keyconnect.example.com";
     assert_eq!(
@@ -231,6 +246,107 @@ fn open_in_app_link() {
         deeplink::decide("https://other.example.org", Some(s), &[s.to_string()]),
         Switch("other.example.org".into())
     );
+}
+
+// easy-first-sign-in D8: "Open in app" on Ben's website while Nora is the app's account there.
+#[test]
+fn open_in_app_for_another_person() {
+    use keyconnect_desktop::settings::{Person, Settings};
+    let kc = "https://kc.test.example";
+    let code = |user: &str| deeplink::who_code(kc, user);
+    let mut s = Settings {
+        accounts_v: 1,
+        ..Default::default()
+    };
+    let mut n = 0;
+    let mut id = || {
+        n += 1;
+        format!("a{n}")
+    };
+    s.upsert_account(kc, "i", "c", "u-ben", "Ben Ito", None, 1, &mut id);
+    s.upsert_account(
+        "https://b.example",
+        "i",
+        "c",
+        "u-lea",
+        "Lea",
+        None,
+        2,
+        &mut id,
+    );
+    s.upsert_account(kc, "i", "c", "u-nora", "Nora Park", None, 3, &mut id);
+    assert_eq!(s.person(kc, &code("u-nora")), Person::Same);
+    assert_eq!(s.person(kc, &code("u-ben")), Person::Known("a1".into()));
+    assert_eq!(s.person(kc, &code("u-lea")), Person::Unknown); // known on another server only
+                                                               // Another server is active, or the app does not know yet who its account is: nothing to compare.
+    assert_eq!(s.person("https://b.example", &code("u-ben")), Person::Same);
+    s.accounts.get_mut("a3").unwrap().user_id = None;
+    assert_eq!(s.person(kc, &code("u-ben")), Person::Same);
+}
+
+// One notice per matter: the keychain's texts replace each other in place, a repeated text is not added again.
+#[test]
+fn notices_do_not_pile_up() {
+    use keyconnect_desktop::notify::add_notice;
+    use keyconnect_desktop::tokens::{KEYCHAIN_UNREADABLE, NOT_REMEMBERED};
+    let mut n = vec![];
+    add_notice(&mut n, KEYCHAIN_UNREADABLE);
+    add_notice(&mut n, "Update available");
+    for _ in 0..3 {
+        add_notice(&mut n, KEYCHAIN_UNREADABLE);
+        add_notice(&mut n, "Update available");
+    }
+    assert_eq!(n, [KEYCHAIN_UNREADABLE, "Update available"]);
+    add_notice(&mut n, NOT_REMEMBERED);
+    assert_eq!(n, [NOT_REMEMBERED, "Update available"]);
+}
+
+// "This server could not be used" says why (easy-first-sign-in D9).
+#[test]
+fn unusable_server_reasons() {
+    use keyconnect_desktop::config::Why;
+    for (text, why) in [
+        ("error sending request: client error (Connect): dns error: failed to lookup address information: nodename nor servname provided, or not known", Why::NotFound),
+        ("error sending request: client error (Connect): invalid peer certificate: UnknownIssuer", Why::Certificate),
+        ("error sending request: client error (Connect): received corrupt message of type InvalidContentType", Why::NotKeyConnect),
+        ("error sending request: client error (Connect): tcp connect error: Connection refused (os error 61)", Why::NoAnswer),
+        ("error sending request: operation timed out", Why::NoAnswer),
+    ] {
+        assert_eq!(Why::of_network(text), why, "{text}");
+    }
+    assert_eq!(
+        Why::NotFound.to_string(),
+        "Address not found. Check the spelling and your internet connection."
+    );
+    assert_eq!(
+        Why::Error(502).to_string(),
+        "The server has a problem (error 502). Try again later."
+    );
+}
+
+// 8.22 A sign-in started on a page: the server (https origin only) and the sign-in's uuid, nothing else.
+#[test]
+fn sign_in_link() {
+    const ID: &str = "7f0c8a52-1d2e-4c55-9a51-0d5b3e3c9a10";
+    let q = "server=https%3A%2F%2Fkc.example.com%3A8443";
+    let link = deeplink::parse_signin(&format!("keyconnect://signin?{q}&login={ID}&code=abc"));
+    assert_eq!(
+        link.unwrap(),
+        deeplink::SignIn {
+            server: "https://kc.example.com:8443".into(),
+            login: ID.into()
+        }
+    );
+    for bad in [
+        format!("keyconnect://signin?{q}"),
+        format!("keyconnect://signin?{q}&login=../../accounts/7f0c8a52-1d2e-4c55-9a51"),
+        format!("keyconnect://signin?server=http://kc.example.com&login={ID}"),
+        format!("keyconnect://signin?login={ID}"),
+        format!("keyconnect://open?{q}&login={ID}"),
+    ] {
+        assert!(deeplink::parse_signin(&bad).is_err(), "{bad}");
+    }
+    assert!(deeplink::parse(&format!("keyconnect://signin?{q}&login={ID}")).is_err());
 }
 
 // 12.5 (#E439) Tray menu model.

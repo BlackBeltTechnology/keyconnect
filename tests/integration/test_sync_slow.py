@@ -10,6 +10,7 @@ import subprocess
 import time
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from kcstack import COMPOSE, REDIS_KC_PORT, ROOT, wait_until
@@ -76,10 +77,8 @@ def test_sharing_rule_changes_apply_without_restarts(kc, rkc):
     before = {s: _started(s) for s in ("litellm", "litellm-b", "keyconnect-api")}
     times = []
     for days in (3, 9, 4, 12, 6):
-        g = kc.get(f"/groups/{gid}").json()
-        g["attributes"] = {**(g.get("attributes") or {}), "keyconnect.sharing": [json.dumps({"askExpiryDays": days})]}
-        kc.put(f"/groups/{gid}", json=g).raise_for_status()
         start = time.monotonic()
+        members.rules(gid, {"askExpiryDays": days})
 
         def applied(days: int = days) -> bool:
             return (json.loads(rkc.get(f"kc:group:{gid}:rules") or "{}")).get("askExpiryDays") == days
@@ -97,7 +96,7 @@ def test_moves_without_the_event_listener_apply_within_five_minutes(kc, rkc):
     g1, g2 = new_group(kc, "perf-nolisten-a"), new_group(kc, "perf-nolisten-b")
     users = [new_user(kc, "perf-nolisten") for _ in range(20)]
     for uid in users:
-        kc.put(f"/users/{uid}/groups/{g1}").raise_for_status()
+        members.join(uid, g1)
     assert wait_until(lambda: all(mirror_group(rkc, u) == ("one", g1) for u in users), timeout=30)
     cfg = kc.get("/events/config").json()
     listeners = cfg["eventsListeners"]
@@ -111,8 +110,8 @@ def test_moves_without_the_event_listener_apply_within_five_minutes(kc, rkc):
             now = time.monotonic() - t0
             for uid, at in zip(users, offsets, strict=True):
                 if uid not in moved and now >= at:
-                    kc.delete(f"/users/{uid}/groups/{g1}").raise_for_status()
-                    kc.put(f"/users/{uid}/groups/{g2}").raise_for_status()
+                    members.leave(uid, g1)
+                    members.join(uid, g2)
                     moved[uid] = time.monotonic()
             for uid in moved.keys() - applied.keys():
                 if mirror_group(rkc, uid) == ("one", g2):

@@ -557,10 +557,10 @@ async def test_deployment_hook_applies_claude_code_compat(gw):
     out = await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages")
     assert out["system"][0]["text"].startswith("You are Claude Code")
     assert out["extra_headers"]["x-app"] == "cli"
-    # API-key deployment: untouched
-    assert (
-        await gw.h.async_pre_call_deployment_hook({**OAT_KW, "api_key": "sk-ant-api03-x"}, "anthropic_messages") is None
-    )
+    # API-key deployment: no compat, only the prompt-cache breakpoint (gateway-runtime "Prompt caching on Anthropic
+    # requests")
+    api = await gw.h.async_pre_call_deployment_hook({**OAT_KW, "api_key": "sk-ant-api03-x"}, "anthropic_messages")
+    assert api == {**OAT_KW, "api_key": "sk-ant-api03-x", "cache_control": {"type": "ephemeral"}}
 
 
 async def test_deployment_hook_skips_claude_code_clients(gw):
@@ -568,7 +568,10 @@ async def test_deployment_hook_skips_claude_code_clients(gw):
     data["proxy_server_request"]["headers"] = {"user-agent": "claude-cli/2.1.327 (external, cli)"}
     await gw.h.async_pre_call_hook(key(), None, data, "anthropic_messages")
     kw = {**OAT_KW, "litellm_call_id": "req-cc"}
-    assert await gw.h.async_pre_call_deployment_hook(kw, "anthropic_messages") is None
+    assert await gw.h.async_pre_call_deployment_hook(kw, "anthropic_messages") == {
+        **kw,
+        "cache_control": {"type": "ephemeral"},
+    }  # no compat; only the prompt-cache breakpoint, since this body carries none
 
 
 async def test_compat_config_change_applies_without_reconnect(gw, monkeypatch):
@@ -578,7 +581,8 @@ async def test_compat_config_change_applies_without_reconnect(gw, monkeypatch):
     assert await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages") is not None
     off = claude_code.to_json(claude_code.parse({"enabled": False}))
     await gw.r.set(keys.cfg_compat(), off)
-    assert await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages") is None
+    out = await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages")
+    assert "extra_headers" not in out and out["cache_control"] == {"type": "ephemeral"}  # compat off, caching stays
     s = claude_code.to_json(claude_code.parse({"version": "2.2.0"}))
     await gw.r.set(keys.cfg_compat(), s)
     out = await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages")
@@ -684,6 +688,65 @@ async def test_e163_bare_id_listed_by_one_provider_routes_prefixed(gw, catalog, 
     out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
     assert out["model"] == "openai/gpt-4.1"
     assert gw.h.ctx["req-1"].model == "openai/gpt-4.1"
+
+
+async def test_admin_short_name_routes_to_its_model(gw, catalog, seed, monkeypatch):
+    """admin-plugin "Short name added": requests for "opus" route to the model the realm admin chose."""
+    monkeypatch.setattr(hooks, "COMPAT_TTL_S", 0)
+    gw.router.deployments_.append(dep("dep-A", "anthropic/*"))
+    await gw.r.set(keys.cfg_short_names(), json.dumps({"opus": "anthropic/claude-opus-4-1"}))
+    out = await gw.h.async_pre_call_hook(key(), None, {**request(), "model": "opus"}, "aresponses")
+    assert out["model"] == "anthropic/claude-opus-4-1"
+
+
+async def test_model_timeouts_win_over_the_route_and_drop_the_clients(gw, monkeypatch):
+    """gateway-runtime "Admin timeouts applied per request": model settings become request values (they beat the
+    deployment's and router_settings in LiteLLM); a client-sent timeout is dropped first (D28)."""
+    monkeypatch.setattr(hooks, "COMPAT_TTL_S", 0)
+    await gw.r.set(keys.cfg_model_settings(), json.dumps({"openai/o3-pro": {"stream_timeout": 300}}))
+    data = {**request(), "model": "openai/o3-pro", "stream": True, "timeout": 5000, "request_timeout": 9}
+    out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert out["stream_timeout"] == 300 and "timeout" not in out and "request_timeout" not in out
+
+
+async def test_client_timeout_dropped_without_model_settings(gw, monkeypatch):
+    """Scenario "Client timeout dropped": the route's deployment value, then router_settings, apply."""
+    monkeypatch.setattr(hooks, "COMPAT_TTL_S", 0)
+    data = {**request(), "timeout": 5000, "stream_timeout": 4000}
+    out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert not {"timeout", "stream_timeout", "request_timeout"} & set(out)
+
+
+async def test_dated_version_takes_its_alias_settings(gw, monkeypatch):
+    """Scenario "Dated version inherits": `-YYYYMMDD` and `-YYYY-MM-DD` snapshots use the alias's settings."""
+    monkeypatch.setattr(hooks, "COMPAT_TTL_S", 0)
+    await gw.r.set(
+        keys.cfg_model_settings(),
+        json.dumps({"anthropic/claude-haiku-4-5": {"timeout": 120}, "openai/gpt-4o-2024-08-06": {"timeout": 90}}),
+    )
+    for model, want in (
+        ("anthropic/claude-haiku-4-5-20251001", 120),
+        ("openai/gpt-4o-2024-08-06", 90),  # its own settings win
+        ("openai/gpt-4o-2024-11-20", None),  # no alias settings
+    ):
+        out = await gw.h.async_pre_call_hook(key(), None, {**request(), "model": model}, "aresponses")
+        assert out.get("timeout") == want, model
+
+
+async def test_model_settings_keep_the_last_good_value(gw, monkeypatch):
+    """redis-kc down or a bad value keeps the last settings and never blocks a request."""
+    monkeypatch.setattr(hooks, "COMPAT_TTL_S", 0)
+    await gw.r.set(keys.cfg_model_settings(), json.dumps({"openai/o3": {"timeout": 200}}))
+    m = {**request(), "model": "openai/o3"}
+    assert (await gw.h.async_pre_call_hook(key(), None, dict(m), "aresponses"))["timeout"] == 200
+    await gw.r.set(keys.cfg_model_settings(), "{not json")
+    assert (await gw.h.async_pre_call_hook(key(), None, dict(m), "aresponses"))["timeout"] == 200
+
+    async def down(*a, **k):
+        raise ConnectionError("redis-kc down")
+
+    monkeypatch.setattr(gw.r, "get", down)
+    assert (await gw.h.async_pre_call_hook(key(), None, dict(m), "aresponses"))["timeout"] == 200
 
 
 async def test_ambiguous_bare_id_is_404_naming_the_candidates(gw, catalog):
@@ -831,6 +894,51 @@ async def test_unknown_model_cost_is_recorded_as_estimate(gw, priced, seed):
     (ev,) = await events(gw.r)
     assert (ev.cost_list_usd, ev.cost_estimate) == (pytest.approx(15.0), True)
     assert await gw.r.zrange(keys.spend(account_id="A"), 0, -1) == ["req-u|15"]
+
+
+@pytest.fixture
+async def own_server(gw, priced, seed):
+    """A person's own server with an entered price, in LiteLLM's custom price params of its deployment."""
+    model = "custom_openai/fake-chat"
+    await seed.account(gw.r, "OWN", "priya", "platform", [model], windows=(), plan="metered", weekly_budget_usd=1)
+
+    def price(p_in, p_out):
+        params = {"model": "custom_openai/*", "input_cost_per_token": p_in, "output_cost_per_token": p_out}
+        gw.router.deployments_ = [{**dep("dep-OWN", "custom_openai/*"), "litellm_params": params}]
+        priced["kc-acct-1"] = {"litellm_provider": "custom_openai", **params}  # as LiteLLM registers it
+
+    async def ask(cid, usage, cost=99.0):
+        data = {**request(cid), "model": model}
+        await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+        await gw.h.route(model, {"litellm_call_id": cid})
+        await settle(gw, cid, cost=cost, usage=usage)
+
+    return SimpleNamespace(price=price, ask=ask)
+
+
+async def test_entered_price_is_the_cost_and_no_estimate(gw, own_server):
+    own_server.price(0.5e-6, 2e-6)
+    await own_server.ask("req-e", {"input_tokens": 100_000, "output_tokens": 10_000, "cost": 7.0})
+    (ev,) = await events(gw.r)
+    assert ev.cost_list_usd == pytest.approx(0.07) and not ev.cost_estimate and ev.cost_actual_usd is None
+    (spent,) = await gw.r.zrange(keys.spend(account_id="OWN"), 0, -1)
+    assert float(spent.split("|")[1]) == pytest.approx(0.07)
+
+
+async def test_free_server_passes_its_budget_also_after_dear_estimates(gw, own_server):
+    """The caller's history says $41.71 a request (counted before the price was known): it must not hold that."""
+    for i in range(3):
+        await gw.r.lpush(keys.cost_history(user_id="priya", model="custom_openai/fake-chat"), f"{11_000 + i}|41.71")
+    own_server.price(0, 0)
+    for i in range(12):
+        await own_server.ask(f"req-{i}", {"input_tokens": 10_000, "output_tokens": 1_000})
+    assert [(e.cost_list_usd, e.cost_estimate or False) for e in await events(gw.r)] == [(0.0, False)] * 12
+
+
+def test_an_entered_price_prices_no_other_account(priced):
+    priced["kc-acct-1"] = {"litellm_provider": "custom_openai", "input_cost_per_token": 0.0}
+    usage = {"input": 1_000_000, "output": 0, "cache_read": 0}
+    assert hooks.estimate_cost("custom_openai/fake-chat", usage) == pytest.approx(75.0)
 
 
 async def test_client_headers_forwarded_without_the_proxy_hops(gw):
@@ -1112,3 +1220,70 @@ async def test_only_source_whose_refresh_does_not_come_is_refused_after_the_wait
     with pytest.raises(Exception, match="No account with room"):
         await call(gw)
     assert 0.4 < time.perf_counter() - t0 < 2.0
+
+
+GATEWAY_MCP = (
+    {"type": "mcp", "server_url": "litellm_proxy", "server_label": "all"},
+    {"type": "mcp", "server_url": "litellm_proxy/mcp/github", "server_label": "github"},
+    {"type": "mcp", "server_url": "https://gateway.kc.example.com/mcp/github", "server_label": "github"},
+)
+
+
+@pytest.mark.parametrize("tool", GATEWAY_MCP)
+@pytest.mark.parametrize(
+    ("path", "call_type"),
+    [("/v1/responses", "aresponses"), ("/v1/chat/completions", "acompletion"), ("/v1/messages", "anthropic_messages")],
+)
+async def test_mcp_tools_run_by_the_gateway_refused_in_every_dialect(gw, tool, path, call_type):
+    # edge-route-contract "LiteLLM MCP only for admins" (8.14): a member key cannot make LiteLLM call its MCP servers
+    data = {**request(path=path), "tools": [{"type": "function", "name": "f"}, tool]}
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_pre_call_hook(key(), None, data, call_type)
+    assert (ei.value.code, ei.value.type) == ("400", "keyconnect_bad_request")
+    assert ei.value.message == "MCP tools run by the gateway are for admins only"
+    assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
+
+
+async def test_provider_hosted_mcp_tool_and_function_tools_pass(gw):
+    tools = [{"type": "function", "name": "f"}, {"type": "mcp", "server_url": "https://mcp.example.com/sse"}]
+    data = {**request(), "tools": tools}
+    out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert out["tools"] == tools
+
+
+async def test_shared_provider_lane_settles_the_group_spend_and_event_source(gw, seed):
+    """D18: a provider shared with all groups serves after the group's spare tokens on lane `shared:<group>`; the
+    settle records the group's spend (its cap), the actual cost replaces it there too, the event says `shared`."""
+    await gw.r.hset(keys.account(account_id="A"), "status", "paused")  # no spare tokens left in "platform"
+    gw.router.deployments_.append(dep("dep-SH"))
+    await seed.account(gw.r, "SH", "", "platform", [CLAUDE], plan="metered", windows=(), weekly_budget_usd=200)
+    await gw.r.hset(keys.account(account_id="SH"), mapping={"group": "", "shared_all": "1"})
+    await gw.r.hset(keys.shared_caps(account_id="SH"), mapping={"platform": "50"})
+    _, chosen = await call(gw, "req-sh")
+    assert chosen["model_info"]["id"] == "dep-SH"
+    held = await gw.r.hgetall(keys.account_reservations(account_id="SH"))
+    assert held["req-sh"].startswith("priya|shared:platform|")
+    await settle(gw, "req-sh")
+    group_spend = keys.shared_spend(account_id="SH", group_id="platform")
+    (member,) = await gw.r.zrange(group_spend, 0, -1)
+    assert member.startswith("req-sh|")
+    await gw.h.actual_cost("SH", "req-sh", 0.01, shared_group="platform")
+    assert await gw.r.zrange(group_spend, 0, -1) == ["req-sh|0.01"]
+    (ev,) = await events(gw.r)
+    assert (ev.source, ev.account_id, ev.group_id, ev.gift_id) == ("shared", "SH", "platform", None)
+
+
+async def test_shared_sign_in_attributes_the_window_percent_to_the_group(gw, seed):
+    """D30: a sign-in shared with all groups has no dollar budget; the settle records the group's percent of each
+    window, which its cap is checked against."""
+    await gw.r.hset(keys.account(account_id="A"), "status", "paused")
+    gw.router.deployments_.append(dep("dep-SL"))
+    await seed.account(gw.r, "SL", "", "platform", [CLAUDE], windows=(("5h", 10.0),))
+    await gw.r.hset(keys.account(account_id="SL"), mapping={"group": "", "shared_all": "1"})
+    await gw.r.hset(keys.shared_caps(account_id="SL"), mapping={"platform": "50"})
+    _, chosen = await call(gw, "req-sl")
+    assert chosen["model_info"]["id"] == "dep-SL"
+    await settle(gw, "req-sl")
+    reset = await gw.r.hget(keys.window(account_id="SL", window="5h"), "reset_ms")
+    attr = await gw.r.hgetall(keys.attribution(account_id="SL", window="5h", reset_ms=reset))
+    assert set(attr) == {"shared:platform"} and float(attr["shared:platform"]) > 0

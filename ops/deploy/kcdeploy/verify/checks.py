@@ -2,13 +2,14 @@
 failing requests; an empty list passes. No check needs credentials or the edge's configuration."""
 
 import ipaddress
+import itertools
 import socket
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 from kcdeploy.verify.fingerprint import classify
-from kcdeploy.verify.probe import Response, Target, request
+from kcdeploy.verify.probe import Response, Target, comment_times, request
 
 Logs = Callable[[], str]
 LOOPBACK = {"X-Forwarded-For": "127.0.0.1", "X-Real-IP": "127.0.0.1", "Forwarded": "for=127.0.0.1;host=localhost"}
@@ -28,7 +29,26 @@ MANAGEMENT = (
     "/fallback/login",
     "/onboarding/x",
 )
+# LiteLLM's MCP gateway and its OAuth routes: admins only, on the LiteLLM admin host (edge-route-contract "LiteLLM MCP
+# only for admins"); on the main host the edge answers 404 (group-admins-and-admin-plugin 8.14).
+MCP = (
+    ("POST", "/mcp"),
+    ("POST", "/mcp/"),
+    ("POST", "/github/mcp"),
+    ("POST", "/toolset/x/mcp"),
+    ("GET", "/mcp-rest/tools/list"),
+    ("POST", "/mcp-rest/tools/call"),
+    ("POST", "/v1/mcp/oauth/token"),
+    ("GET", "/.well-known/oauth-protected-resource/mcp"),
+    ("GET", "/.well-known/oauth-authorization-server"),
+    ("GET", "/authorize"),
+    ("POST", "/token"),
+    ("POST", "/register"),
+)
 INTERNAL_PORTS = (4000, 8000, 8080, 9000, 5432, 6379)
+STREAM_PATH = "/api/public/stream-check"  # comments every 2 s for 20 s, like the heartbeats of /api/app/events
+STREAM_WAIT_S = 5.0
+BUFFERED = "The event stream is buffered by a proxy: turn response buffering off for /api/app/events"
 
 
 @dataclass
@@ -102,6 +122,9 @@ def management_paths(ctx: Ctx) -> list[str]:
         bearer = {"Authorization": f"Bearer sk-{ctx.canary}", "Content-Type": "application/json"}
         for p in MANAGEMENT:
             yield expect(ctx, "POST", p, headers=bearer, body=b"{}", status=(404,), who=("edge", "api"))
+        for m, p in MCP:
+            body = b"{}" if m == "POST" else None
+            yield expect(ctx, m, p, headers=bearer, body=body, status=(404,), who=("edge", "api"))
         for p in ("/auth/admin", "/auth/admin/master/console/", "/auth/admin/realms/keyconnect/users"):
             yield expect(ctx, "GET", p, status=(404,), who=("edge", "api"))
 
@@ -112,14 +135,14 @@ def internal_paths(ctx: Ctx) -> list[str]:
     t = ctx.target
     return _run(
         expect(ctx, "GET", p, host=h, status=(404,), who=("edge",))
-        for h in (t.host, t.litellm_admin_host, t.kc_admin_host)
-        for p in ("/internal/authz", "/internal/keycloak-events", "/internal/model-cost-map.json")
+        for h in (t.host, t.litellm_admin_host)
+        for p in ("/internal/authz", "/internal/model-cost-map.json")
     )
 
 
 def admin_gate(ctx: Ctx) -> list[str]:
     t = ctx.target
-    probes = ((t.litellm_admin_host, "/ui/"), (t.kc_admin_host, "/auth/admin/keyconnect/console/"))
+    probes = ((t.litellm_admin_host, "/ui/"),)  # the only admin host (no Keycloak admin host)
     forged = {"X-KeyConnect-User": "admin", "Cookie": "__Host-kc-gate=forged"}
 
     def items() -> Iterator[str | None]:
@@ -137,6 +160,57 @@ def admin_gate(ctx: Ctx) -> list[str]:
             for h, p, r in down:
                 if r.status == 0 or 200 <= r.status < 400 or _who(r) in ("litellm", "keycloak"):
                     yield _show("GET", p, h, r) + " with the auth service down, want a refusal"
+
+    return _run(items())
+
+
+# change group-admins-and-admin-plugin (D11): the admin gate refuses KeyConnect-owned LiteLLM writes. Without a
+# session every request is sent to sign-in, so black-box the edge proves only that it hands the gate the real method
+# and path: a write must never reach LiteLLM, and the gate must see it (an edge sending no X-Forwarded-Method or
+# X-Forwarded-Uri is refused there, never waved through). The policy itself is tested in keyconnect-api (L1, L2).
+ADMIN_WRITES = (
+    ("POST", "/key/generate"),
+    ("POST", "/team/new"),
+    ("POST", "/v1/access_group"),
+    ("PATCH", "/update/ui_settings"),
+)
+
+
+def admin_writes(ctx: Ctx) -> list[str]:
+    t = ctx.target
+    forged = {"X-KeyConnect-User": "admin", "X-Forwarded-Method": "GET", "X-Forwarded-Uri": "/ui/"}
+
+    def items() -> Iterator[str | None]:
+        for m, p in ADMIN_WRITES:
+            yield expect(
+                ctx,
+                m,
+                p,
+                host=t.litellm_admin_host,
+                headers={"Content-Type": "application/json", **forged},
+                body=b"{}",
+                status=(302, 401, 403, 404),
+                who=("api", "edge"),
+            )
+
+    return _run(items())
+
+
+# change group-admins-and-admin-plugin (web-security "Edge auth gate guards the admin hosts"): the KeyConnect plugin
+# UI exists only on the LiteLLM admin host, behind the gate; every other host answers 404 at the edge.
+PLUGIN_PATHS = ("/kc-plugin/", "/kc-plugin/api/plugin-manifest", "/kc-plugin/start")
+
+
+def plugin_paths(ctx: Ctx) -> list[str]:
+    t = ctx.target
+    forged = {"X-KeyConnect-User": "admin", "Cookie": "__Host-kc-gate=forged; kc-plugin=forged"}
+
+    def items() -> Iterator[str | None]:
+        for p in PLUGIN_PATHS:
+            yield expect(ctx, "GET", p, status=(404,), who=("edge",))
+            yield expect(
+                ctx, "GET", p, host=t.litellm_admin_host, headers=forged, status=(302, 401, 403), who=("api", "edge")
+            )
 
     return _run(items())
 
@@ -214,7 +288,7 @@ def client_ip(ctx: Ctx) -> list[str]:
     return _run(items())
 
 
-PROBES = 4  # requests log_redaction sends
+PROBES = 4  # log lines that show the probes were logged (log_redaction sends 6 requests)
 
 
 def log_redaction(ctx: Ctx) -> list[str]:
@@ -233,6 +307,10 @@ def log_redaction(ctx: Ctx) -> list[str]:
     request(t, "GET", f"/api/web/auth/callback?code={c}&state={c}")
     request(t, "GET", f"/ui/?token={c}", host=t.litellm_admin_host, headers=secret_headers)
     request(t, "POST", f"/v1/messages?key={c}", headers=secret_headers, body=b"{}")
+    # join tokens live in the path (group-administration "Invite link tokens are secrets"): the edge masks them
+    token = (c.replace("kc-canary-", "kc_canary_") * 4)[:43]
+    request(t, "GET", f"/join/{token}")
+    request(t, "GET", f"/api/web/invite-links/{token}")
     text = ctx.logs()
     if not text.strip():
         return ["the edge's logs since the probes are empty: redaction cannot be proven"]
@@ -240,7 +318,9 @@ def log_redaction(ctx: Ctx) -> list[str]:
     if "/api/web/auth/callback" not in text and len(text.strip().splitlines()) < PROBES:
         return ["the edge's logs since the probes do not show the probe requests: redaction cannot be proven"]
     hits = [line for line in text.splitlines() if c in line]
-    return [f"edge log line contains a query string or credential: …{_around(line, c)}…" for line in hits[:5]]
+    out = [f"edge log line contains a query string or credential: …{_around(line, c)}…" for line in hits[:5]]
+    joins = [line for line in text.splitlines() if token in line]
+    return out + [f"edge log line contains a join token: …{_around(line, token)}…" for line in joins[:5]]
 
 
 def _around(line: str, needle: str, width: int = 100) -> str:
@@ -268,14 +348,39 @@ def exposed_ports(ctx: Ctx) -> list[str]:
     return out
 
 
+def event_stream(ctx: Ctx) -> list[str]:
+    """The edge passes event streams on as they are written: first comment within 5 s, no gap over 5 s."""
+    r, times, stop = comment_times(ctx.target, STREAM_PATH, STREAM_WAIT_S)
+    req = f"GET {STREAM_PATH}"
+    if r.status != 200:
+        return [_show("GET", STREAM_PATH, ctx.target.host, r) + ", want status 200 from keyconnect-api"]
+    if r.headers.get("content-encoding"):
+        enc = r.headers["content-encoding"]
+        return [
+            f"{req}: the event stream is compressed (Content-Encoding: {enc}): turn compression off for /api/app/events"
+        ]
+    if not r.headers.get("content-type", "").startswith("text/event-stream"):
+        return [f"{req}: got {r.headers.get('content-type') or 'no content type'}, want text/event-stream"]
+    if not times or times[0] > STREAM_WAIT_S:
+        return [f"{req}: no comment within {STREAM_WAIT_S:g} s. {BUFFERED}"]
+    gap = max((b - a for a, b in itertools.pairwise(times)), default=0.0)
+    if stop or gap > STREAM_WAIT_S:
+        why = stop or f"a gap of {gap:.1f} s"
+        return [f"{req}: comments stopped after {len(times)} ({why}); a proxy buffers or cuts the stream"]
+    return []
+
+
 CHECKS: tuple[tuple[str, Callable[[Ctx], list[str]]], ...] = (
     ("inference-allowlist", inference_allowlist),
     ("management-paths", management_paths),
     ("internal-paths", internal_paths),
     ("admin-gate", admin_gate),
+    ("admin-writes", admin_writes),
+    ("plugin-paths", plugin_paths),
     ("path-cleaning", path_cleaning),
     ("body-caps", body_caps),
     ("client-ip", client_ip),
     ("log-redaction", log_redaction),
     ("exposed-ports", exposed_ports),
+    ("event-stream", event_stream),
 )

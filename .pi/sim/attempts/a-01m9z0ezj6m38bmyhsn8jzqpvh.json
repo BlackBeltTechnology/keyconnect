@@ -1,0 +1,30 @@
+{
+  "schema": "sim/1",
+  "id": "a-01m9z0ezj6m38bmyhsn8jzqpvh",
+  "problemId": "p-46d53efae0af",
+  "problemName": "Change specs lag behind decisions and code",
+  "problemDescription": "Agents implement code and approve mock or scope decisions (scope cuts, layout approvals, behaviour changes) but leave the OpenSpec change's specs, design and tasks stale until the user asks, so artifacts contradict the code and mocks.",
+  "at": "2026-12-16T08:45:50.022Z",
+  "what": "Root AGENTS.md (OpenSpec section) gains an always-on rule: update the change's specs, design and tasks in the same step as every decision or code change (scope cut, mock approval, behaviour change), then run `openspec validate <change> --strict`; never defer.",
+  "files": [
+    "AGENTS.md"
+  ],
+  "rationale": "The only standing OpenSpec guidance covered scaffolding proposals, not keeping a live change in sync. Spec updates were batched or done on request, so in-session decisions (mock approvals, the Moyai un-gating, audit of refusals, the Route explainer layout) reached code and mocks before the specs, leaving stale requirements until the user said \"always update specs as we go\".",
+  "predicted": [
+    {
+      "kind": "oracle",
+      "value": "openspec validate group-admins-and-admin-plugin --strict"
+    }
+  ],
+  "provenance": {
+    "projectName": "keyconnect",
+    "cwdRel": ".",
+    "headSha": "66689c9cff81ce3bb4748c8119501b962d42db6b",
+    "branch": "develop",
+    "model": "cc/claude-opus-5-5",
+    "provider": "proxy",
+    "sessionId": "01a273e0-0cf8-7393-bf02-3698fba766d7"
+  },
+  "trust": "web-derived",
+  "backfilled": false
+}

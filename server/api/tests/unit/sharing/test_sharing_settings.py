@@ -86,3 +86,21 @@ async def test_owner_only_and_mirror_applies_on_next_request(api, world):
     head = await world.redis.hgetall(keys.account(account_id=str(a)))
     assert (head["sharing"], head["limit_pct"], head["leftovers"]) == ("0", "40", "0")
     assert int(await world.redis.get(keys.mirror_version())) >= 1
+
+
+async def test_partial_update_changes_only_the_sent_field(api, world):
+    """desktop-client "Settings save as you change them" (9.4): each control saves alone, so the route takes
+    partial bodies; a field left out keeps its stored value."""
+    a = await world.account("ben", limit_pct=60)
+    api.as_("ben")
+    url = f"/api/app/accounts/{a}/sharing"
+    assert (await api.put(url, json={"leftovers_enabled": True})).json() == {
+        "sharing_enabled": True,
+        "limit_pct": 60,
+        "leftovers_enabled": True,
+    }
+    assert (await api.put(url, json={"limit_pct": 70})).status_code == 200
+    assert (await api.put(url, json={"sharing_enabled": False})).status_code == 200
+    assert await _stored(world, a) == (False, 70, True)
+    assert (await api.put(url, json={})).status_code == 200  # nothing sent, nothing changed
+    assert await _stored(world, a) == (False, 70, True)

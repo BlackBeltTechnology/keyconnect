@@ -1,0 +1,23 @@
+/* Mockup stage for the quota-limit options. Tokens only (styles/tokens.css). */
+.cols { display: flex; flex-wrap: wrap; gap: var(--space-6); justify-content: center; align-items: flex-start; padding: var(--space-8) var(--space-4) var(--space-12); }
+.col { width: 380px; display: grid; gap: var(--space-3); align-content: start; }
+.col > header { display: grid; gap: var(--space-1); padding: 0 var(--space-1); }
+.col > header h2 { font-size: var(--text-lg); }
+.col > header .badge { justify-self: start; }
+[hidden] { display: none !important; }
+.why { font-size: var(--text-sm); color: var(--text-muted); display: grid; gap: var(--space-1); padding: var(--space-3); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); }
+.why b { color: var(--text); font-weight: var(--weight-medium); }
+.why a { color: var(--accent); }
+.pad-bar { padding: 0 var(--space-3) var(--space-3); }
+.pad-bar .hint + .bar { margin-top: var(--space-2); }
+.win-head { display: flex; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-2); }
+.win-head .room { font-variant-numeric: tabular-nums; }
+.win-head .room b { color: var(--text); font-weight: var(--weight-medium); }
+.first { color: var(--warn); }
+.topbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; padding: var(--space-2) var(--space-4); background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
+.topbar h1 { font-size: var(--text-md); flex: 1; }
+.rec { max-width: 1240px; margin: var(--space-6) auto 0; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); display: grid; gap: var(--space-2); font-size: var(--text-sm); }
+.rec h2 { font-size: var(--text-lg); }
+.rec ol { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); }
+.per { display: grid; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); }
+.dollar .bar { margin-top: var(--space-2); }

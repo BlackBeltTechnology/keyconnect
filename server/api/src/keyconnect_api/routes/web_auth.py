@@ -29,13 +29,16 @@ from redis.exceptions import RedisError
 
 from .. import auth
 from ..auth import web_csrf
+from ..db.models import User, WebSession
 from ..errors import ERROR_RESPONSES, Code, KeyConnectError, forbidden, unauthenticated, unavailable
-from ..security import gate, ratelimit, runtime, sessions
+from ..identity import service as identity_service
+from ..security import gate, ratelimit, runtime, second_check, sessions
 from ..security.oidc import GrantRejected, KeycloakUnavailable, TokenInvalid, Tokens
 
 router = APIRouter(tags=["web-auth"], responses=ERROR_RESPONSES)
 
 LOGIN_TTL_S = 600
+GATE_HINT_COOKIE = "__Host-kc-gate-who"  # which admin last signed in to the gate here (signed): picks the acr level
 BINDING_RE = re.compile(r"[A-Za-z0-9_-]{32}")  # secrets.token_urlsafe(24): only ids we issued key a record
 
 
@@ -94,8 +97,10 @@ async def start_login(
     return_to: str,
     host: str = "",
     step: str = "",
+    who: str = "",
     **extra: str,
 ) -> RedirectResponse:
+    """`who`: the person this sign-in is for, if known; the callback never signs in somebody else silently."""
     rt = runtime.get()
     await ratelimit.hit(rt, "logins", "all")  # bounds the login records in redis-kc (the ledger's instance)
     binding = request.cookies.get(sessions.LOGIN_COOKIE) or ""
@@ -116,6 +121,7 @@ async def start_login(
                     "return_to": return_to,
                     "host": host,
                     "step": step,  # "1": the gate's second-factor step-up (a second miss is refused)
+                    "who": who,
                     "created": created,
                     "wall": str(time.time()),  # real time, as Keycloak's auth_time (passkey offer)
                 },
@@ -182,34 +188,57 @@ async def finish_login(
     return Finished(claims, Tokens.from_response(body, now), data, int(others))
 
 
+async def _signed_in_before(rt: runtime.Runtime, request: Request) -> str:
+    """Whose website session this browser holds, also one that ended (signing out clears the cookie); else ""."""
+    sid = request.cookies.get(sessions.SESSION_COOKIE)
+    if not sid:
+        return ""
+    async with rt.db() as db:
+        row = await db.get(WebSession, sessions.id_hash(rt, sid))
+    return row.user_id if row is not None and row.kind == "web" else ""
+
+
 @router.get("/api/web/auth/login", response_class=RedirectResponse)
-async def login(request: Request, return_to: str = "/metrics") -> RedirectResponse:
-    """302 to Keycloak (Authorization Code + PKCE); `return_to` must be a same-site path."""
+async def login(request: Request, return_to: str = "/metrics", create: bool = False) -> RedirectResponse:
+    """302 to Keycloak (Authorization Code + PKCE); `return_to` must be a same-site path. `create`: Keycloak's
+    sign-up page instead of the sign-in form (`prompt=create`; the join page's "Create an account")."""
     rt = runtime.get()
     await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
     s = rt.settings
-    return await start_login(
-        request, "web", s.web_client_id, f"{s.origin}/api/web/auth/callback", safe_return(return_to)
-    )
+    extra = {"prompt": "create"} if create else {}
+    redirect_uri, who = f"{s.origin}/api/web/auth/callback", await _signed_in_before(rt, request)
+    return await start_login(request, "web", s.web_client_id, redirect_uri, safe_return(return_to), who=who, **extra)
 
 
 # Passkeys: right after a fresh browser sign-in (the password entered for this login, not a silent sign-in through
 # an earlier Keycloak session, e.g. the gate's) Keycloak offers to register one (application-initiated action,
 # "Not now" cancels it, `skip_if_exists` skips it for a user who has one). Only when fresh: for an older sign-in
-# Keycloak would ask for the password again first (the action's max_auth_age, 5 minutes).
+# Keycloak would ask for the password again first (the action's max_auth_age, 5 minutes). A sign-up counts as a fresh
+# sign-in: the realm's `keyconnect registration` flow records level 1 for the password just chosen.
 PASSKEY_ACTION = "webauthn-register-passwordless"
 PASSKEY_OFFER_WINDOW_S = 60
 
 
+async def _passkey_offer_due(rt: runtime.Runtime, user_id: str) -> bool:
+    """At most one offer per person in 30 days, in any browser; the redis-kc key expires by itself."""
+    key, ttl = keys.api_passkey_offered(user_id=user_id), keys.SPECS["api_passkey_offered"].ttl_s
+    try:
+        return bool(await rt.redis.set(key, "1", nx=True, ex=ttl))
+    except RedisError:
+        raise unavailable() from None
+
+
 @router.get("/api/web/auth/passkey", response_class=RedirectResponse)
 async def add_passkey(request: Request, return_to: str = "/metrics") -> RedirectResponse:
-    """302 to Keycloak's passkey registration (the web client's "Add a passkey"), then signed in to `return_to`."""
+    """The web client's "Add a passkey": a plain sign-in first (silent as a rule), so the callback knows that Keycloak's
+    browser session is this person's; then Keycloak's registration, then signed in to `return_to`."""
     rt = runtime.get()
     await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
     s = rt.settings
     redirect_uri = f"{s.origin}/api/web/auth/callback"
+    who = await _signed_in_before(rt, request)
     return await start_login(
-        request, "web", s.web_client_id, redirect_uri, safe_return(return_to), step="passkey", kc_action=PASSKEY_ACTION
+        request, "web", s.web_client_id, redirect_uri, safe_return(return_to), step="add-passkey", who=who
     )
 
 
@@ -230,22 +259,52 @@ async def callback(request: Request, state: str, code: str | None = None, error:
         # the login cookie cannot loop through Keycloak's SSO session); anonymous, so limited like `login`
         await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
         return await start_login(request, "web", s.web_client_id, redirect_uri, "/metrics", prompt="login")
-    claims = done.claims
-    await auth.resolve(str(claims["sub"]), "web", None)  # known (or synced now) and enabled, else 401
+    claims, sub, return_to = done.claims, str(done.claims["sub"]), safe_return(done.txn.get("return_to"))
+    # signed in during this login (auth_time in whole seconds), not silently through an earlier Keycloak session
+    fresh = float(claims.get("auth_time") or 0) >= float(done.txn.get("wall") or 0) - 1
+    if done.txn.get("who") not in (None, "", sub) and not fresh:
+        # Keycloak's one browser session is somebody else's now (e.g. they signed in through the desktop app): its form
+        # names them and offers another account. Whoever signs in there is the choice of the person at the screen.
+        return await start_login(request, "web", s.web_client_id, redirect_uri, return_to, prompt="login")
+    # D3: the user record is created or updated from `sub`, the verified email and the name; the first admin (D4).
+    # No group needed to sign in: the web client then shows "You need an invite" or "Your access is suspended".
+    await identity_service.membership().signed_in(
+        sub,
+        email=claims.get("email"),
+        email_verified=bool(claims.get("email_verified")),
+        name=claims.get("name"),
+        username=claims.get("preferred_username"),
+        first_admin_email=s.first_admin_email,
+    )
+    if done.txn.get("step") == "add-passkey":
+        return await start_login(
+            request,
+            "web",
+            s.web_client_id,
+            redirect_uri,
+            return_to,
+            step="passkey",
+            who=sub,
+            kc_action=PASSKEY_ACTION,
+        )
     if (
         done.txn.get("step") != "passkey"
         and request.headers.get("sec-fetch-mode") == "navigate"  # only a browser can register a passkey
         and time.time() - float(claims.get("auth_time") or 0) <= PASSKEY_OFFER_WINDOW_S
-        # signed in during this login (auth_time in whole seconds), not silently through an earlier session
-        and float(claims.get("auth_time") or 0) >= float(done.txn.get("wall") or 0) - 1
+        and fresh
+        # Keycloak asks for level 2 first when the user has an authenticator app (a code) or a passkey (once more, also
+        # right after a passkey sign-in; `skip_if_exists` is looked at later): no offer then
+        and not await second_check.has_second_check(rt, sub)
+        and await _passkey_offer_due(rt, sub)  # last: it marks the offer as made
     ):
         return await start_login(
             request,
             "web",
             s.web_client_id,
             redirect_uri,
-            safe_return(done.txn.get("return_to")),
+            return_to,
             step="passkey",
+            who=sub,
             kc_action=f"{PASSKEY_ACTION}:skip_if_exists",
         )
     async with rt.db() as db:
@@ -254,14 +313,14 @@ async def callback(request: Request, state: str, code: str | None = None, error:
             db,
             kind="web",
             host=s.main_host,
-            user_id=str(claims["sub"]),
+            user_id=sub,
             tokens=done.tokens,
             keycloak_sid=claims.get("sid"),
             auth_time=claims.get("auth_time"),
             acr=claims.get("acr"),
         )
         await db.commit()
-    resp = RedirectResponse(safe_return(done.txn.get("return_to")), 302)
+    resp = RedirectResponse(return_to, 302)
     set_cookie(resp, sessions.SESSION_COOKIE, sid, sessions.ABSOLUTE_S, "strict")
     finish_cookies(resp, done)  # kept while another tab's sign-in is pending
     return resp
@@ -296,15 +355,32 @@ def _gate_host(request: Request) -> str:
 
 
 @router.get("/api/web/auth/gate/login", response_class=RedirectResponse)
-async def gate_login(request: Request, rd: str = "/") -> RedirectResponse:
-    """Admin hosts: `max_age` 12 h and second-factor `acr` requested from Keycloak."""
+async def gate_login(request: Request, rd: str = "/", fresh: int = 0) -> RedirectResponse:
+    """Admin hosts: `max_age` 12 h; level 2 (`acr_values=mfa`) only when the admin this browser last signed in as
+    (signed hint cookie) has a recorded second check older than the period, else level 1 (one check). `fresh=1`:
+    `max_age` 0, a new sign-in now (the plugin's temporary-password actions need one younger than 15 minutes,
+    admin-plugin)."""
     rt = runtime.get()
     host = _gate_host(request)
     await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
-    return await _gate_authorize(request, host, safe_return(rd, "/"))
+    acr = gate.LEVEL_1_ACR
+    hinted = sessions.gate_hint_user(rt, request.cookies.get(GATE_HINT_COOKIE))
+    if hinted:
+        async with rt.db() as db:
+            user = await db.get(User, hinted)
+        if user is not None and not gate.within_period(rt.settings, user.second_check_at, await rt.now()):
+            acr = gate.GATE_ACR
+    return await _gate_authorize(request, host, safe_return(rd, "/"), acr=acr, max_age="0" if fresh else None)
 
 
-async def _gate_authorize(request: Request, host: str, return_to: str, step: str = "") -> RedirectResponse:
+async def _gate_authorize(
+    request: Request,
+    host: str,
+    return_to: str,
+    step: str = "",
+    acr: str = gate.GATE_ACR,
+    max_age: str | None = None,
+) -> RedirectResponse:
     s = runtime.get().settings
     redirect_uri = f"{gate.admin_origin(s, host)}/api/web/auth/gate/callback"
     return await start_login(
@@ -315,8 +391,8 @@ async def _gate_authorize(request: Request, host: str, return_to: str, step: str
         return_to,
         host=host,
         step=step,
-        max_age=str(gate.MAX_AUTH_AGE_S),
-        acr_values=gate.GATE_ACR,
+        max_age=max_age or str(gate.MAX_AUTH_AGE_S),
+        acr_values=acr,
     )
 
 
@@ -324,7 +400,9 @@ async def _gate_authorize(request: Request, host: str, return_to: str, step: str
 async def gate_callback(
     request: Request, state: str, code: str | None = None, error: str | None = None
 ) -> RedirectResponse:
-    """Issues the host-scoped gate session to an admin with a second factor and a sign-in within 12 h."""
+    """Issues the host-scoped gate session to a realm admin with a sign-in within 12 h and a second check within the
+    period: `acr` 2 now (recorded in `users.second_check_at`), or a level-1 sign-in while the record is younger than
+    `KEYCONNECT_ADMIN_CHECK_DAYS`. Otherwise one step-up round to Keycloak for level 2, then 403."""
     rt = runtime.get()
     s = rt.settings
     host = _gate_host(request)
@@ -343,17 +421,30 @@ async def gate_callback(
     claims, txn = done.claims, done.txn
     if txn.get("host") != host:
         raise unauthenticated("Sign-in expired, please try again")
-    if not gate.second_factor(claims.get("acr")):
-        if txn.get("step"):
-            raise forbidden("Admin sites need two-step verification")
-        # no session at level 1: back to Keycloak, which asks for the second factor (step-up, E3006)
-        return await _gate_authorize(request, host, safe_return(txn.get("return_to"), "/"), step="1")
     if time.time() - float(claims.get("auth_time") or 0) > gate.MAX_AUTH_AGE_S:
         raise unauthenticated("Please sign in again")
+    await identity_service.membership().signed_in(  # an OIDC sign-in like the web one (D3, D4)
+        str(claims["sub"]),
+        email=claims.get("email"),
+        email_verified=bool(claims.get("email_verified")),
+        name=claims.get("name"),
+        username=claims.get("preferred_username"),
+        first_admin_email=s.first_admin_email,
+    )
     who = await auth.resolve(str(claims["sub"]), "gate", None)
     if not who.is_admin:
         raise forbidden("Admin sites are for KeyConnect admins only")
+    level2, now = gate.second_factor(claims.get("acr")), await rt.now()
     async with rt.db() as db:
+        user = await db.get(User, who.user_id)
+        previous = user.second_check_at if user is not None else None
+        if not level2 and not gate.within_period(s, previous, now):
+            if txn.get("step"):
+                raise forbidden("Admin sites need two-step verification")
+            # second check due: back to Keycloak for level 2 (step-up, E3006); the sign-in itself is kept there
+            return await _gate_authorize(request, host, safe_return(txn.get("return_to"), "/"), step="1")
+        if level2 and user is not None:
+            user.second_check_at = sessions.dt(now)
         sid = await sessions.create(
             rt,
             db,
@@ -366,8 +457,11 @@ async def gate_callback(
             acr=claims.get("acr"),
         )
         await db.commit()
+    if level2:
+        await second_check.announce_if_new(rt, who.user_id, previous, now, gate.admin_origin(s, host))
     resp = RedirectResponse(safe_return(txn.get("return_to"), "/"), 302)
     set_cookie(resp, sessions.GATE_COOKIE, sid, sessions.GATE_S, "lax")
+    set_cookie(resp, GATE_HINT_COOKIE, sessions.gate_hint(rt, who.user_id), sessions.GATE_HINT_S, "lax")
     finish_cookies(resp, done)
     return resp
 

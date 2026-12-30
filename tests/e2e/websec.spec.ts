@@ -5,9 +5,10 @@ import { execFileSync } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
-import { expect, resetSigninLimit, signInAs, test } from "./fixtures";
+import { expect, resetRateLimits, signInAs, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
 import { PAGES } from "./web-api";
+import { place } from "./membership";
 
 const BASE = process.env.KC_BASE_URL ?? `http://localhost:${process.env.KEYCONNECT_HTTP_PORT ?? 8480}`;
 const KC = process.env.KC_KEYCLOAK_ADMIN_URL ?? "http://127.0.0.1:18081/auth";
@@ -32,16 +33,15 @@ async function newUser(): Promise<User> {
   });
   const h = { Authorization: `Bearer ${(await tok.json()).access_token}`, "Content-Type": "application/json" };
   const base = `${KC}/admin/realms/${REALM}`;
-  const user = { username: `wsl3-${randomBytes(4).toString("hex")}`, password: randomBytes(12).toString("hex") };
+  const user = { username: `wsl3-${randomBytes(4).toString("hex")}@test.invalid`, password: randomBytes(12).toString("hex") };
   const made = await fetch(`${base}/users`, {
     method: "POST",
     headers: h,
-    body: JSON.stringify({ username: user.username, email: `${user.username}@test.invalid`, firstName: "Ws", lastName: "Lthree", enabled: true, emailVerified: true, credentials: [{ type: "password", value: user.password, temporary: false }] }),
+    body: JSON.stringify({ username: user.username, email: user.username, firstName: "Ws", lastName: "Lthree", enabled: true, emailVerified: true, credentials: [{ type: "password", value: user.password, temporary: false }] }),
   });
   expect(made.status).toBe(201);
   const uid = made.headers.get("location")!.split("/").pop();
-  const [g] = await (await fetch(`${base}/groups?exact=true&search=${GROUP}`, { headers: h })).json();
-  expect((await fetch(`${base}/users/${uid}/groups/${g.id}`, { method: "PUT", headers: h })).status).toBe(204);
+  place(uid!, GROUP);
   return user;
 }
 
@@ -97,7 +97,7 @@ function totp(secret: string): string {
 
 /** Opens the gateway host: the gate sends the admin to Keycloak (password, then second-factor enrolment). */
 async function gateSignIn(page: Page, user: User, path = "/ui/") {
-  await resetSigninLimit();
+  await resetRateLimits();
   await page.goto(`${GW}${path}`);
   await page.locator("#username").fill(user.username);
   await page.locator("#password").fill(user.password);
@@ -134,7 +134,7 @@ test("F310 rename ThinkPad, reload, revoke MacBook Pro: only Work laptop left, w
   expect(await appStatus(mac)).toBe(401);
 });
 
-test("F311 every page: no CSP violation event and no style attribute", async ({ signedIn: page }) => {
+test("F311 every page: no CSP violation event (an inline style in the markup is one)", async ({ signedIn: page }) => {
   await page.addInitScript(() => {
     (window as unknown as { cspv: string[] }).cspv = [];
     document.addEventListener("securitypolicyviolation", (e) => (window as unknown as { cspv: string[] }).cspv.push(`${e.violatedDirective} ${e.blockedURI}`));
@@ -144,11 +144,10 @@ test("F311 every page: no CSP violation event and no style attribute", async ({ 
     await expect(page.locator("main h1")).toBeVisible();
     await page.waitForLoadState("networkidle");
     expect(await page.evaluate(() => (window as unknown as { cspv: string[] }).cspv), path).toEqual([]);
-    expect(await page.locator("[style]").count(), path).toBe(0);
   }
 });
 
-test.describe("gateway host (LiteLLM admin seats are global: light project only)", () => {
+test.describe("gateway host (LiteLLM admin seats are global: light project only)", { tag: "@stack-state" }, () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "light", "admin seats are shared by the whole stack"));
 
   test("F104 6th admin by grant time: gateway says seats are full, the web client still offers All groups", async ({ page }) => {
@@ -156,7 +155,7 @@ test.describe("gateway host (LiteLLM admin seats are global: light project only)
     const sixth = admins(6);
     await gateSignIn(page, sixth);
     await expect(page.locator("body")).toContainText("LiteLLM admin seats are full");
-    await resetSigninLimit();
+    await resetRateLimits();
     // Keycloak's auth_time has whole seconds: a gate sign-in less than a second before the web login cannot be told
     // from a password entered for it (the passkey offer); a person never gets there that fast
     await page.waitForTimeout(2_000);

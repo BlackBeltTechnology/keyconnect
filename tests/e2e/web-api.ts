@@ -9,7 +9,7 @@ import { createMock } from "../../server/web/src/api/mock.js";
 const ORIGIN = new URL(process.env.KC_BASE_URL ?? "http://localhost:8480").origin;
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'";
 export type Overrides = Record<string, unknown>;
-export const PAGES = ["/metrics", "/metrics/cost", "/metrics/performance", "/metrics/reliability", "/metrics/accounts", "/metrics/people", "/api-access", "/download"];
+export const PAGES = ["/metrics", "/metrics/performance", "/metrics/accounts", "/metrics/people", "/api-access", "/download"];
 
 export async function mockApi(page: Page, overrides: Overrides = {}) {
   const mock = createMock(overrides);

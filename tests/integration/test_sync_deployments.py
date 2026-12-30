@@ -1,5 +1,5 @@
 """L2: account deployments on the real LiteLLM (litellm-admin): kc_* metadata, admin disable through `kc_status`,
-admin delete detection, `/model/info` failure, foreign deployments, removed accounts stay removed.
+admin delete detection (recreated, paused by an admin), `/model/info` failure, foreign deployments.
 
 KeyConnect's side runs in the keyconnect-api container (`compose exec`): a "connect" writes the account row, an
 encrypted credential and the logged `/model/new` exactly like the connect flow (no provider round trip); the
@@ -8,7 +8,6 @@ the master key, outside KeyConnect's write log. Accounts are created with no kee
 """
 
 import json
-import time
 
 import httpx
 import pytest
@@ -207,9 +206,10 @@ print("ok")
     assert out["accounts"][aid][1] is False
 
 
-def test_two_of_ten_vanish_are_admin_deletes_failed_creation_retried(ana, litellm_admin, rkc):
-    """X137 (5.79): (a) 2 of 10 deleted -> removed by admin, no alert; (b) 11th /model/new 500 -> recreated.
-    X135 (5.77): the removed accounts get 0 `/model/new` and 0 refreshes over 2 more reconciles."""
+def test_two_of_ten_vanish_are_paused_by_an_admin_failed_creation_retried(ana, litellm_admin, rkc):
+    """X137 (5.79), never-sign-users-out D7: (a) 2 of 10 deleted -> recreated paused by an admin, never removed, no
+    alert, the login kept; (b) 11th /model/new 500 -> recreated. Later reconciles keep them paused and create nothing
+    more."""
     ids = connect(ana, n=10)
     (failed,) = connect(ana, fail=True)
     reconcile([*ids, failed], mode="isolate")
@@ -220,18 +220,18 @@ def test_two_of_ten_vanish_are_admin_deletes_failed_creation_retried(ana, litell
     settled(litellm_admin, lambda m: all(dep_id(a) not in m for a in ids[:2]))
     out = reconcile([*ids, failed])
     for aid in ids[:2]:
-        assert out["accounts"][aid][0] == "removed" and out["accounts"][aid][2] is True
-        assert rkc.hget(f"kc:acct:{aid}", "status") == "removed"
+        assert out["accounts"][aid] == ["paused", True, False, "admin"]
+        assert rkc.hget(f"kc:acct:{aid}", "status") == "paused"
     assert all(out["accounts"][a][2] is False for a in [*ids[2:], failed])
     assert not {a for a in set(out["alerts"]) - alerts_before if a == "deployments_vanished"}
+    settled(litellm_admin, lambda m: all(dep_id(a) in m for a in ids[:2]))
     news = out["news"]
-    time.sleep(12)  # > 2 refresh-runner ticks
     out2 = reconcile([*ids, failed])
     out3 = reconcile([*ids, failed])
     for aid in ids[:2]:
-        assert out3["news"][aid] == news[aid] == 1
+        assert out3["news"][aid] == news[aid] == 2  # the connect and the one recreation
         assert out3["creds"][aid] == out["creds"][aid] == out2["creds"][aid]
-        assert dep_id(aid) not in live(litellm_admin)
+        assert out3["accounts"][aid][:2] == ["paused", True]
 
 
 def test_model_info_500_marks_nothing_removed(ana, litellm_admin):
@@ -281,3 +281,16 @@ def test_foreign_team_and_deployment_are_disabled(ana, kc, rkc, litellm_admin, f
         assert fake.requests() == []
     finally:
         litellm_admin["a"].post("/model/delete", json={"id": "rogue-dep"})
+
+
+def test_hand_edited_timeout_is_set_back(ana, litellm_admin):
+    """Design D28 / litellm-admin "Route settings written into account deployments": a hand `/model/update` of
+    `timeout` is restored by the reconcile pass (`deployment.restore_params`). Not run before the 7.1 gate."""
+    (aid,) = connect(ana)
+    litellm_admin["a"].post(
+        "/model/update", json={"model_info": {"id": dep_id(aid)}, "litellm_params": {"timeout": 45}}
+    ).raise_for_status()
+    settled(litellm_admin, lambda m: m[dep_id(aid)]["litellm_params"].get("timeout") == 45)
+    out = reconcile([aid])
+    assert ["deployment.restore_params", str(aid)] in out["audits"]
+    settled(litellm_admin, lambda m: m[dep_id(aid)]["litellm_params"].get("timeout") in (None, 600))

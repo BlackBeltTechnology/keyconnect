@@ -35,6 +35,12 @@ required = true
 secret = true
 doc = "LiteLLM master key"
 
+[settings.LITELLM_SALT_KEY]
+required = true
+secret = true
+doc = "LiteLLM's salt key; deploy derives KC_PLUGIN_AUTH_KEY from it, the keyconnect-api container gets only that"
+missing_hint = "Upgrading an existing install: set LITELLM_SALT_KEY in .env to the value of LITELLM_MASTER_KEY (copy that line's value). Until now LiteLLM encrypted the credentials it stores with the master key, because no salt key was set; any other value leaves them unreadable. A new install: a random value (openssl rand -hex 32), never changed later."
+
 [settings.KEYCLOAK_WEB_CLIENT_SECRET]
 required = true
 secret = true
@@ -45,20 +51,10 @@ required = true
 secret = true
 doc = "Client secret kc-gate"
 
-[settings.KEYCLOAK_SYNC_CLIENT_SECRET]
-required = true
-secret = true
-doc = "Client secret kc-sync"
-
 [settings.KEYCLOAK_SESSIONS_CLIENT_SECRET]
 required = true
 secret = true
 doc = "Client secret kc-sessions"
-
-[settings.KEYCONNECT_EVENTS_HMAC_SECRET]
-required = true
-secret = true
-doc = "Signs Keycloak events sent to keyconnect-api"
 
 [settings.KEYCONNECT_SESSION_SECRET]
 required = true
@@ -98,7 +94,7 @@ doc = "Operator alerts; empty = logged only"
 
 [settings.KEYCONNECT_CONFIG_DIR]
 default = ""
-doc = "Directory with config.yaml (relative to the setup); empty = built-in defaults"
+doc = "Directory with seed.yaml (settings of a new server, read until its first group exists) and config.yaml (relative to the setup); empty = built-in defaults"
 
 [settings.KEYCONNECT_COMPOSE_PROJECT]
 required = true
@@ -112,13 +108,51 @@ doc = "URL users open: scheme://host[:port]"
 default = "auto"
 doc = "auto (ACME), internal (Caddy's local CA) or off (a front proxy ends TLS)"
 
+[settings.KEYCLOAK_SMTP_HOST]
+default = ""
+doc = "Optional SMTP server for KeyConnect's security notices; empty = no mail is sent"
+
+[settings.KEYCLOAK_SMTP_PORT]
+default = "587"
+doc = "SMTP port"
+
+[settings.KEYCLOAK_SMTP_FROM]
+default = ""
+doc = "Sender address of the notices"
+
+[settings.KEYCLOAK_SMTP_AUTH]
+default = "false"
+doc = "SMTP authentication with KEYCLOAK_SMTP_USER/KEYCLOAK_SMTP_PASSWORD (true|false)"
+
+[settings.KEYCLOAK_SMTP_USER]
+default = ""
+doc = "SMTP user; empty = no SMTP authentication"
+
+[settings.KEYCLOAK_SMTP_PASSWORD]
+default = ""
+secret = true
+doc = "SMTP password"
+
+[settings.KEYCLOAK_SMTP_STARTTLS]
+default = "true"
+doc = "STARTTLS on the SMTP connection (true|false)"
+
+[settings.KEYCLOAK_SMTP_SSL]
+default = "false"
+doc = "Implicit TLS (SMTPS) instead of STARTTLS (true|false)"
+
+[settings.KEYCONNECT_FIRST_ADMIN_EMAIL]
+default = ""
+doc = "While no active realm admin exists, the first sign-in with this confirmed email (jobs admin-password) becomes realm admin"
+warn_empty = "nobody can become the first realm admin of a fresh install (or after every admin is gone)"
+
+[settings.KEYCONNECT_ADMIN_CHECK_DAYS]
+default = "30"
+doc = "Realm admins confirm a second check (passkey or authenticator code) on the LiteLLM admin site at most once per this many days (1..90)"
+
 [settings.KEYCONNECT_LITELLM_ADMIN_HOST]
 default = ""
 doc = "LiteLLM admin host; empty = gateway.<public host>"
-
-[settings.KEYCONNECT_KC_ADMIN_HOST]
-default = ""
-doc = "Keycloak admin host; empty = kcadmin.<public host>"
 
 [hooks]
 preflight = "hooks/preflight"

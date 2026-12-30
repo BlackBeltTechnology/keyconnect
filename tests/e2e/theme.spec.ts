@@ -2,7 +2,7 @@
 // Runs once per theme project (light, dark, contrast). Its realms are created here through the admin REST API
 // (idempotent; users are recreated per project so the projects never share state).
 import type { Page, Request } from "@playwright/test";
-import { expect, expectAccessible, resetSigninLimit, skipPasskeyOffer, test } from "./fixtures";
+import { expect, expectAccessible, resetRateLimits, skipPasskeyOffer, test } from "./fixtures";
 import { admin, ensureRealm, loginUrl, PASSWORD, recreateUser, totp } from "./keycloak-admin";
 
 const REALM = "kc-theme";
@@ -19,7 +19,7 @@ async function signIn(page: Page, username: string, password: string) {
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-const user = (base: string, project: string) => `${base}-${project}`;
+const user = (base: string, project: string) => `${base}-${project}@example.com`;
 
 test.beforeAll(async ({}, info) => {
   const api = await admin();
@@ -89,9 +89,28 @@ test("panels stack on small screens (10.4)", async ({ page }) => {
   expect(Math.abs(brand!.x - form!.x)).toBeLessThan(1);
 });
 
+test("Use a passkey shows without scrolling: small windows and phones", async ({ page }) => {
+  for (const [width, height] of [[860, 790], [390, 664], [375, 667]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(webLogin);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use a passkey" })).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.KC_SHOTS) await page.screenshot({ path: `${process.env.KC_SHOTS}/${test.info().project.name}-sign-in-${width}.png` });
+  }
+});
+
+test("sign up: the password rules show before any error, and every field is marked as required", async ({ page }) => {
+  await page.goto(`${webLogin}&create=1`);
+  await expect(page.locator("#kc-page-title")).toHaveText("Create your account");
+  await expect(page.locator("#password")).toHaveAccessibleDescription("At least 8 characters, and not your email address.");
+  for (const id of ["email", "password", "password-confirm"]) await expect(page.locator(`label[for="${id}"]`)).toContainText("*");
+  await expectAccessible(page);
+});
+
 test("wrong password: same alert for a known and an unknown email, focus on password (11.43)", async ({ page }, info) => {
   await page.goto(loginUrl(REALM));
-  await signIn(page, `${user("ana", info.project.name)}@example.com`, "not-the-password");
+  await signIn(page, user("ana", info.project.name), "not-the-password");
   const alert = page.getByRole("alert");
   await expect(alert).toHaveText(WRONG);
   await expect(page.getByLabel("Password", { exact: true })).toBeFocused();
@@ -103,7 +122,7 @@ test("wrong password: same alert for a known and an unknown email, focus on pass
   await expect(alert).toHaveText(WRONG);
   await expect(page.getByLabel("Password", { exact: true })).toBeFocused();
   const unknown = await page.locator(".lg-card").innerText();
-  expect(unknown.replace("nobody-here@example.com", "")).toBe(known.replace(`${user("ana", info.project.name)}@example.com`, ""));
+  expect(unknown.replace("nobody-here@example.com", "")).toBe(known.replace(user("ana", info.project.name), ""));
 });
 
 test("missing field: alert and focus on the email field (10.4)", async ({ page }) => {
@@ -157,7 +176,7 @@ test("passwords go only to Keycloak under /auth during sign-in and password rese
   const page = await context.newPage();
   // the real path: the web BFF starts the login in the keyconnect realm and ends in the web client
   const inWebClient = (u: URL) => u.pathname === "/metrics";
-  await resetSigninLimit();
+  await resetRateLimits();
   await page.goto(webLogin);
   await signIn(page, user("canary", info.project.name), PASSWORD);
   await page.getByLabel("New Password").fill(CANARY);
@@ -167,7 +186,7 @@ test("passwords go only to Keycloak under /auth during sign-in and password rese
   await page.waitForURL(inWebClient);
   const again = await (await browser.newContext()).newPage();
   again.context().on("request", (r) => seen.push(r));
-  await resetSigninLimit();
+  await resetRateLimits();
   await again.goto(webLogin);
   await signIn(again, user("canary", info.project.name), CANARY);
   await skipPasskeyOffer(again);

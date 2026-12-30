@@ -86,7 +86,7 @@ user = _spec(
     "api (WP-sync)",
     "strategy, hooks, api",
     True,
-    "group_id ('' unless exactly one group), group_state one|none|many, enabled 0|1, is_admin 0|1.",
+    "group_id (home group, '' without one), group_state one|none, enabled 0|1 (0 = suspended), is_admin 0|1.",
 )
 group_members = _spec(
     "group_members",
@@ -130,7 +130,20 @@ account = _spec(
     "deployment_id, token_expires_ms, sharing 0|1, limit_pct, leftovers 0|1, weekly_budget_usd, parallel_limit, "
     "quota_headers (provider definition `quota.headers`, e.g. anthropic_unified|codex; absent = none), "
     "request_allowance (subscription_requests: monthly requests), multipliers (JSON bare model id -> request "
-    "multiplier, provider definition `quota.multipliers`).",
+    "multiplier, provider definition `quota.multipliers`), shared_all 1 = a provider shared with all groups (D18: "
+    "owner and group empty, caps in `shared_caps`).",
+)
+shared_caps = _spec(
+    "shared_caps",
+    "kc:acct:{account_id}:caps",
+    H,
+    None,
+    "api (WP-accounts)",
+    "strategy, api",
+    True,
+    "Provider shared with all groups (D18): group id -> effective cap, percent of the weekly budget (a key) or of each "
+    "limit window (a sign-in, D30). The same groups "
+    "list the account in `group_accounts` (explicit, never a wildcard); a group not here is not served.",
 )
 account_models = _spec(
     "account_models",
@@ -223,7 +236,8 @@ attribution = _spec(
     "hooks",
     "api (WP-kpi)",
     False,
-    "Estimated window percent per source in this window: fields `own`, `spare:<user_id>`, `gift:<gift_id>`.",
+    "Estimated window percent per source in this window: fields `own`, `spare:<user_id>`, `gift:<gift_id>`, "
+    "`shared:<group_id>` (a sign-in shared with all groups: its cap is checked against it).",
 )
 pace = _spec(
     "pace",
@@ -244,6 +258,17 @@ spend = _spec(
     "strategy, api (WP-kpi)",
     False,
     "Rolling 7-day settled spend: member `<request_id>|<usd>`, score ts_ms; trimmed past 7 days.",
+)
+shared_spend = _spec(
+    "shared_spend",
+    "kc:sharedspend:{account_id}:{group_id}",
+    KeyType.ZSET,
+    8 * 86400,
+    "hooks",
+    "strategy, api",
+    False,
+    "A group's spend on a provider shared with all groups (lane `shared:<group>`) in the rolling 7 days, same shape "
+    "as `spend`; checked against the group's cap.",
 )
 gift_spend = _spec(
     "gift_spend",
@@ -477,6 +502,16 @@ api_dup_attempts = _spec(
     False,
     "Duplicate provider-account answers in the rolling hour (6th = 429).",
 )
+api_passkey_offered = _spec(
+    "api_passkey_offered",
+    "kc:api:passkeyoffered:{user_id}",
+    KeyType.STRING,
+    30 * 86400,
+    "api (WP-websec)",
+    "api",
+    False,
+    "SET NX EX 30 days when the web sign-in offers a passkey: taken = no offer (lost: one offer too early).",
+)
 api_logout_jti = _spec(
     "api_logout_jti",
     "kc:api:logoutjti:{jti}",
@@ -517,6 +552,27 @@ cfg_compat = _spec(
     "hooks (deployment pre-call)",
     True,
     "JSON of the validated `compat.claudeCode` (enabled, identity, version, headers); missing = defaults (on).",
+)
+cfg_short_names = _spec(
+    "cfg_short_names",
+    "kc:cfg:short_names",
+    KeyType.STRING,
+    None,
+    "api (plugin Models page)",
+    "hooks (pre-call)",
+    True,
+    'JSON {short name: provider-prefixed model id} set by realm admins (admin-plugin "Models page").',
+)
+cfg_model_settings = _spec(
+    "cfg_model_settings",
+    "kc:cfg:model_settings",
+    KeyType.STRING,
+    None,
+    "api (plugin Models page)",
+    "hooks (pre-call)",
+    True,
+    'JSON {model id: {timeout, stream_timeout}} in seconds, set by realm admins (admin-plugin "Connection settings per '
+    'model and per route"); no secrets.',
 )
 test_clock = _spec(
     "test_clock",
@@ -576,13 +632,14 @@ OPS: dict[str, OpSpec] = {
             "spend",
             "gift_spend",
             "cost_history",
+            "shared_spend",
         ),
         ("request_id", "now_ms", "cost_pct", "cost_usd", "weighted_tokens", "list_usd"),
         "1 settled | 0 unknown (runs once per litellm_call_id)",
         "hooks (success)",
     ),
     "kc_actual_cost": OpSpec(
-        ("spend", "gift_spend"),
+        ("spend", "gift_spend", "shared_spend"),
         ("request_id", "usd"),
         "1 replaced | 0 unchanged (no settled spend, or same cost); the actual cost replaces the list price",
         "hooks (actual cost reported after settle)",
@@ -616,11 +673,12 @@ OPS: dict[str, OpSpec] = {
     "kc_pin": OpSpec(("pin", "account_pins"), ("account_id", "model", "now_ms", "ttl_ms"), "1 set", "strategy"),
     "kc_unpin": OpSpec(("pin", "account_pins"), (), "1 removed | 0 none", "strategy"),
     "kc_view": OpSpec(
-        ("group_accounts", "queue", "pin", "cost_history"),
-        ("now_ms", "active_ms", "week_ms", "dollar_plans", "deployment_ids..."),
+        ("group_accounts", "queue", "pin", "cost_history", "group_rules"),
+        ("now_ms", "active_ms", "week_ms", "dollar_plans", "group_id", "deployment_ids..."),
         "read only: the routing view (queue, pinned account, cost history, every group account on a candidate "
-        "deployment with its windows, gifts, holds, active set, pins and, for dollar plans, 7-day spend) in one "
-        "round trip",
+        "deployment with its windows, gifts, holds, active set, pins and, for dollar plans, 7-day spend; for a "
+        "provider shared with all groups the caller's group cap, 7-day group spend and its oldest entry; and the "
+        "group's rules JSON for its spare order) in one round trip",
         "strategy (state.load)",
     ),
     "kc_mirror_apply": OpSpec(

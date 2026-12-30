@@ -1,13 +1,15 @@
 """L2 audit retention: the keyconnect-api role cannot TRUNCATE or DELETE `audit_events`; only the purge role (made
 by the backup job's `purge`) deletes, and only rows older than 1 year.
 
-Tasks 10.71 (X322), 10.72 (X323: a Keycloak console change is audited with the acting admin).
+Tasks 10.71 (X322), 10.72 (X323: a membership change is audited with its actor; Keycloak's console changes
+nothing in KeyConnect since keyconnect-owns-membership).
 """
 
 import json
 import subprocess
 
-from kcstack import COMPOSE, KEYCLOAK_ADMIN, ROOT, wait_until
+import kcmembership as members
+from kcstack import COMPOSE, ROOT
 from test_sync_events import full_sync, kc, mirror_group, new_group, new_user, rkc  # noqa: F401 (fixtures)
 
 
@@ -86,35 +88,23 @@ def test_purge_role_deletes_only_rows_older_than_one_year(stack):
 def membership_rows(uid: str) -> list[dict]:
     out = psql(
         "select coalesce(json_agg(json_build_object('actor', actor, 'source', source, 'before', before,"
-        f" 'after', after) order by id), '[]') from audit_events where action = 'membership.change'"
+        f" 'after', after) order by id), '[]') from audit_events where action = 'membership.home'"
         f" and object_id = '{uid}'"
     )
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout.strip())
 
 
-def admin_user_id(kc, stack) -> str:  # noqa: F811
-    """The acting admin (bootstrap admin, master realm): Keycloak's `authDetails.userId` of its admin events."""
-    name = stack.get("KC_BOOTSTRAP_ADMIN_USERNAME", "bootstrap-admin")
-    r = kc.get(f"{KEYCLOAK_ADMIN}/admin/realms/master/users", params={"username": name, "exact": "true"})
-    r.raise_for_status()
-    return r.json()[0]["id"]
-
-
-def test_console_group_add_is_audited_with_the_admin(stack, kc, rkc):  # noqa: F811
-    """X323: an admin adds Ben to "data" in the Keycloak console -> 1 row: actor = that admin, before/after group,
-    source keycloak."""
-    admin_id = admin_user_id(kc, stack)
+def test_home_group_change_is_audited_with_actor_source_before_after(stack, kc, rkc):  # noqa: F811
+    """X323 / membership "Membership writes are authorized and audited": one row for setting Ben's home group, with
+    the actor and source of the change (here the operator CLI) and before/after."""
     data = new_group(kc, "data")
     ben = new_user(kc, "ben")
-    full_sync()  # Ben known without a group (a user creation sends no event)
     known = len(membership_rows(ben))
-    kc.put(f"/users/{ben}/groups/{data}").raise_for_status()
-    assert wait_until(lambda: mirror_group(rkc, ben) == ("one", data), 15)
-    assert wait_until(lambda: len(membership_rows(ben)) > known, 15)
+    members.join(ben, data)
+    assert mirror_group(rkc, ben) == ("one", data)
     rows = membership_rows(ben)[known:]
-    assert len(rows) == 1, rows  # exactly one row for the group add
+    assert len(rows) == 1, rows  # exactly one row for the change
     row = rows[0]
-    assert (row["actor"], row["source"]) == (admin_id, "keycloak")
-    assert ((row["before"] or {}).get("group_id"), row["after"]["group_id"]) == (None, data)
-    assert row["after"]["group_state"] == "one"
+    assert (row["actor"], row["source"]) == ("cli", "cli")
+    assert ((row["before"] or {}).get("home_group"), row["after"]["home_group"]) == (None, data)

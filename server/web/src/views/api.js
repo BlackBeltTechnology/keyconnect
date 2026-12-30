@@ -1,7 +1,7 @@
 // "API access": the one place tools connect. Endpoint, personal API keys, copy-only setup snippets per tool.
 // KeyConnect never writes tool config files; tools that read /v1/models stay current (pi's models.json is a fixed list the user fills in, unless the KeyConnect pi package is used). Ported from mockups/web/js/views/api.js.
 import { html } from "../lib/html.js";
-import { icon, button, panel, pageHead, table, copyable, copyButton, badge, alert, segmented, skeletonPanels, errorState, modal, field, input, updatedNote } from "../components/ui.js";
+import { icon, button, panel, pageHead, table, copyable, copyButton, badge, quiet, alert, segmented, skeletonPanels, errorState, modal, field, input, updatedNote } from "../components/ui.js";
 import { api } from "../api/client.js";
 import { state, render, load as reload, toast, openOverlay, closeOverlay, ago } from "../app.js";
 
@@ -10,7 +10,7 @@ export function toolSnippets(server) {
   const base = `${server}/v1`;
   return {
     pi: { name: "pi", where: "Your shell: install the KeyConnect pi package", code: "pi install npm:@blackbelt-technology/pi-keyconnect",
-      login: `Then sign in with /login keyconnect → "KeyConnect": enter the server address ${base} and a key from this page.`,
+      login: `Then sign in with /login keyconnect → "KeyConnect": enter the server address ${base}, then pick "Sign in with the browser" (approve it on the page pi shows; pi gets its own key) or "Paste an API key" from this page.`,
       env: { where: "Or set KEYCONNECT_BASE_URL and KEYCONNECT_API_KEY instead.", code: `export KEYCONNECT_BASE_URL=${base}
 export KEYCONNECT_API_KEY=<your key>` },
       manual: { where: "~/.pi/agent/models.json. Fill in `models` with the ids you want from GET /v1/models; the two below are examples", code: `{
@@ -39,7 +39,7 @@ client.responses.create(model="anthropic/claude-sonnet-4-5", input="Hello")` },
 
 const snippetBlock = (where, code) => html`<div class="stack gap-2"><div class="row-between"><span class="faint text-sm">${icon("file-text", "icon-sm")} ${where}</span>
         ${copyButton({ text: code, label: "Copy" })}</div>
-        <pre class="code">${code}</pre></div>`;
+        <pre class="code" tabindex="0">${code}</pre></div>`;
 
 export const serverOf = (access) => access.base_url.replace(/\/v1\/?$/, "");
 
@@ -51,7 +51,7 @@ export const load = async () => {
 const families = (list) => list.join(", ").replace(/, ([^,]*)$/, " and $1");
 
 export const view = ({ page }) => {
-  const h = pageHead({ title: "API access", desc: "Every tool connects to KeyConnect like any other provider: one address, your own key. OpenAI and Anthropic formats both work.",
+  const h = pageHead({ title: "API access", desc: "One address and your own key for every tool, in OpenAI or Anthropic format.",
     actions: html`${updatedNote(page)}${button({ label: "New key", icon: "plus", variant: "primary", action: "api-new-key" })}` });
   if (page.status === "loading") return html`${h}${skeletonPanels(2)}`;
   if (page.status === "error") return html`${h}${panel({ body: errorState({}) })}`;
@@ -62,15 +62,16 @@ export const view = ({ page }) => {
   const t = state.ui.tool || "pi"; const tool = tools[t];
   return html`${h}
   <div class="stack-lg">
+    ${access.has_models === false ? alert({ tone: "warn", title: "No models yet", body: "Connect an account in the desktop app, or ask your group to share one.", actions: html`<a class="btn btn-sm" href="/download">Get the desktop app</a>` }) : ""}
     ${panel({ title: "Endpoint", icon: "plug", body: html`<div class="stack">${copyable(access.base_url, "Copy base URL")}
       <p class="faint text-sm">Register it as <b>OpenAI Responses</b> for every model${fams.length ? ` except ${families(fams)}` : ""}. Claude keeps its thinking between turns, and tool calls work the same for all models. Claude Code uses the Anthropic setting below instead.</p>
       ${fams.length ? html`<ul class="text-sm">${fams.map((x) => html`<li>Use chat completions for ${x}.</li>`)}</ul>` : ""}
       <p class="faint text-sm">The model list at <code>GET /v1/models</code> is served by KeyConnect with provider-prefixed ids such as <code>anthropic/claude-sonnet-4-5</code>. A bare id works when exactly one provider has it. The list follows your group's accounts and new releases within the hour, so tools that read it stay current on their own. pi does not read it unless you use the KeyConnect pi package: its <code>models.json</code> lists models by hand, so add new ids there yourself.</p></div>` })}
     ${panel({ title: "Your API keys", sub: "Shown once when created. Revoking deletes a key you no longer use.", icon: "key", flush: true, body: table({ caption: "Your API keys", columns: [
       { label: "Name", key: "name" }, { label: "Key", render: (k) => html`<code>${k.prefix}…</code>` }, { label: "Models", key: "models" },
-      { label: "Last used", render: (k) => (k.last_used_at ? ago(k.last_used_at) : "Never") },
-      { label: "Status", render: (k) => (k.status === "suspended" ? badge("Suspended", "warn", "clock") : badge("Active", "ok", "circle-check")) },
-      { label: "", align: "right", render: (k) => button({ label: "Revoke", size: "sm", variant: "ghost", action: "api-revoke", attrs: `data-id="${k.id}"` }) },
+      { label: "Last used", filter: "date", value: (k) => (k.last_used_at ? Date.parse(k.last_used_at) : null), render: (k) => (k.last_used_at ? ago(k.last_used_at) : "Never") },
+      { label: "Status", filter: "choice", value: (k) => (k.status === "suspended" ? "Suspended" : "Active"), render: (k) => (k.status === "suspended" ? badge("Suspended", "warn", "clock") : quiet("Active")) },
+      { label: "", align: "right", render: (k) => button({ label: "Revoke", size: "sm", variant: "ghost-danger", action: "api-revoke", attrs: `data-id="${k.id}"` }) },
     ], rows: keys }) })}
     ${panel({ title: "Set up a tool", sub: "Copy this into the tool yourself. KeyConnect never edits files on your computer.", icon: "terminal-2", body: html`<div class="stack-lg">
       ${segmented(Object.entries(tools).map(([id, x]) => ({ id, label: x.name })), t, "api-tool", "Tool")}

@@ -1,0 +1,6 @@
+# Minimum rollback version: the oldest release whose keyconnect-api runs on the schema of this release. Read by
+# .github/scripts/previous-api-compat.sh (an older previous release is not started on the new schema) and by
+# rollback_notes.py (rollback from an older release = restore the pre-upgrade backup). Raise it only in the release
+# that ships a contract step.
+# 0.5.0: membership moved from Keycloak into KeyConnect (migration 0006 drops the columns 0.4 reads).
+0.5.0

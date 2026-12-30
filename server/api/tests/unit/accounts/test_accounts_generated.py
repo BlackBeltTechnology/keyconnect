@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 import pytest
-from keyconnect_api.accounts import definitions, generated, logins
+from keyconnect_api.accounts import connect_form, definitions, generated, logins
 from keyconnect_api.catalog import served
 from keyconnect_api.db.models import Account, AccountCredential
 from keyconnect_api.errors import KeyConnectError
@@ -90,6 +90,18 @@ def test_models_url_only_for_a_known_public_openai_compatible_endpoint():
     assert GEN["ollama"].models is None and GEN["bedrock"].models is None
     assert GEN["custom_openai"].models_from_base and GEN["hosted_vllm"].models_from_base
     assert not GEN["ollama"].models_from_base and not GEN["groq"].models_from_base
+
+
+def test_own_servers_without_a_catalog_price_ask_for_one():
+    """The endpoint is the person's own and the catalog prices none of its models: both prices, required."""
+    gen = generated.generate(SNAP, MD, HAND, {"ollama", "azure", "groq"})
+    for pid in ("custom_openai", "hosted_vllm", "lm_studio"):
+        fields = {f.name: f for f in gen[pid].form}
+        assert fields["input_price_per_1m"].label == "Input price, $ per 1M tokens", pid
+        assert fields["output_price_per_1m"].label == "Output price, $ per 1M tokens"
+        assert all(f.required and f.hint for n, f in fields.items() if n.endswith("_per_1m"))
+    for pid in ("ollama", "azure", "groq", "bedrock"):  # priced by the catalog, or the provider's own endpoint
+        assert "input_price_per_1m" not in names(gen[pid]), pid
 
 
 def test_generator_is_pure():
@@ -243,6 +255,9 @@ async def test_sagemaker_account_serves_its_endpoint(stored, fake_litellm):
 
 async def test_user_base_url_policy(stored, fake_litellm):
     """https + public only; private / http only when allowlisted; the deployment is marked for the request check."""
+    import httpx
+
+    stored.base_transport = httpx.MockTransport(lambda _: httpx.Response(200))
     with pytest.raises(KeyConnectError, match="API Base can't be used"):
         await logins.connect_api_key(
             stored, "ben", "g-platform", "ollama", {"api_base": "http://10.0.0.5:11434"}, 5, None
@@ -318,3 +333,132 @@ async def test_no_catalog_model_lists_the_entered_endpoints_models(stored, fake_
     probe = next(b for p, b in fake_litellm.calls if p == "/health/test_connection")  # checked on a listed model
     assert probe["litellm_params"]["model"] == "hosted_vllm/llama-3.3-70b"
     assert probe["litellm_params"]["api_base"] == "http://10.0.0.7:8000/v1"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [(404, "text/plain", b"not found"), (200, "text/html", b"<html>Welcome</html>"), (200, "text/plain", b'{"ok": 1}')],
+)
+async def test_entered_address_that_is_no_model_api_is_refused(stored, fake_litellm, answer):
+    import httpx
+
+    status, kind, body = answer
+    stored.base_transport = httpx.MockTransport(
+        lambda _: httpx.Response(status, content=body, headers={"content-type": kind})
+    )
+    stored.base_hosts = lambda: ["10.0.0.0/24"]
+    vals = {"api_base": "http://10.0.0.7:8000/nothing", "api_key": "local-key"}
+    with pytest.raises(KeyConnectError, match="No model list at this address") as e:
+        await logins.connect_api_key(stored, "ben", "g-platform", "hosted_vllm", vals, 5, None)
+    assert e.value.status == 400 and not fake_litellm.deployments
+
+
+async def test_entered_address_refusing_the_key(stored, fake_litellm):
+    import httpx
+
+    stored.base_transport = httpx.MockTransport(lambda _: httpx.Response(401, json={"error": "bad key"}))
+    stored.base_hosts = lambda: ["10.0.0.0/24"]
+    vals = {"api_base": "http://10.0.0.7:8000/v1", "api_key": "wrong"}
+    with pytest.raises(KeyConnectError, match="These details were not accepted by"):
+        await logins.connect_api_key(stored, "ben", "g-platform", "hosted_vllm", vals, 5, None)
+    assert not fake_litellm.deployments
+
+
+@pytest.fixture
+async def own(stored):
+    """`hosted_vllm` asks for a price, `groq` has a catalog; both reach a server in the allowed network."""
+    async with stored.sessions() as s, s.begin():
+        await definitions.sync_generated(s, generated.generate(SNAP, MD, HAND, {"groq", "moonshot"}))
+    stored.base_hosts = lambda: ["10.0.0.0/24"]
+    return stored
+
+
+OWN = {"api_base": "http://10.0.0.7:8000/v1", "input_price_per_1m": "0.5", "output_price_per_1m": "0"}
+
+
+async def test_entered_price_reaches_the_deployment(own, fake_litellm):
+    import httpx
+
+    own.base_transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"data": [{"id": "qwen3"}]}))
+    a = await logins.connect_api_key(own, "ben", "g-platform", "hosted_vllm", OWN, 5, None)
+    params = fake_litellm.deployments[a.deployment_id]["litellm_params"]
+    assert params["input_cost_per_token"] == 0.5e-6 and params["output_cost_per_token"] == 0
+    assert "input_price_per_1m" not in params
+    probe = next(b for p, b in fake_litellm.calls if p == "/health/test_connection")["litellm_params"]
+    assert not {"input_cost_per_token", "input_price_per_1m"} & set(probe)  # LiteLLM would keep it for every account
+    _, secret = await _cred(own, a.id)
+    assert secret["params"] == OWN  # a rebuilt deployment gets it again, the export writes it
+
+
+@pytest.mark.parametrize("price", ["", "free", "-1", "nan", "0,5", "1e3"])
+async def test_price_must_be_a_number(own, price):
+    with pytest.raises(KeyConnectError, match="Input price, \\$ per 1M tokens"):
+        vals = {**OWN, "input_price_per_1m": price}
+        await logins.connect_api_key(own, "ben", "g-platform", "hosted_vllm", vals, 5, None)
+
+
+def _raises(error):
+    def handler(request):
+        raise error("no", request=request)
+
+    return handler
+
+
+@pytest.mark.parametrize("provider", ["hosted_vllm", "moonshot"])  # lists its models itself | models from the catalog
+@pytest.mark.parametrize("error", ["ConnectError", "ConnectTimeout"])
+async def test_dead_address_is_refused(own, fake_litellm, catalog, provider, error):
+    import httpx
+
+    served._map["moonshot/kimi-k2"] = {"litellm_provider": "moonshot", "mode": "chat", "input_cost_per_token": 6e-7}
+    own.base_transport = httpx.MockTransport(_raises(getattr(httpx, error)))
+    fake_litellm.health = {"status": "error", "result": {"error": "InternalServerError: OpenAIException - Connection"}}
+    vals = OWN if provider == "hosted_vllm" else {"api_key": "sk-1", "api_base": OWN["api_base"]}
+    with pytest.raises(KeyConnectError, match="Nobody answers at this address") as e:
+        await logins.connect_api_key(own, "ben", "g-platform", provider, vals, 5, None)
+    assert e.value.status == 400 and not fake_litellm.deployments
+
+
+async def test_slow_address_still_connects(own, fake_litellm):
+    import httpx
+
+    own.base_transport = httpx.MockTransport(_raises(httpx.ReadTimeout))
+    a = await logins.connect_api_key(own, "ben", "g-platform", "hosted_vllm", OWN, 5, None)
+    assert a.deployment_id in fake_litellm.deployments
+
+
+@pytest.mark.parametrize("answer", [(503, {}), (200, {"object": "list", "data": None})])
+async def test_busy_or_empty_endpoint_still_connects(stored, fake_litellm, answer):
+    import httpx
+
+    stored.base_transport = httpx.MockTransport(lambda _: httpx.Response(answer[0], json=answer[1]))
+    stored.base_hosts = lambda: ["10.0.0.0/24"]
+    vals = {"api_base": "http://10.0.0.7:8000/v1", "api_key": "local-key"}
+    a = await logins.connect_api_key(stored, "ben", "g-platform", "hosted_vllm", vals, 5, None)
+    assert a.models == [] and a.deployment_id in fake_litellm.deployments
+
+
+async def test_litellm_down_says_try_again(stored, fake_litellm, catalog, monkeypatch):
+    import httpx
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    monkeypatch.setattr(stored.litellm, "_http", httpx.AsyncClient(transport=httpx.MockTransport(down)))
+    with pytest.raises(KeyConnectError, match="Try again") as e:
+        await logins.connect_api_key(stored, "ben", "g-platform", "groq", {"api_key": "gsk-9"}, 20, None)
+    assert e.value.status == 503
+
+
+async def test_base_hosts_only_the_server_with_the_file_writes(tmp_path):
+    import fakeredis
+    from keyconnect_plugin.ledger import keys
+
+    r = fakeredis.FakeAsyncRedis(decode_responses=True)
+    f = tmp_path / "config.yaml"
+    f.write_text("connect:\n  allowedBaseHosts: [fake-provider]\n")
+    await connect_form.mirror_base_hosts(r, f)
+    await connect_form.mirror_base_hosts(r, tmp_path / "none.yaml")  # a second server without the config folder
+    assert await r.get(keys.cfg_base_hosts()) == '["fake-provider"]'
+    f.write_text("connect: {}\n")  # the setting removed where the file is
+    await connect_form.mirror_base_hosts(r, f)
+    assert await r.get(keys.cfg_base_hosts()) == "[]"

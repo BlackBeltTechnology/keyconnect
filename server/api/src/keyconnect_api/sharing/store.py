@@ -11,6 +11,7 @@ from ..accounts import definitions
 from ..accounts import store as account_store
 from ..accounts.naming import shown as _shown
 from ..db.models import Account, Gift, Membership, QuotaSnapshot, User
+from ..identity import store as identity_store
 from . import rules
 
 LIVE_GIFT = ("active", "paused")
@@ -77,21 +78,17 @@ async def name(session: AsyncSession, user_id: str) -> str:
 
 
 async def group_of(session: AsyncSession, user_id: str) -> str | None:
-    """The user's group when in exactly one group and enabled, else None."""
+    """The user's home group when active, else None (membership records)."""
     u = await session.get(User, user_id)
-    if u is None or not u.enabled or u.group_state != "one":
+    if u is None or u.status != "active":
         return None
-    return u.group_id
+    return await identity_store.home_group(session, user_id)
 
 
 async def ask_groups(session: AsyncSession, user_id: str) -> set[str]:
-    """The user's ask-only groups (identity "Home group and ask-only groups"): their other direct groups while
-    they have one home group."""
-    u = await session.get(User, user_id)
-    if u is None or not u.enabled or u.group_state != "one":
-        return set()
-    rows = await session.execute(select(Membership.group_id).where(Membership.user_id == user_id))
-    return {g for g in rows.scalars() if g != u.group_id}
+    """The user's ask-only groups (identity "Home group and ask-only groups") while they are active with a home
+    group."""
+    return await identity_store.ask_groups(session, user_id)
 
 
 async def linked(session: AsyncSession, a: str, b: str) -> bool:
@@ -106,11 +103,12 @@ async def linked(session: AsyncSession, a: str, b: str) -> bool:
 async def linked_people(session: AsyncSession, user_id: str, home: str) -> list[str]:
     """Everyone the user is linked with across groups (see `linked`)."""
     mine = await ask_groups(session, user_id)
-    members_of_home = select(Membership.user_id).where(Membership.group_id == home)
+    members_of_home = select(Membership.user_id).where(Membership.group_id == home, Membership.kind == "ask_only")
+    their_home = identity_store.home_of()
     q = select(User.id).where(
-        User.enabled.is_(True),
-        User.group_state == "one",
-        User.group_id != home,
-        User.group_id.in_(mine) | User.id.in_(members_of_home),
+        User.status == "active",
+        their_home.is_not(None),
+        their_home != home,
+        their_home.in_(mine) | User.id.in_(members_of_home),
     )
     return sorted((await session.execute(q)).scalars())

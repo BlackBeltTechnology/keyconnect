@@ -97,7 +97,7 @@ def _same(raw, rolled, path: str = "") -> None:
     if isinstance(raw, dict):
         assert raw.keys() == rolled.keys(), path
         for k in raw:
-            sparse = k in ("v", "p95") and ("latency_over_time" in path or "ttft_over_time" in path)
+            sparse = k in ("v", "p95") and any(x in path for x in ("latency_over_time", "ttft_over_time", "by_model"))
             if k in PCT_FIELDS or sparse:
                 assert (raw[k] is None) == (rolled[k] is None), f"{path}.{k}"
                 # a bucket holds a handful of rows: nearest rank and interpolation differ by design there
@@ -137,6 +137,8 @@ async def test_single_value_percentile_is_exact_over_rollups(api, sessions, monk
     perf = (await api.get("/api/web/kpi/performance", params={"scope": "group", "range": "7d"})).json()
     assert perf["ttft_p50_ms"] == perf["ttft_p95_ms"] == 777
     assert perf["models"][0]["latency_p50_ms"] == 1234
+    (line,) = perf["by_model"]["latency"].values()
+    assert {p["v"] for p in line if p["v"] is not None} == {1234}
 
 
 def test_cover_uses_days_then_hours_then_raw():

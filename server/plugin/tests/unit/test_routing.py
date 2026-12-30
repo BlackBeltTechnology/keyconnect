@@ -83,6 +83,22 @@ async def test_queue_order_and_spare_headroom(redis_kc, seed):
     assert d.choice.account.account_id == "SA"  # 80-40-2 = 38 against 35
 
 
+async def test_spare_order_from_the_group_rules(redis_kc, seed):
+    """Change group-admins-and-admin-plugin: the default spare order takes the earliest reset; the group's mirrored
+    `spareOrder` (kc:group:*:rules) changes the pick on the next routing decision."""
+    import json
+
+    await seed.user(redis_kc, "bob", "platform")
+    await seed.account(redis_kc, "JOHNNY", "johnny", "platform", [CLAUDE], limit=70, windows=(("weekly", 20.0),))
+    await seed.account(redis_kc, "DEREK", "derek", "platform", [CLAUDE], limit=70, windows=(("weekly", 45.0),))
+    await redis_kc.hset(keys.window(account_id="JOHNNY", window="weekly"), "reset_ms", seed.NOW + 52 * 3600_000)
+    await redis_kc.hset(keys.window(account_id="DEREK", window="weekly"), "reset_ms", seed.NOW + 6 * 3600_000)
+    assert (await route(redis_kc, seed, "bob")).choice.account.account_id == "DEREK"  # resets in 6 h, not 2 days
+    order = [{"key": "headroom", "dir": "desc"}]
+    await redis_kc.set(keys.group_rules(group_id="platform"), json.dumps({"spareOrder": order}))
+    assert (await route(redis_kc, seed, "bob")).choice.account.account_id == "JOHNNY"  # 50% room against 25%
+
+
 async def test_conversation_key_order(redis_kc, seed):
     # 3.18 (E116): pins P->B, S->C, U->D; requests {P,S,U}, {S,U}, {U} -> B, C, D
     await seed.user(redis_kc, "priya", "platform")

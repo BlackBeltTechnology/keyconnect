@@ -3,7 +3,7 @@
 //! one JSON line per answer on stdout; `{"event": ...}` lines report progress (authorize URL, late revoke).
 //!
 //! Commands: `discover {server}`, `sign_in {server, issuer, client_id, label}` (answers when done), `cancel`
-//! (aborts a pending sign-in), `provider_login {body}` (answers when done), `access`, `call {method, path, body}`,
+//! (aborts a pending sign-in), `provider_login {body}` and `page_login {url, via}` (answer when done), `access`, `call {method, path, body}`,
 //! `stored`, `sign_out {retry_ms}`, `events {last_id, silence_ms, poll_ms, tick_ms}` (runs `events::run`; each
 //! output is an `{"event": "sse", ...}` line), `events_stop`, `label_ok {label}` (Settings check),
 //! `restart {issuer, client_id}` (app start with the stored session), `switch {server, user_id, issuer, client_id}`
@@ -267,6 +267,31 @@ async fn main() {
                     })
                 });
             }
+            // "Continue" on a `keyconnect://signin` link. `via`: the plain-http origin standing in for the link's
+            // server (no TLS in the L2 stack); another server than the current one is never contacted.
+            "page_login" => {
+                let Ok(link) = deeplink::parse_signin(&s("url")) else {
+                    out(json!({"error": "bad link"}));
+                    continue;
+                };
+                let target = c["via"].as_str().map(str::to_string).unwrap_or(link.server);
+                let api = conn.lock().await.as_ref().map(|c| c.api.clone());
+                let Some(api) = api.filter(|_| target == server) else {
+                    out(json!({"error": "other_server"}));
+                    continue;
+                };
+                tokio::spawn(async move {
+                    let open = |url: &str| {
+                        out(json!({"event": "authorize", "url": url}));
+                        Ok(())
+                    };
+                    out(match login::page_login(&api, &link.login, open).await {
+                        Ok(v) => json!({"ok": true, "body": v}),
+                        Err(ProviderLoginError::Api(e)) => api_error(&e),
+                        Err(e) => json!({"error": format!("{e:?}")}),
+                    })
+                });
+            }
             "cancel" => {
                 if let Some(t) = signin.take() {
                     t.abort();
@@ -304,6 +329,7 @@ async fn main() {
                     silence: ms("silence_ms", 90_000),
                     poll: ms("poll_ms", 60_000),
                     tick: ms("tick_ms", 1_000),
+                    retry_min: ms("retry_ms", 1_000),
                 };
                 let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
                 let run = tokio::spawn(events::run(api, c["last_id"].as_i64().unwrap_or(0), t, tx));

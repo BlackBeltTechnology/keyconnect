@@ -8,11 +8,12 @@ import fakeredis
 import httpx
 import pytest
 from fake_oauth import FakeOAuth
+from kc_people import person
 from keyconnect_api.accounts import crypto, definitions
 from keyconnect_api.accounts.oauth import ProviderClient
 from keyconnect_api.accounts.service import Deps
 from keyconnect_api.db import async_url
-from keyconnect_api.db.models import Group, User
+from keyconnect_api.db.models import Group
 from keyconnect_api.litellm_admin.client import LiteLLM
 from keyconnect_api.sharing import hooks as sharing_hooks
 from keyconnect_api.sharing import service as sharing_service
@@ -108,12 +109,10 @@ async def deps(sessions, provider, ring, fake_litellm, clock):
     r = fakeredis.FakeAsyncRedis(decode_responses=True)
     ll = LiteLLM("http://litellm", "mk", httpx.AsyncClient(transport=httpx.MockTransport(fake_litellm.handler)))
     async with sessions() as s, s.begin():
-        s.add_all(
-            [Group(id="g-platform", name="platform", path="/platform"), Group(id="g-data", name="data", path="/data")]
-        )
+        s.add_all([Group(id="g-platform", name="platform"), Group(id="g-data", name="data")])
         await s.flush()
         for uid, g in (("ben", "g-platform"), ("priya", "g-platform"), ("ana", "g-data")):
-            s.add(User(id=uid, username=uid, display_name=uid.title(), group_state="one", group_id=g))
+            await person(s, uid, g)
     sharing_service.set_deps(sharing_service.Deps(sessions=sessions, redis=r, clock=clock))  # disconnect -> sharing
     yield Deps(sessions=sessions, redis=r, litellm=ll, provider=provider, ring=ring, clock=clock)
     await sharing_hooks.drain()

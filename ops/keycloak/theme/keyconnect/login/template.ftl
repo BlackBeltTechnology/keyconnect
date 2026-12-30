@@ -20,14 +20,17 @@
   <input class="input<#if mono> mono</#if>" id="${id}" name="${field}" type="${type}" value="${value}" autocomplete="${autocomplete}" dir="ltr"<#if inputmode?has_content> inputmode="${inputmode}"</#if><#if autofocus> autofocus</#if><#if required> required</#if><#if disabled> disabled</#if><#if bad> aria-invalid="true" aria-describedby="${id}-err"</#if>>
   <@fieldError id key/></div></#macro>
 
-<#macro passwordField id label autocomplete name="" error="" autofocus=false>
+<#macro passwordField id label autocomplete name="" error="" autofocus=false hint="">
 <#local field = name?has_content?then(name, id)>
 <#local key = error?has_content?then(error, field)>
 <#local bad = messagesPerField.existsError(key)>
-<div class="field"><label for="${id}">${label}</label>
-  <div class="input-affix-end"><input class="input" id="${id}" name="${field}" type="password" autocomplete="${autocomplete}" dir="ltr"<#if autofocus> autofocus</#if><#if bad> aria-invalid="true" aria-describedby="${id}-err"</#if>>
+<#-- Only new passwords use this macro: always required. `hint`: the realm's password rules, shown before any error. -->
+<#local described = (hint?has_content?then(id + "-hint ", "") + bad?then(id + "-err", ""))?trim>
+<div class="field"><label for="${id}">${label} <span class="faint" aria-hidden="true">*</span></label>
+  <div class="input-affix-end"><input class="input" id="${id}" name="${field}" type="password" autocomplete="${autocomplete}" dir="ltr" required<#if autofocus> autofocus</#if><#if bad> aria-invalid="true"</#if><#if described?has_content> aria-describedby="${described}"</#if>>
     <button type="button" class="btn btn-ghost btn-sm btn-icon" data-password-toggle aria-controls="${id}" aria-pressed="false"
             aria-label="${msg("showPassword")}" data-label-show="${msg("showPassword")}" data-label-hide="${msg("hidePassword")}"><@icon "eye"/></button></div>
+  <#if hint?has_content><span class="hint" id="${id}-hint">${hint}</span></#if>
   <@fieldError id key/></div></#macro>
 
 <#macro submit label id="kc-submit" name="" value="" glyph="">

@@ -18,7 +18,7 @@ from kcstack import COMPOSE, PROXY, ROOT
 
 U = urlsplit(PROXY)
 DOMAIN, PORT = U.hostname, U.port or 80
-GW, KA = f"gateway.{DOMAIN}", f"kcadmin.{DOMAIN}"
+GW = f"gateway.{DOMAIN}"
 
 
 def raw(method: str, target: str, host: str | None = None, headers: dict | None = None) -> http.client.HTTPResponse:
@@ -35,9 +35,10 @@ def raw(method: str, target: str, host: str | None = None, headers: dict | None 
     return r
 
 
-@pytest.mark.parametrize("host,target", [(GW, "/ui/"), (KA, "/auth/admin/keyconnect/console/")])
+@pytest.mark.parametrize("host,target", [(GW, "/ui/")])
 def test_admin_hosts_redirect_to_the_gate_sign_in(stack, host, target):
-    """E374 (10.17): no admin session -> the gate sign-in, never the admin site."""
+    """E374 (10.17): no admin session -> the gate sign-in, never the admin site. A browser the gate does not know is
+    asked for one check first (8.3); the second one is asked in the callback, for realm admins only."""
     r = raw("GET", target, host)
     assert r.status == 302
     loc = r.getheader("location")
@@ -45,8 +46,16 @@ def test_admin_hosts_redirect_to_the_gate_sign_in(stack, host, target):
     start = raw("GET", urlsplit(loc).path + "?" + urlsplit(loc).query, host)
     assert start.status == 302
     q = {k: v[0] for k, v in parse_qs(urlsplit(start.getheader("location")).query).items()}
-    assert q["client_id"] == "kc-gate" and q["acr_values"] == "mfa" and q["max_age"] == "43200"
+    assert q["client_id"] == "kc-gate" and q["acr_values"] == "pwd" and q["max_age"] == "43200"
     assert q["redirect_uri"] == f"http://{host}:{PORT}/api/web/auth/gate/callback"
+
+
+def test_no_keycloak_admin_host(stack):
+    """keyconnect-owns-membership 3.4: `kcadmin.<domain>` has no site (no gate redirect, no Keycloak console);
+    `/auth/admin` stays blocked on the main host."""
+    r = raw("GET", "/auth/admin/keyconnect/console/", f"kcadmin.{DOMAIN}")
+    assert r.status != 302 and r.getheader("content-type", "") != "text/html;charset=utf-8", r.status
+    assert raw("GET", "/auth/admin/keyconnect/console/", DOMAIN).status == 404
 
 
 def test_access_log_has_no_query_strings(stack):

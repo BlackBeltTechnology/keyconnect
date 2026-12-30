@@ -39,8 +39,11 @@ server {
   location /internal/ { return 404; }
   location = /internal { return 404; }
   location /auth/admin { return 404; }
+  location = /kc-plugin { return 404; }
+  location /kc-plugin/ { return 404; }
   location ~ ^/(key|model|team|user|reload|config|global|spend|sso|v3|fallback|onboarding)/ { return 404; }
   location ~ ^/(ui|login|v2/login)(/|$) { return 404; }
+  location ~ "^/(mcp|mcp-rest|[.]well-known/oauth-[^/]+)(/|$)|^/.+/mcp(/|$)|^/(authorize|token|register|revoke|introspect)(/|$)" { return 404; }
   location = /v1/models { limit_except GET { deny all; } proxy_pass ${KC_API_URL}; }
   location /v1/models/ { limit_except GET { deny all; } proxy_pass ${KC_API_URL}; }
   location = /v1/messages/count_tokens { client_max_body_size ${KC_CAP_INFERENCE}; if ($request_method != POST) { return 404; } proxy_pass ${KC_API_URL}; }
@@ -52,7 +55,7 @@ server {
 
 server {
   listen 443 ssl;
-  server_name ${KC_LITELLM_ADMIN_HOST} ${KC_KC_ADMIN_HOST};
+  server_name ${KC_LITELLM_ADMIN_HOST};
   ssl_certificate /certs/cert.pem;
   ssl_certificate_key /certs/key.pem;
   client_max_body_size ${KC_CAP_DEFAULT};
@@ -92,7 +95,8 @@ server {
     if ($kc_signin = "") { return 401; }
     return 302 $kc_signin;
   }
-  location / {
+  # the KeyConnect plugin UI and its API (keyconnect-api), behind the same gate
+  location ~ ^/kc-plugin(/|$) {
     auth_request /_kc_authz;
     auth_request_set $kc_user $upstream_http_x_keyconnect_user;
     auth_request_set $kc_signin $upstream_http_location;
@@ -104,8 +108,19 @@ server {
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Real-IP "";
     proxy_set_header X-KeyConnect-User $kc_user;
-    set $kc_admin_up ${KC_LITELLM_URL};
-    if ($host = ${KC_KC_ADMIN_HOST}) { set $kc_admin_up ${KC_KEYCLOAK_URL}; }
-    proxy_pass $kc_admin_up;
+    proxy_pass ${KC_API_URL};
+  }  location / {
+    auth_request /_kc_authz;
+    auth_request_set $kc_user $upstream_http_x_keyconnect_user;
+    auth_request_set $kc_signin $upstream_http_location;
+    error_page 401 = @kc_signin;
+    # nginx inherits proxy_set_header only into locations that set none: the base headers again (client IP set by
+    # the edge, client X-Forwarded-For/X-Real-IP/X-KeyConnect-User never passed through)
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Real-IP "";
+    proxy_set_header X-KeyConnect-User $kc_user;
+    proxy_pass ${KC_LITELLM_URL};
   }
 }

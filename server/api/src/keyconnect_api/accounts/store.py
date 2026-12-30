@@ -35,13 +35,17 @@ async def mirror(r: redis.asyncio.Redis, a: Account, cred: AccountCredential | N
     if a.status in GONE:
         if a.group_id:
             p.srem(keys.group_accounts(group_id=a.group_id), aid)
+        if a.shared_all:  # D18: listed in every group of its caps
+            for g in await r.hkeys(keys.shared_caps(account_id=aid)):
+                p.srem(keys.group_accounts(group_id=g), aid)
+            p.delete(keys.shared_caps(account_id=aid))
         p.delete(key, keys.account_models(account_id=aid))
         if a.deployment_id:
             p.delete(keys.deployment_account(deployment_id=a.deployment_id))
         await p.execute()
         return
     fields = {
-        "owner": a.owner_id,
+        "owner": a.owner_id or "",  # "" = a group account (D24): spare tokens only
         "group": a.group_id or "",
         "provider": a.provider_id,
         "family": a.family,
@@ -55,6 +59,7 @@ async def mirror(r: redis.asyncio.Redis, a: Account, cred: AccountCredential | N
         "limit_pct": "" if a.limit_pct is None else a.limit_pct,
         "leftovers": "1" if a.leftovers_enabled else "0",
         "weekly_budget_usd": a.weekly_budget_usd or 0,
+        "shared_all": "1" if a.shared_all else "0",  # D18: groups and caps in `shared_caps` (`shared.mirror_caps`)
     }
     if cred is not None and not cred.deployment_synced:
         # the gateway still holds the old token: keep its expiry; it serves until then (one failure, so
@@ -104,7 +109,7 @@ NO_LIMIT_PLANS = ("rate_limited", "unlimited")
 async def group_rules(session: AsyncSession, group_id: str | None) -> dict[str, Any]:
     """The group's valid sharing rules over the realm defaults."""
     row = await session.get(GroupSharingRules, group_id) if group_id else None
-    return {**sharing_rules.DEFAULTS, **(row.rules if row and row.valid else {})}
+    return sharing_rules.effective(row)
 
 
 def provider_highest(rules: dict[str, Any], provider_id: str, family: str) -> int | None:

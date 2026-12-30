@@ -174,7 +174,12 @@ def _settings(path: pathlib.Path, data: dict, modules: list[manifest.Module]) ->
     for m in modules:
         for s in m.settings.values():
             if s.required and not values.get(s.name):
-                raise DeployError(f"setting {s.name} is required by module {m.name} ({s.doc or 'no doc'}) and not set")
+                hint = f". {s.missing_hint}" if s.missing_hint else ""
+                raise DeployError(
+                    f"setting {s.name} is required by module {m.name} ({s.doc or 'no doc'}) and not set{hint}"
+                )
+            if s.warn_empty and not values.get(s.name) and f"{s.name} is not set: {s.warn_empty}" not in warnings:
+                warnings.append(f"{s.name} is not set: {s.warn_empty}")
     _consistency(values)
     return values, warnings
 

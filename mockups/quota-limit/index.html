@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KeyConnect: how the group limit shows per quota window</title>
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/app.css">
+<link rel="stylesheet" href="styles/desktop.css">
+<link rel="stylesheet" href="mock.css">
+</head>
+<body>
+<div class="topbar">
+  <h1>Group limit per quota window: options</h1>
+  <label>Theme
+    <select id="theme" aria-label="Theme">
+      <option value="dark">Dark</option><option value="light">Light</option><option value="contrast">High contrast</option>
+    </select>
+  </label>
+</div>
+
+<main class="cols">
+
+  <!-- ============ TODAY ============ -->
+  <section class="col" aria-labelledby="h-today">
+    <header><span class="badge">Today (0.1.3)</span><h2 id="h-today">The same limit, repeated</h2></header>
+    <div class="card">
+      <div class="row"><span class="logo" aria-hidden="true">C</span>
+        <span class="grow"><span class="title u-block">Claude1</span><span class="sub u-block">Claude · Max · ben.okafor@northwind.dev</span><span class="sub">Group can use it up to 70%</span></span>
+        <span class="free"><b>66%</b><span class="sub">left</span></span></div>
+      <div class="pad-bar">
+        <p class="hint">5-hour · New tokens in 2 h 04 min</p>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="34" aria-label="5-hour window: 34% used, others stop at 70%"><i class="owner" style="width:34%"></i><span class="stop" style="left:70%"></span></div>
+        <div class="key"><span><i class="owner"></i>Used <b>34%</b></span><span><i class="stop-key"></i>Others stop at <b>70%</b></span></div>
+        <p class="hint" style="margin-top:var(--space-2)">Weekly · New tokens in 6 days</p>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="16" aria-label="Weekly window: 16% used, others stop at 70%"><i class="owner" style="width:16%"></i><span class="stop" style="left:70%"></span></div>
+        <div class="key"><span><i class="owner"></i>Used <b>16%</b></span><span><i class="stop-key"></i>Others stop at <b>70%</b></span></div>
+      </div>
+    </div>
+    <div class="why">
+      <span><b>Problem:</b> "Others stop at 70%" appears 3 times (header + each bar). It reads as two settings that happen to match.</span>
+      <span>It doesn't say which window stops the group first, or how much room the group has left.</span>
+    </div>
+  </section>
+
+  <!-- ============ A ============ -->
+  <section class="col" aria-labelledby="h-a">
+    <header><span class="badge accent">Option A · display only</span><h2 id="h-a">One limit, said once</h2></header>
+    <div class="card">
+      <div class="row"><span class="logo" aria-hidden="true">C</span>
+        <span class="grow"><span class="title u-block">Claude1</span><span class="sub u-block">Claude · Max · ben.okafor@northwind.dev</span><span class="sub">Group can use up to 70% of each window</span></span>
+        <span class="free"><b>66%</b><span class="sub">left</span></span></div>
+      <div class="pad-bar">
+        <div class="win-head hint"><span>5-hour · New tokens in 2 h 04 min</span><span class="room">Group room <b>36%</b></span></div>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="34" aria-label="5-hour window: 34% used, group room 36% before the 70% stop"><i class="owner" style="width:34%"></i><span class="stop" style="left:70%"></span></div>
+        <p class="hint first">Stops the group first</p>
+        <div class="win-head hint"><span>Weekly · New tokens in 6 days</span><span class="room">Group room <b>54%</b></span></div>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="16" aria-label="Weekly window: 16% used, group room 54% before the 70% stop"><i class="owner" style="width:16%"></i><span class="stop" style="left:70%"></span></div>
+        <div class="key" style="margin-top:var(--space-2)"><span><i class="owner"></i>Used</span><span><i class="stop-key"></i>Group stops (70%)</span></div>
+      </div>
+    </div>
+    <div class="why">
+      <span><b>Change:</b> the limit is said once, the tick stays on each bar, one shared key at the bottom.</span>
+      <span>Each window says how much <b>room</b> is left and which one <b>stops the group first</b>.</span>
+      <span><b>Rules:</b> <a href="https://www.nngroup.com/articles/ten-usability-heuristics/">Nielsen #8</a> aesthetic and minimalist design (no repeated info); <a href="https://www.nngroup.com/articles/ten-usability-heuristics/">Nielsen #1</a> visibility of system status (room left, what binds).</span>
+      <span><b>Cost:</b> client only, no server or spec change.</span>
+    </div>
+  </section>
+
+  <!-- ============ B ============ -->
+  <section class="col" aria-labelledby="h-b">
+    <header><span class="badge warn">Option B · feature</span><h2 id="h-b">A limit per window (optional)</h2></header>
+    <div class="card">
+      <div class="row"><span class="logo" aria-hidden="true">C</span>
+        <span class="grow"><span class="title u-block">Claude1</span><span class="sub u-block">Claude · Max · ben.okafor@northwind.dev</span><span class="sub" id="b-line">Group can use 90% of 5-hour, 40% of weekly</span></span>
+        <span class="free"><b>66%</b><span class="sub">left</span></span></div>
+      <div class="pad-bar">
+        <div class="win-head hint"><span>5-hour · New tokens in 2 h 04 min</span><span class="room">Group room <b id="b-r5">56%</b></span></div>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="34" aria-label="5-hour window: 34% used"><i class="owner" style="width:34%"></i><span class="stop" id="b-s5" style="left:90%"></span></div>
+        <div class="key"><span><i class="owner"></i>Used <b>34%</b></span><span><i class="stop-key"></i>Group stops at <b id="b-k5">90%</b></span></div>
+        <div class="win-head hint"><span>Weekly · New tokens in 6 days</span><span class="room">Group room <b id="b-r7">24%</b></span></div>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="16" aria-label="Weekly window: 16% used"><i class="owner" style="width:16%"></i><span class="stop" id="b-s7" style="left:40%"></span></div>
+        <div class="key"><span><i class="owner"></i>Used <b>16%</b></span><span><i class="stop-key"></i>Group stops at <b id="b-k7">40%</b></span></div>
+        <p class="hint first" id="b-first">Weekly stops the group first</p>
+      </div>
+      <div class="expand">
+        <label class="kv u-center"><span class="u-text">Let my group use it</span><input type="checkbox" class="switch" checked aria-label="Let my group use it"></label>
+        <label class="kv u-center"><span class="u-text">Same limit for every window</span><input type="checkbox" class="switch" id="b-same" aria-label="Same limit for every window"></label>
+        <div class="field" id="b-one" hidden>
+          <div class="kv"><label for="b-all">Don't let others go over</label><span class="mid-pct" id="b-allv">70%</span></div>
+          <input type="range" id="b-all" min="10" max="80" step="5" value="70">
+          <p class="say">Others can use your tokens until 70% of each window is used. You are never stopped.</p>
+        </div>
+        <div class="per" id="b-per">
+          <div class="field">
+            <div class="kv"><label for="b-5">5-hour: don't let others go over</label><span class="mid-pct" id="b-5v">90%</span></div>
+            <input type="range" id="b-5" min="10" max="90" step="5" value="90">
+            <p class="hint">Refills every 5 hours, so lending more here costs you little.</p>
+          </div>
+          <div class="field">
+            <div class="kv"><label for="b-7">Weekly: don't let others go over</label><span class="mid-pct" id="b-7v">40%</span></div>
+            <input type="range" id="b-7" min="10" max="90" step="5" value="40">
+            <p class="hint">Lasts all week. Keep this lower to protect your own week.</p>
+          </div>
+          <p class="say" id="b-say">Others can use up to 90% of each 5-hour window, but never more than 40% of your week. You are never stopped.</p>
+        </div>
+        <div class="actions"><button class="btn primary sm">Save</button></div>
+      </div>
+    </div>
+    <div class="why">
+      <span><b>Use case:</b> "lend my 5-hour window freely, it refills; protect my week".</span>
+      <span>Default stays <b>one slider</b>; the second slider appears only when "Same limit for every window" is off.</span>
+      <span><b>Rules:</b> <a href="https://lawsofux.com/hicks-law/">Hick's Law</a> + <a href="https://www.nngroup.com/articles/progressive-disclosure/">progressive disclosure</a> (advanced control hidden by default); <a href="https://www.nngroup.com/articles/ten-usability-heuristics/">Nielsen #7</a> flexibility for expert users.</span>
+      <span><b>Cost:</b> spec + gate + gifts + settings API + both clients. Gifts stay per window as today.</span>
+    </div>
+  </section>
+
+  <!-- ============ OTHER PLANS ============ -->
+  <section class="col" aria-labelledby="h-plans">
+    <header><span class="badge">All plan types (Option A style)</span><h2 id="h-plans">What each plan type shows</h2></header>
+
+    <div class="card">
+      <div class="row"><span class="logo" aria-hidden="true">C</span>
+        <span class="grow"><span class="title u-block">Claude Team</span><span class="sub u-block">Claude · weekly only · ben.okafor@northwind.dev</span><span class="sub">Group can use up to 70% of the week</span></span>
+        <span class="free"><b>59%</b><span class="sub">left</span></span></div>
+      <div class="pad-bar">
+        <div class="win-head hint"><span>Weekly · New tokens in 3 days</span><span class="room">Group room <b>29%</b></span></div>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="41" aria-label="Weekly window: 41% used, group room 29%"><i class="owner" style="width:41%"></i><span class="stop" style="left:70%"></span></div>
+        <div class="key"><span><i class="owner"></i>Used</span><span><i class="stop-key"></i>Group stops (70%)</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row"><span class="logo" aria-hidden="true">GH</span>
+        <span class="grow"><span class="title u-block">Copilot</span><span class="sub u-block">GitHub Copilot · Pro · 300 requests a month</span><span class="sub">Group can use up to 50% of the month's requests</span></span>
+        <span class="free"><b>78%</b><span class="sub">left</span></span></div>
+      <div class="pad-bar">
+        <div class="win-head hint"><span>Monthly · 66 of 300 used · New in 9 days</span><span class="room">Group room <b>28%</b></span></div>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="22" aria-label="Monthly requests: 22% used, group room 28%"><i class="owner" style="width:22%"></i><span class="stop" style="left:50%"></span></div>
+        <div class="key"><span><i class="owner"></i>Used</span><span><i class="stop-key"></i>Group stops (50%)</span></div>
+      </div>
+    </div>
+
+    <div class="card dollar">
+      <div class="row"><span class="logo" aria-hidden="true">A</span>
+        <span class="grow"><span class="title u-block">Anthropic API</span><span class="sub u-block">Anthropic · pay per token · $50.00 a week budget</span><span class="sub">Group can spend up to $20.00 a week (40%)</span></span>
+        <span class="free"><b>$37.60</b><span class="sub">left</span></span></div>
+      <div class="pad-bar">
+        <div class="win-head hint"><span>Last 7 days · $12.40 spent</span><span class="room">Group room <b>$7.60</b></span></div>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="50" aria-valuenow="12.4" aria-label="Spent $12.40 of $50.00 budget, group room $7.60"><i class="owner" style="width:24.8%"></i><span class="stop" style="left:40%"></span></div>
+        <div class="key"><span><i class="owner"></i>Spent</span><span><i class="stop-key"></i>Group stops ($20.00)</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row"><span class="logo" aria-hidden="true">DS</span>
+        <span class="grow"><span class="title u-block">DeepSeek</span><span class="sub u-block">DeepSeek · no usage data from the provider</span><span class="sub">Shared · group splits 6 of 7 parallel requests</span></span>
+        <span class="free"><b>On</b><span class="sub">sharing</span></span></div>
+    </div>
+
+    <div class="why">
+      <span><b>Weekly-only plans</b> show one bar and are gated on the week alone (KeyConnect stores only the windows the provider reports).</span>
+      <span><b>Copilot</b>: % of the monthly request allowance. <b>API keys</b>: % of a weekly dollar budget. <b>No usage data</b>: no limit, only on/off by parallel requests.</span>
+      <span><b>Rule:</b> <a href="https://www.nngroup.com/articles/consistency-and-standards/">Nielsen #4 consistency</a>: same card layout and words ("Group room", "Group stops") for every plan type.</span>
+    </div>
+  </section>
+</main>
+
+<section class="rec" aria-labelledby="h-rec">
+  <h2 id="h-rec">Suggestion</h2>
+  <ol>
+    <li><b>Ship Option A now</b> (display only): limit said once, "Group room" per window, "Stops the group first", same layout for every plan type.</li>
+    <li><b>Option B later, only if people ask</b> to protect their week. Default stays one slider; a per-window limit is opt-in.</li>
+  </ol>
+</section>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  $("theme").addEventListener("change", (e) => { document.documentElement.dataset.theme = e.target.value; });
+  const USED = { 5: 34, 7: 16 };
+  function upd() {
+    const same = $("b-same").checked; $("b-one").hidden = !same; $("b-per").hidden = same;
+    const l5 = same ? +$("b-all").value : +$("b-5").value, l7 = same ? +$("b-all").value : +$("b-7").value;
+    $("b-allv").textContent = $("b-all").value + "%"; $("b-5v").textContent = l5 + "%"; $("b-7v").textContent = l7 + "%";
+    for (const [k, l] of [[5, l5], [7, l7]]) {
+      $("b-s" + k).style.left = l + "%"; $("b-k" + k).textContent = l + "%"; $("b-r" + k).textContent = Math.max(0, l - USED[k]) + "%";
+    }
+    const r5 = l5 - USED[5], r7 = l7 - USED[7];
+    $("b-first").textContent = (r5 <= r7 ? "5-hour" : "Weekly") + " stops the group first";
+    $("b-line").textContent = same ? `Group can use up to ${l5}% of each window` : `Group can use ${l5}% of 5-hour, ${l7}% of weekly`;
+    $("b-say").textContent = `Others can use up to ${l5}% of each 5-hour window, but never more than ${l7}% of your week. You are never stopped.`;
+  }
+  ["b-same", "b-all", "b-5", "b-7"].forEach((id) => $(id).addEventListener("input", upd));
+  upd();
+</script>
+</body>
+</html>

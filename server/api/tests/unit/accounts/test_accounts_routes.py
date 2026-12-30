@@ -1,7 +1,7 @@
 """L1: `/api/app/providers|accounts|logins` and `/api/web/accounts` on the wired accounts `Deps`; the
 principal is overridden (sessions and bearer checks are WP-websec's)."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import httpx
 import pytest
@@ -121,6 +121,14 @@ async def test_snapshot_older_than_2_h_reads_unknown(api, deps, clock):
         # usage-kpis "instead of a percentage": an unknown window has no used_pct, and "left" counts known ones
         assert {w["window"]: w["used_pct"] for w in acct["windows"]} == {"5h": None, "7d": 20.0}, path
     assert next(x for x in (await api.get("/api/app/accounts")).json() if x["id"] == zid)["left_pct"] == 80.0
+    # 9.11: the last known value and its time stay, so a signed-out row keeps its usage (dimmed, "Last known 2 h ago")
+    for path in ("/api/app/accounts", f"/api/web/accounts/{zid}"):
+        body = (await api.get(path)).json()
+        acct = next(x for x in body if x["id"] == zid) if isinstance(body, list) else body
+        ws = {w["window"]: w for w in acct["windows"]}
+        assert ws["5h"]["last_used_pct"] == 20.0 and ws["7d"]["last_used_pct"] == 20.0, path
+        seen = datetime.fromisoformat(ws["5h"]["observed_at"])
+        assert abs((deps.now_dt() - seen).total_seconds() - (2 * 3600 + 60)) < 1, path
 
 
 async def test_api_key_account_windows_gifts_and_disconnect(api, deps):
@@ -178,10 +186,13 @@ async def test_web_group_scope(api, deps):
 
 
 async def test_5_21_app_accounts_needs_exactly_one_group(api):
-    """E306: a member of two groups gets 403 "Your account needs exactly one group" and no `accounts` field."""
-    api.who["p"] = Principal("ben", None, "many", False, "app")
+    """E306 / identity "Member signed in without a group": 403 "You need an invite..." and no `accounts` field."""
+    api.who["p"] = Principal("ben", None, "none", False, "app")
     r = await api.get("/api/app/accounts")
-    assert r.status_code == 403 and r.json()["error"]["message"] == "Your account needs exactly one group"
+    assert r.status_code == 403
+    assert (
+        r.json()["error"]["message"] == "You need an invite to join KeyConnect. Ask a group admin for an invite link."
+    )
     assert "accounts" not in r.json()
 
 

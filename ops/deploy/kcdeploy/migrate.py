@@ -38,6 +38,13 @@ TRANSLATED = {
 }
 KEPT_AS_SETTINGS = (
     "KEYCONNECT_VERSION",
+    "KEYCONNECT_FIRST_ADMIN_EMAIL",
+    "KEYCLOAK_SMTP_HOST",
+    "KEYCLOAK_SMTP_PORT",
+    "KEYCLOAK_SMTP_FROM",
+    "KEYCLOAK_SMTP_USER",
+    "KEYCLOAK_SMTP_STARTTLS",
+    "KEYCLOAK_SMTP_SSL",
     "KEYCONNECT_REGISTRY",
     "KEYCONNECT_MIN_APP_VERSION",
     "KEYCONNECT_ALERT_WEBHOOK_URL",
@@ -150,7 +157,6 @@ def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.
     if old.get("KEYCONNECT_COSIGN_KEY"):  # a registry mirror's public key, relative to the old install
         key = pathlib.Path(old["KEYCONNECT_COSIGN_KEY"])
         settings["KEYCONNECT_COSIGN_KEY"] = str(key if key.is_absolute() else (old_env.parent / key).resolve())
-    overlays = False
     if old.get("KEYCONNECT_TLS_LOCAL_CERTS"):
         settings["KEYCONNECT_TLS"] = "internal"
     if not prod and old.get("KEYCONNECT_HTTP_PORT"):  # the dev stack: plain HTTP on 127.0.0.1:<port>
@@ -166,7 +172,6 @@ def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.
             "KEYCONNECT_VERIFY_CA": "root.crt",
             "KEYCONNECT_VERIFY_CONNECT": f"127.0.0.1:{old['KEYCONNECT_HTTPS_PORT']}",
         }
-        overlays = True  # no port 80: LiteLLM takes the scheme from the edge (staging's overlay)
     if prod:
         settings["KEYCONNECT_BACKUP_PATH"] = old.get("BACKUP_PATH") or "/var/backups/keyconnect"
         config = pathlib.Path(old.get("KEYCONNECT_CONFIG_DIR") or "./config")
@@ -191,9 +196,6 @@ def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.
     target.mkdir(parents=True, exist_ok=True)
     shutil.copytree(src / "_shared", target / "_shared", symlinks=False, dirs_exist_ok=True)
     shutil.copytree(src / "single-host", target / "single-host", symlinks=False)
-    if overlays:
-        shutil.copytree(src / "staging/overlays", target / "single-host/overlays", symlinks=False)
-        settings["KEYCONNECT_COMPOSE_OVERLAYS"] = "overlays"
     setup = target / "single-host/setup.toml"
     text = setup.read_text()
     head, _, _ = text.partition("\n[settings]\n")
@@ -209,6 +211,10 @@ def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.
     setup.write_text(head + "\n[settings]\n" + note + lines)
     env = target / "single-host/.env"
     kept = [f"{k}={_env_quote(k, v)}\n" for k, v in old.items() if k not in TRANSLATED and k not in KEPT_AS_SETTINGS]
+    if not old.get("LITELLM_SALT_KEY") and old.get("LITELLM_MASTER_KEY"):
+        # LiteLLM encrypted the stored deployments with its master key (its fallback without a salt key): the salt
+        # key must stay that value, or the stored models can no longer be read (group-admins-and-admin-plugin)
+        kept.append(f"LITELLM_SALT_KEY={_env_quote('LITELLM_SALT_KEY', old['LITELLM_MASTER_KEY'])}\n")
     # created owner-only (never briefly readable), then filled
     fd = os.open(env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:

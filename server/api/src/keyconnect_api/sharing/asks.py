@@ -66,7 +66,7 @@ async def _visible_account(
 ) -> Account:
     """An account of `group_id`, or (with `asker`) of a group linked to the asker by an ask-only membership."""
     a = await (store.lock_account(session, account_id) if lock else session.get(Account, account_id))
-    if a is None or a.status == "disconnected":
+    if a is None or a.status == "disconnected" or a.owner_id is None:  # group accounts: spare tokens only (D24)
         raise Refused(404, "No such account in your group")
     home = await store.group_of(session, a.owner_id)
     if home is None or a.group_id != home:
@@ -153,7 +153,7 @@ async def create(
             await session.flush()
     except IntegrityError:
         raise Refused(409, "You already asked for this account") from None
-    await notify.emit(session, a.owner_id, AppEventType.ASK_RECEIVED, await received_payload(session, ask, a, r))
+    await notify.emit(session, ask.owner_id, AppEventType.ASK_RECEIVED, await received_payload(session, ask, a, r))
     return ask
 
 
@@ -257,7 +257,7 @@ async def queue_position(session: AsyncSession, user_id: str, gift_id: uuid.UUID
 
 
 async def yes_payload(session: AsyncSession, ask: Ask, g: Gift, a: Account) -> dict[str, Any]:
-    giver = await store.name(session, a.owner_id)
+    giver = await store.name(session, ask.owner_id)
     label = await store.label(session, a)
     pos = await queue_position(session, ask.asker_id, g.id)
     return {

@@ -56,7 +56,7 @@ def caddy():
         [
             "docker", "run", "--rm", "-d", *kct.owned(), "--name", name, "-p", f"127.0.0.1:{port}:80",
             "-e", f"KC_SITE_MAIN=http://{HOST}", "-e", f"KC_SITE_LITELLM_ADMIN=http://gateway.{HOST}",
-            "-e", f"KC_SITE_KC_ADMIN=http://kcadmin.{HOST}", *UPSTREAMS,
+            *UPSTREAMS,
             "-v", f"{EDGE}/Caddyfile:/etc/caddy/Caddyfile:ro",
             "-v", f"{ROOT}/docs/deploy/examples/_shared/caddy/keyconnect.caddy:/etc/caddy/keyconnect.caddy:ro", IMAGE,
         ],

@@ -1,14 +1,11 @@
 // Web client L3 (spec web-frontend), once per theme project. "signed out" tests use the real BFF session
 // (fixtures.ts); the others answer /api/web/* from the shared mock (web-api.ts).
-import { expect, expectAccessible, resetSigninLimit, signInAs, test } from "./fixtures";
+import { expect, expectAccessible, resetRateLimits, signInAs, test } from "./fixtures";
 import { mockApi, PAGES } from "./web-api";
 import type { Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
 
-const KPI_MOCK_NUMBERS = ["1,906", "214.60", "41.8"];
+const KPI_MOCK_NUMBERS = ["1,906", "214.60", "41.8", "Cached input", "Whose tokens"]; // the last two: what Usage shows
 
 // The keyconnect realm's own web client starts the login (PKCE, fixed challenge; the code is never redeemed).
 const loginUrl = (base: string) =>
@@ -27,7 +24,7 @@ async function expectCleanCopy(page: Page) {
 test.describe("signed out", () => {
   test("E401 every page ends on Keycloak's login page and shows no data", async ({ page }) => {
     for (const p of ["/download", "/api-access", "/metrics/people", "/metrics/nothing-here", "/"]) {
-      await resetSigninLimit();
+      await resetRateLimits();
       await page.goto(p);
       await page.waitForURL(/\/auth\/realms\/[^/]+\/protocol\/openid-connect\/auth/);
       const body = await page.locator("body").innerText();
@@ -148,7 +145,7 @@ test.describe("signed in", () => {
       seen.push(await page.locator("nav.sidebar a.nav-link").allInnerTexts());
       await expect(page.locator(".sidebar-foot")).toContainText(me.is_admin ? "Administrator" : "Member");
     }
-    expect(seen[0]).toHaveLength(8);
+    expect(seen[0]).toHaveLength(6); // API access, Desktop app; Usage, Performance, Accounts, People
     expect(seen[1]).toEqual([...seen[0], "LiteLLM admin"]);
     expect(seen[2]).toEqual(seen[1]);
     await expect(page.locator("a.nav-link", { hasText: "LiteLLM admin" })).toHaveAttribute("target", "_blank");
@@ -211,7 +208,7 @@ test.describe("signed in", () => {
     await mockApi(page);
     await page.goto("/api-access");
     await page.getByRole("button", { name: "New key" }).click();
-    await page.getByLabel("Name").fill("build-server");
+    await page.getByLabel("Name", { exact: true }).fill("build-server");
     await page.getByRole("button", { name: "Create key" }).click();
     const dialog = page.getByRole("dialog", { name: "Key created" });
     await expect(dialog).toContainText("sk-kc-N3w9xTqL2vR8mZ4pB7cY1dF6");
@@ -246,9 +243,9 @@ test.describe("signed in", () => {
 
   test("E430 empty range: Show last 30 days, empty again, no request loop", async ({ page }) => {
     let calls = 0;
-    await mockApi(page, { overview: (q: Record<string, string>) => { calls++; return { status: 200, body: { meta: { scope: q.scope, range: q.range, bucket_s: 60, start: "", end: "", no_group: false },
-      requests: 0, success_rate: null, total_tokens: 0, cache_share: null, cost_usd: 0, cost_change_pct: null, ttft_p50_ms: null, ttft_p95_ms: null,
-      requests_over_time: [], cost_over_time: [], top_models: [], top_people: null } }; } });
+    const nothing = { requests: 0, input: 0, output: 0, cache_read: 0, cost: 0 };
+    await mockApi(page, { usage: (q: Record<string, string>) => { calls++; return { status: 200, body: { meta: { scope: q.scope, range: q.range, bucket_s: 60, start: "", end: "", no_group: false },
+      totals: { ...nothing, ttft_p50_ms: null, success_rate: null }, previous: { ...nothing, ttft_p50_ms: null }, sources: Object.fromEntries(["own", "gift", "spare"].map((k) => [k, { requests: 0, input: 0, output: 0, cache_read: 0, cost: 0 }])), hours: null, series: {}, models: [] } }; } });
     await page.goto("/metrics");
     await page.getByRole("button", { name: "1h", exact: true }).click();
     await expect(page.getByText("No requests in this time range")).toBeVisible();
@@ -258,47 +255,51 @@ test.describe("signed in", () => {
     await expect(page.getByText("No requests in this time range")).toBeVisible();
     await expect(page.locator("[role=alert]")).toHaveCount(0);
     await page.waitForTimeout(500);
-    expect(calls).toBe(3);
+    const settled = calls;
+    await page.waitForTimeout(500);
+    expect(calls).toBe(settled);
   });
 
   test("X403 KPI 500 shows the error state with retry; after restore the panels show data", async ({ page }) => {
     let fail = true;
-    await mockApi(page, { cost: () => (fail ? { status: 500, body: { error: { type: "keyconnect_internal" } } } : undefined) });
-    await page.goto("/metrics/cost");
-    await expect(page.getByText("Could not load this view")).toBeVisible();
+    await mockApi(page, { usage: () => (fail ? { status: 500, body: { error: { type: "keyconnect_internal" } } } : undefined) });
+    await page.goto("/metrics");
+    await expect(page.getByText("Could not load")).toBeVisible();
     await expectAccessible(page);
     fail = false;
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByText("Cost by provider")).toBeVisible();
+    await expect(page.locator(".stat-label", { hasText: "Cached input" })).toBeVisible();
   });
 
   test("F402 tab clicks change the real path and Back walks them", async ({ page }) => {
     await mockApi(page);
     await page.goto("/metrics");
-    await page.getByRole("link", { name: "Cost and tokens" }).click();
-    await expect(page).toHaveURL(/\/metrics\/cost$/);
-    await expect(page.locator("main h1")).toHaveText("Cost and tokens");
+    await page.getByRole("link", { name: "Performance" }).click();
+    await expect(page).toHaveURL(/\/metrics\/performance$/);
+    await expect(page.locator("main h1")).toHaveText("Performance");
     await page.getByRole("link", { name: "People" }).click();
     await expect(page).toHaveURL(/\/metrics\/people$/);
     await page.goBack();
-    await expect(page).toHaveURL(/\/metrics\/cost$/);
-    await expect(page.locator("main h1")).toHaveText("Cost and tokens");
+    await expect(page).toHaveURL(/\/metrics\/performance$/);
+    await expect(page.locator("main h1")).toHaveText("Performance");
     await page.goBack();
     await expect(page).toHaveURL(/\/metrics$/);
-    await expect(page.locator("main h1")).toHaveText("Overview");
+    await expect(page.locator("main h1")).toHaveText("Usage");
     expect(page.url()).not.toContain("#");
   });
 
   test("F405 a late 30d answer does not overwrite 24h", async ({ page }) => {
     test.slow();
-    await mockApi(page, { overview: (q: Record<string, string>) => (q.range === "30d" ? new Promise((r) => setTimeout(() => r(undefined), 3000)) : undefined) });
+    await mockApi(page, { usage: (q: Record<string, string>) => (q.range === "30d" ? new Promise((r) => setTimeout(() => r(undefined), 3000)) : undefined) });
     await page.goto("/metrics");
-    await expect(page.locator(".skeleton")).toHaveCount(0);
+    const requests = page.locator("button", { has: page.locator(".stat-label", { hasText: /^Requests$/ }) }).locator(".stat-value");
+    await expect(requests).toHaveText(/\d/);
+    const before = await requests.textContent();
     await page.getByRole("button", { name: "30d", exact: true }).click();
     await page.getByRole("button", { name: "24h", exact: true }).click();
     await page.waitForTimeout(3500);
     await expect(page.getByRole("button", { name: "24h", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByText("Last 24h")).toBeVisible();
+    await expect(requests).toHaveText(before!);
   });
 
   test("F406 theme button cycles and the choice survives reload; Light ignores an OS switch", async ({ page }) => {
@@ -328,18 +329,21 @@ test.describe("download page by device", () => {
     // Safari reports "Intel Mac OS X" on Apple silicon too: Apple silicon .dmg first, the Intel one linked
     ["macOS Intel", MAC, /KeyConnect-0\.9\.0-arm64\.dmg/, "Download the Intel .dmg"],
     ["macOS Apple silicon", MAC.replace("Intel ", ""), /KeyConnect-0\.9\.0-arm64\.dmg/, "Download the Intel .dmg"],
-    ["Windows 11 ARM64", "Mozilla/5.0 (Windows NT 10.0; ARM64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", /KeyConnect-Setup-0\.9\.0-x64\.exe/, "Download the ARM64 installer"],
-    ["Linux aarch64", "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", /KeyConnect-0\.9\.0-x64\.AppImage/, "See all Linux downloads"],
+    ["Windows 11 ARM64", "Mozilla/5.0 (Windows NT 10.0; ARM64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", /KeyConnect-Setup-0\.9\.0-arm64\.exe/, "Download the x64 installer"],
+    ["Linux aarch64", "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", /KeyConnect-0\.9\.0-arm64\.AppImage/, "See all Linux downloads"],
   ];
   for (const [name, ua, file, extra] of cases) {
     test(`E417 ${name}`, async ({ browser }) => {
       const page = await (await browser.newContext({ userAgent: ua })).newPage();
+      if (/^macOS/.test(name)) await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined })); // Safari has none
+      if (ua.includes("Safari/605")) await page.addInitScript(() => { delete (Navigator.prototype as any).userAgentData; }); // Safari has none
       await mockApi(page);
       await page.goto("/download");
       const main = page.locator("main a.btn-primary");
       await expect(main).toHaveAttribute("href", file);
       if (extra) await expect(page.getByRole("link", { name: extra })).toBeVisible();
-      if (name.startsWith("Linux")) for (const f of ["keyconnect_0.9.0_arm64.deb", "KeyConnect-0.9.0-arm64.AppImage"]) await expect(page.getByText(f, { exact: true })).toBeVisible();
+      if (name.startsWith("Linux")) await page.getByRole("link", { name: "See all Linux downloads" }).click();
+      if (name.startsWith("Linux")) for (const f of ["keyconnect_0.9.0_arm64@keyconnect.example.com.deb", "KeyConnect-0.9.0-arm64@keyconnect.example.com.AppImage"]) await expect(page.getByText(f, { exact: true })).toBeVisible();
       await page.close();
     });
   }
@@ -361,23 +365,6 @@ test.describe("download page by device", () => {
     });
   }
 
-  test("E419 Linux verification: 4 commands with the 0.9.0 names, fingerprint, key and SHA256SUMS links", async ({ browser }) => {
-    const page = await (await browser.newContext({ userAgent: cases[3][1] })).newPage();
-    await mockApi(page);
-    await page.goto("/download");
-    await expect(page.getByText("Verify your download")).toBeVisible();
-    const cmds = await page.locator(".copyable code").allInnerTexts();
-    const verify = cmds.filter((c) => /^gpg /.test(c));
-    expect(verify).toHaveLength(4);
-    expect(verify.filter((c) => /^gpg --verify (\S+)\.asc \1$/.test(c))).toHaveLength(4);
-    await expect(page.getByText("7A3C 91E2 4B0D 5F68 C1A9  2E47 D803 6B5F 19C4 E2A0")).toBeVisible();
-    for (const name of ["SHA256SUMS", "Public key"]) {
-      const href = (await page.getByRole("link", { name }).getAttribute("href"))!;
-      expect(href).toMatch(/^\/updates\/0\.9\.0\//); // served for real: "release 0.9.0 on the stack" below
-    }
-    await page.close();
-  });
-
   test("E421 Connect to this server per OS", async ({ page }) => {
     await mockApi(page);
     await page.goto("/download");
@@ -397,20 +384,10 @@ test.describe("release 0.9.0 on the stack", () => {
   test.skip(process.env.KC_E2E_RELEASE !== "1", "needs KC_E2E_RELEASE=1 (real 0.9.0 installer set on the stack)");
   test.use({ userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36" });
 
-  test("E419 Linux verification: 4 commands with the 0.9.0 file names, fingerprint of the served key, links 200", async ({ page, request }) => {
+  test("E419 the files to check a download are served, and the page does not show them", async ({ page, request }) => {
     await signInAs(page, undefined, "/download");
-    await expect(page.getByText("Verify your download")).toBeVisible();
-    const verify = (await page.locator(".copyable code").allInnerTexts()).filter((c) => /^gpg /.test(c));
-    const gpg = ["KeyConnect-0.9.0-x64.AppImage", "KeyConnect-0.9.0-arm64.AppImage", "keyconnect_0.9.0_amd64.deb", "keyconnect_0.9.0_arm64.deb"];
-    expect(verify.sort()).toEqual(gpg.map((f) => `gpg --verify ${f}.asc ${f}`).sort());
-    const key = await request.get((await page.getByRole("link", { name: "Public key" }).getAttribute("href"))!);
-    expect(key.status()).toBe(200);
-    const cols = execFileSync("gpg", ["--homedir", mkdtempSync(join(tmpdir(), "kc-gpg-")), "--batch", "--with-colons", "--import-options", "show-only", "--import"], { input: await key.body() });
-    const fpr = cols.toString().split("\n").find((l) => l.startsWith("fpr:"))!.split(":")[9];
-    const shown = await page.locator("dt:text-is('GPG key fingerprint') + dd").innerText();
-    expect(shown.replace(/\s/g, "")).toBe(fpr);
-    const sums = await request.get((await page.getByRole("link", { name: "SHA256SUMS" }).getAttribute("href"))!);
-    expect(sums.status()).toBe(200);
-    expect(await sums.text()).toContain("KeyConnect-Setup-0.9.0-x64.exe");
+    await expect(page.locator("main")).not.toContainText(/gpg|fingerprint|Verify your download/i);
+    expect(await (await request.get("/updates/0.9.0/SHA256SUMS")).text()).toContain("KeyConnect-Setup-0.9.0-x64.exe");
+    expect(await (await request.get("/updates/0.9.0/keyconnect-gpg.asc")).text()).toContain("BEGIN PGP PUBLIC KEY BLOCK");
   });
 });

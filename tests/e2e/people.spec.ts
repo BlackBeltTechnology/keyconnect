@@ -4,21 +4,24 @@
 import { admin, type Api } from "./keycloak-admin";
 import { expect, signInAs, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
+import { forget, place } from "./membership";
 
 const PASSWORD = "people-e2e-password";
 
-async function member(api: Api, username: string, firstName: string): Promise<void> {
+async function member(api: Api, name: string, firstName: string): Promise<void> {
+  const username = `${name}@example.com`; // the realm makes the email the username
   const found = await (await api("GET", `/${REALM}/users?exact=true&username=${username}`)).json();
-  for (const u of found) await api("DELETE", `/${REALM}/users/${u.id}`);
+  for (const u of found) {
+    forget(u.id); // the earlier run's record leaves the group with the account
+    await api("DELETE", `/${REALM}/users/${u.id}`);
+  }
   const res = await api("POST", `/${REALM}/users`, {
-    username, email: `${username}@example.com`, firstName, lastName: "People", enabled: true, emailVerified: true,
+    username, email: username, firstName, lastName: "People", enabled: true, emailVerified: true,
     credentials: [{ type: "password", value: PASSWORD, temporary: false }],
   });
   if (res.status !== 201) throw new Error(`create user ${username}: ${res.status} ${await res.text()}`);
-  const [g] = await (await api("GET", `/${REALM}/groups?exact=true&search=${GROUP}`)).json();
   const [u] = await (await api("GET", `/${REALM}/users?exact=true&username=${username}`)).json();
-  const join = await api("PUT", `/${REALM}/users/${u.id}/groups/${g.id}`);
-  if (join.status !== 204) throw new Error(`join group: ${join.status}`);
+  place(u.id, GROUP, `${firstName} People`, username);
 }
 
 test.describe.configure({ mode: "serial" });
@@ -29,11 +32,10 @@ test("People shows a zero-usage member and a member who never signed in", async 
   await member(api, `zoe-${p}`, `Zoe ${p}`);
   await member(api, `bob-${p}`, `Bob ${p}`);
   const other = await browser.newContext();
-  await signInAs(await other.newPage(), { username: `zoe-${p}`, password: PASSWORD });
+  await signInAs(await other.newPage(), { username: `zoe-${p}@example.com`, password: PASSWORD });
   await other.close();
 
   await page.goto("/metrics/people");
-  await page.getByRole("button", { name: "Show my group" }).click();
   const row = (name: string) => page.locator("tbody tr", { hasText: name });
   await expect(async () => {
     await page.locator('[data-action="refresh"]').click();
@@ -41,11 +43,11 @@ test("People shows a zero-usage member and a member who never signed in", async 
   }).toPass({ timeout: 30_000 });
 
   const bob = row(`Bob ${p}`);
-  await expect(bob.locator(".badge")).toHaveText("Not signed in yet");
-  await expect(bob.locator(".muted")).toHaveText("No requests in this range");
+  await expect(bob.locator("small")).toHaveText("Not signed in yet");
+  await expect(bob.locator('td[data-label="Requests"]')).toHaveText("-");
   const zoe = row(`Zoe ${p}`);
-  await expect(zoe.locator(".muted")).toHaveText("No requests in this range");
-  await expect(zoe.locator(".badge")).toHaveCount(0);
+  await expect(zoe.locator("small")).toHaveText("No requests in this range");
+  await expect(zoe).not.toContainText("Not signed in yet");
   await expect(zoe).not.toContainText("$0.00");
   await expect(page.getByText("No requests in this time range")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath(`people-${p}.png`), fullPage: true });

@@ -10,8 +10,7 @@ from sqlalchemy import select
 
 async def _link(world, user="ana", group="g-data"):
     async with world.sessions() as s, s.begin():
-        s.add(Membership(user_id=user, group_id=group))
-        s.add(Membership(user_id=user, group_id={"olga": "g-data"}.get(user, "g-platform")))
+        s.add(Membership(user_id=user, group_id=group, kind="ask_only"))  # the home membership exists already
 
 
 async def _ask(api, account_id, amount, user, group):

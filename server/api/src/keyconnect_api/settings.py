@@ -37,7 +37,17 @@ class Settings:
         "KEYCONNECT_PUBLIC_URL", "", "Public URL (scheme, host, port) of the main host; overrides domain and ports."
     )
     litellm_admin_host: str = _v("KEYCONNECT_LITELLM_ADMIN_HOST", "", "LiteLLM admin host; default gateway.<host>.")
-    kc_admin_host: str = _v("KEYCONNECT_KC_ADMIN_HOST", "", "Keycloak admin host; default kcadmin.<host>.")
+    first_admin_email: str = _v(
+        "KEYCONNECT_FIRST_ADMIN_EMAIL",
+        "",
+        "While no active realm admin exists, the first sign-in with this confirmed email becomes realm admin.",
+    )
+    admin_check_days: int = _v(
+        "KEYCONNECT_ADMIN_CHECK_DAYS",
+        30,
+        "Realm admins confirm a second check (passkey or authenticator code) on the LiteLLM admin host at most once"
+        " per this many days (1..90).",
+    )
     http_port: int | None = _v("KEYCONNECT_HTTP_PORT", None, "Dev only: plain HTTP on this port. Unset = HTTPS 443.")
     https_port: int = _v("KEYCONNECT_HTTPS_PORT", 443, "Public HTTPS port; not 443 only for local staging.")
     version: str = _v("KEYCONNECT_VERSION", "dev", "Release version; installers and updates live under it.")
@@ -48,6 +58,11 @@ class Settings:
         "KEYCONNECT_CONFIG_FILE",
         "/etc/keyconnect/config.yaml",
         "Git-managed config: realm default sharing rules, catalog.acceptNext, compat.claudeCode.",
+    )
+    default_seed_file: str = _v(
+        "KEYCONNECT_DEFAULT_SEED_FILE",
+        "/usr/share/keyconnect/seed.yaml",
+        "Settings of a new server without its own seed.yaml (next to KEYCONNECT_CONFIG_FILE); baked into the image.",
     )
     chat_families_file: str = _v(
         "KEYCONNECT_CHAT_FAMILIES_FILE",
@@ -80,15 +95,12 @@ class Settings:
     desktop_client_id: str = _v("KEYCLOAK_DESKTOP_CLIENT_ID", "kc-desktop", "Public PKCE client of the desktop app.")
     gate_client_id: str = _v("KEYCLOAK_GATE_CLIENT_ID", "kc-gate", "Admin-host gate client.")
     gate_client_secret: str | None = _s("KEYCLOAK_GATE_CLIENT_SECRET", "Secret of kc-gate.")
-    sync_client_id: str = _v("KEYCLOAK_SYNC_CLIENT_ID", "kc-sync", "Service account for the Keycloak admin API.")
-    sync_client_secret: str | None = _s("KEYCLOAK_SYNC_CLIENT_SECRET", "Secret of kc-sync.")
     sessions_client_id: str = _v(
         "KEYCLOAK_SESSIONS_CLIENT_ID",
         "kc-sessions",
         "Service account that deletes revoked desktop offline sessions (manage-users).",
     )
     sessions_client_secret: str | None = _s("KEYCLOAK_SESSIONS_CLIENT_SECRET", "Secret of kc-sessions.")
-    events_hmac_secret: str | None = _s("KEYCONNECT_EVENTS_HMAC_SECRET", "HMAC key of the keyconnect-events SPI.")
     session_secret: str | None = _s("KEYCONNECT_SESSION_SECRET", "HMAC key for session ids and CSRF tokens.")
     download_url_secret: str | None = _s("KEYCONNECT_DOWNLOAD_URL_SECRET", "HMAC key for 5-minute installer URLs.")
     hsts_preload: bool = _v("KEYCONNECT_HSTS_PRELOAD", False, "Add `preload` to HSTS (operator choice).")
@@ -112,8 +124,36 @@ class Settings:
     ratelimit_key_fail_per_min: int = _v(
         "KEYCONNECT_RATELIMIT_KEY_FAIL_PER_MIN", 30, "Unknown API keys looked up per minute per client IP."
     )
+    ratelimit_plugin_writes_per_min: int = _v(
+        "KEYCONNECT_RATELIMIT_PLUGIN_WRITES_PER_MIN", 60, "KeyConnect plugin writes per minute per realm admin."
+    )
+    plugin_auth_key: str | None = _s(
+        "KC_PLUGIN_AUTH_KEY",
+        "Fernet key urlsafe_b64(HMAC-SHA256(LITELLM_SALT_KEY, 'keyconnect')) that decrypts LiteLLM's plugin claim.",
+    )
     ratelimit_logins_per_10min: int = _v(
         "KEYCONNECT_RATELIMIT_LOGINS_PER_10MIN", 10000, "Sign-in starts (10-minute login records) per 10 min, all IPs."
+    )
+    # ---- mail: optional, only KeyConnect's security notices; Keycloak sends no mail (sign-up needs no confirmation)
+    smtp_host: str = _v("KEYCLOAK_SMTP_HOST", "", "SMTP server; empty = KeyConnect sends no mail.")
+    smtp_port: int = _v("KEYCLOAK_SMTP_PORT", 587, "SMTP port.")
+    smtp_from: str = _v("KEYCLOAK_SMTP_FROM", "", "Sender address; empty = KeyConnect sends no mail.")
+    smtp_auth: bool = _v("KEYCLOAK_SMTP_AUTH", False, "SMTP authentication with the user and password.")
+    smtp_user: str = _v("KEYCLOAK_SMTP_USER", "", "SMTP user.")
+    smtp_password: str | None = _s("KEYCLOAK_SMTP_PASSWORD", "SMTP password.")
+    smtp_starttls: bool = _v("KEYCLOAK_SMTP_STARTTLS", True, "STARTTLS on the SMTP connection.")
+    smtp_ssl: bool = _v("KEYCLOAK_SMTP_SSL", False, "Implicit TLS (SMTPS) instead of STARTTLS.")
+    # ---- group admins (group-admins-and-admin-plugin)
+    ratelimit_group_invites_per_hour: int = _v(
+        "KEYCONNECT_RATELIMIT_GROUP_INVITES_PER_HOUR",
+        20,
+        "New users, invites and invite links per hour per group admin.",
+    )
+    ratelimit_group_writes_per_hour: int = _v(
+        "KEYCONNECT_RATELIMIT_GROUP_WRITES_PER_HOUR", 60, "Other group-admin writes per hour per group admin."
+    )
+    ratelimit_join_per_min: int = _v(
+        "KEYCONNECT_RATELIMIT_JOIN_PER_MIN", 30, "Join page lookups and accepts per minute per client IP and per user."
     )
     # ---- accounts (WP-accounts)
     encryption_key: str | None = _s(
@@ -156,9 +196,10 @@ class Settings:
         return f"{scheme}://{host}{port}"
 
     @property
-    def admin_hosts(self) -> tuple[str, str]:
-        host = self.main_host
-        return self.litellm_admin_host or f"gateway.{host}", self.kc_admin_host or f"kcadmin.{host}"
+    def admin_hosts(self) -> tuple[str]:
+        """The admin hosts behind the gate: only the LiteLLM admin host (the Keycloak admin host is gone,
+        keyconnect-owns-membership D9)."""
+        return (self.litellm_admin_host or f"gateway.{self.main_host}",)
 
     def require(self, name: str) -> str:
         value = getattr(self, name)

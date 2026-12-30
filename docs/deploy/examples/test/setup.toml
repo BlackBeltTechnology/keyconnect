@@ -24,6 +24,7 @@ modules = [
 ]
 
 [settings]
+KEYCONNECT_FIRST_ADMIN_EMAIL = "admin@example.com"         # the first realm admin: `jobs admin-password` makes the account
 KEYCONNECT_PUBLIC_URL = "http://localhost:8480"
 KEYCONNECT_COMPOSE_PROJECT = "keyconnect-s0"
 KEYCONNECT_REGISTRY = "keyconnect-local"           # images built by ops/test-stack.sh

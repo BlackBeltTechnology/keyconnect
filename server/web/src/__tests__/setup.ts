@@ -1,4 +1,4 @@
-// jsdom gaps: matchMedia (theme), and charts (uPlot needs a real canvas, so rAF-mounted charts never mount here).
+// jsdom gaps: matchMedia (theme), and what the charts (Recharts) need.
 import { vi } from "vitest";
 
 const media = new Map<string, boolean>();
@@ -8,3 +8,4 @@ vi.stubGlobal("matchMedia", (query: string) => ({
   media: query, addEventListener: () => {}, removeEventListener: () => {},
 }));
 vi.stubGlobal("requestAnimationFrame", () => 0);
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }); // the Usage chart (Recharts)

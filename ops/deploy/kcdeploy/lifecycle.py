@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -64,6 +65,21 @@ def logs_since(plan: Plan, r: Resolved, since: str) -> str:
     if res.returncode != 0:
         raise DeployError(f"module {r.module.name}: logs hook failed: {_detail(plan, res)}")
     return res.stdout
+
+
+_ERROR = re.compile(r"\b(error|exception|critical|fatal|panic)\b|Error\b", re.I)
+
+
+def last_error(plan: Plan, r: Resolved) -> str:
+    """The module's last error lines from its `logs` hook (10 minutes back), so nobody has to look for them."""
+    since = datetime.datetime.now(datetime.UTC) - datetime.timedelta(minutes=10)
+    try:
+        lines = [x for x in logs_since(plan, r, since.strftime("%Y-%m-%dT%H:%M:%SZ")).splitlines() if x.strip()]
+    except DeployError:
+        return ""
+    at = max((i for i, x in enumerate(lines) if _ERROR.search(x)), default=len(lines) - 1)
+    shown = [f"  {x[:500]}" for x in lines[max(at - 2, 0) : at + 6]]
+    return plan.mask("\n".join([f"\nlast log lines of {r.module.name}:", *shown])) if shown else ""
 
 
 def status(plan: Plan) -> list[tuple[str, bool, str]]:
@@ -161,17 +177,18 @@ def start(plan: Plan) -> None:
         say(f"starting {r.module.name}")
         res = hooks.run(plan, r, "up")
         if res.returncode != 0:
-            raise DeployError(f"module {r.module.name}: up failed (exit {res.returncode})")
+            raise DeployError(f"module {r.module.name}: up failed (exit {res.returncode}){last_error(plan, r)}")
 
 
 def wait_healthy(plan: Plan, timeout: float, interval: float) -> None:
     deadline = time.monotonic() + timeout
     while True:
-        bad = [(r.module.name, d) for r in plan.modules for ok, d in [status_of(plan, r)] if not ok]
+        bad = [(r, d) for r in plan.modules for ok, d in [status_of(plan, r)] if not ok]
         if not bad:
             return
         if time.monotonic() >= deadline:
-            raise DeployError("not healthy in time: " + "; ".join(f"{n}: {d}" for n, d in bad))
+            names = "; ".join(f"{r.module.name}: {d}" for r, d in bad)
+            raise DeployError(f"not healthy in time: {names}" + "".join(last_error(plan, r) for r, _ in bad))
         time.sleep(interval)
 
 

@@ -304,7 +304,12 @@ jobs:
         run: |
           npm ci --prefix tests/e2e
           npx --prefix tests/e2e playwright install --with-deps chromium
-          cd tests/e2e && npx playwright test
+          cd tests/e2e
+          # the tests that change stack-wide state (admin seats, test clock) run on their own; both runs always happen
+          rc=0
+          npx playwright test || rc=1
+          npx playwright test -c stack-state.config.ts || rc=1
+          exit $rc
       - if: failure()
         run: ops/test-stack.sh 0 logs --no-color > stack.log
       - if: failure()

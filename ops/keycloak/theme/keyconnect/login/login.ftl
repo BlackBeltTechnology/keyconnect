@@ -42,6 +42,9 @@
     </div>
     </#if>
   <#elseif section = "info">
+    <#if realm.password && realm.registrationAllowed && !registrationDisabled??>
+    <p class="lg-note" id="kc-registration">${msg("keyconnectNoAccount")} <a class="lg-a" href="${url.registrationUrl}">${msg("keyconnectSignUp")}</a></p>
+    </#if>
     <p class="lg-note"><@layout.icon "lock" "icon-sm"/><span>${msg("keyconnectSecuredBy")}</span></p>
   </#if>
 </@layout.registrationLayout>

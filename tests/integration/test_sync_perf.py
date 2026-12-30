@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from kcstack import LITELLM, REDIS_KC_PORT, wait_until
@@ -91,17 +92,17 @@ def test_revoke_to_401_on_every_endpoint_within_60s(kc, rkc):
 
 
 def test_fifty_group_moves_reach_redis_kc_within_10s(kc, rkc):
-    """P302 (5.54): 50 sequential group moves via the Keycloak admin API -> each move in redis-kc <= 10 s."""
+    """P302 (5.54): 50 sequential home group moves in KeyConnect -> each move in redis-kc <= 10 s (written before the
+    change answers)."""
     g = [new_group(kc, "perf-a"), new_group(kc, "perf-b")]
     uid = new_user(kc, "perf-mover")
-    kc.put(f"/users/{uid}/groups/{g[0]}").raise_for_status()
+    members.join(uid, g[0])
     assert wait_until(lambda: mirror_group(rkc, uid) == ("one", g[0]), timeout=10)
     times = []
     for i in range(50):
-        old, new = g[i % 2], g[(i + 1) % 2]
+        new = g[(i + 1) % 2]
         start = time.monotonic()
-        kc.delete(f"/users/{uid}/groups/{old}").raise_for_status()
-        kc.put(f"/users/{uid}/groups/{new}").raise_for_status()
+        members.cli("home", uid, new)
         ok = wait_until(lambda new=new: mirror_group(rkc, uid) == ("one", new), timeout=15, interval=0.1)
         times.append(time.monotonic() - start if ok else float("inf"))
     assert max(times) <= 10, times
@@ -121,21 +122,23 @@ def _suspend_trials(kc, rkc, change: Callable[[str, str], None], prefix: str, tr
     return times
 
 
-def test_second_group_blocks_keys_on_both_replicas_within_60s(kc, rkc):
-    """P304 (5.56): 10 trials; user put in a 2nd group, both LiteLLM replicas polled -> 401 <= 60 s."""
+def test_home_group_removed_blocks_keys_on_both_replicas_within_60s(kc, rkc):
+    """P304 (5.56): 10 trials; the user's home group removed (an ask-only group kept), both LiteLLM replicas polled
+    -> 401 <= 60 s."""
 
     def second(uid: str, other: str) -> None:
-        kc.put(f"/users/{uid}/groups/{other}").raise_for_status()
+        members.join(uid, other)
+        members.cli("home", uid, "-")
 
     times = _suspend_trials(kc, rkc, second, "p2g")
     assert max(times) <= 60, times
 
 
-def test_disabled_user_keys_401_on_every_replica_within_60s(kc, rkc):
-    """P305 (5.57): 10 trials; user disabled in Keycloak, both LiteLLM replicas polled -> 401 <= 60 s."""
+def test_suspended_user_keys_401_on_every_replica_within_60s(kc, rkc):
+    """P305 (5.57): 10 trials; user suspended in KeyConnect, both LiteLLM replicas polled -> 401 <= 60 s."""
 
     def disable(uid: str, _other: str) -> None:
-        kc.put(f"/users/{uid}", json={"enabled": False}).raise_for_status()
+        members.suspend(uid)
 
     times = _suspend_trials(kc, rkc, disable, "pdis")
     assert max(times) <= 60, times

@@ -95,22 +95,10 @@ fn other_desktops_keep_their_behaviour() {
 // while setup is not finished.
 #[test]
 fn popover_at_start() {
-    for (first_run, needs_setup) in [(true, true), (false, true), (false, false)] {
-        assert!(!open_at_start(
-            &["KeyConnect", "--background"],
-            first_run,
-            needs_setup
-        ));
-    }
-    assert!(open_at_start(&["KeyConnect"], true, true));
-    assert!(open_at_start(&["KeyConnect"], false, true));
-    assert!(!open_at_start(&["KeyConnect"], false, false));
+    assert!(open_at_start(&["KeyConnect"]));
+    assert!(!open_at_start(&["KeyConnect", "--background"]));
     // Only the exact flag counts.
-    assert!(open_at_start(
-        &["KeyConnect", "--background-x"],
-        false,
-        true
-    ));
+    assert!(open_at_start(&["KeyConnect", "--background-x"]));
 }
 
 // desktop-keep-login: the menu-bar icon counts as placed only with a size and away from the screen origin (the
@@ -123,4 +111,83 @@ fn tray_icon_placed() {
     assert!(!icon_placed(Some(r(0.0, 0.0, 0.0, 0.0))));
     assert!(!icon_placed(Some(r(0.0, 0.0, 44.0, 24.0))));
     assert!(!icon_placed(Some(r(1210.0, 0.0, 0.0, 24.0))));
+}
+
+// GNOME panel under the tray icon: centred on the pointer, top at the work area of the pointer's monitor.
+const PW: f64 = 420.0;
+const PH: f64 = 640.0;
+fn mon(x: f64, w: f64) -> (Rect, Rect) {
+    (r(x, 0.0, w, 1080.0), r(x, 32.0, w, 1048.0))
+}
+
+#[test]
+fn panel_centres_on_the_pointer_under_the_top_bar() {
+    let m = [mon(0.0, 1920.0)];
+    assert_eq!(
+        gnome_panel_at((1200.0, 10.0), &m, (PW, PH)),
+        Some((990.0, 32.0))
+    );
+}
+
+#[test]
+fn panel_at_the_left_of_the_screen_for_a_left_icon() {
+    let m = [mon(0.0, 1920.0)];
+    assert_eq!(
+        gnome_panel_at((60.0, 10.0), &m, (PW, PH)),
+        Some((0.0, 32.0))
+    );
+}
+
+#[test]
+fn panel_near_the_right_edge_is_clamped() {
+    let m = [mon(0.0, 1920.0)];
+    assert_eq!(
+        gnome_panel_at((1900.0, 10.0), &m, (PW, PH)),
+        Some((1500.0, 32.0))
+    );
+}
+
+#[test]
+fn panel_follows_the_pointer_to_the_second_monitor() {
+    let m = [mon(0.0, 1920.0), mon(1920.0, 2560.0)];
+    assert_eq!(
+        gnome_panel_at((500.0, 10.0), &m, (PW, PH)),
+        Some((290.0, 32.0))
+    );
+    assert_eq!(
+        gnome_panel_at((3000.0, 10.0), &m, (PW, PH)),
+        Some((2790.0, 32.0))
+    );
+}
+
+#[test]
+fn panel_without_a_pointer_on_any_monitor_is_not_placed() {
+    let m = [mon(0.0, 1920.0)];
+    assert_eq!(gnome_panel_at((-5.0, 10.0), &m, (PW, PH)), None);
+    assert_eq!(gnome_panel_at((100.0, 5000.0), &m, (PW, PH)), None);
+}
+
+// fix-linux-desktop-issues 2.2: only a tray-menu open uses the pointer; a link, a second start or the first run, and
+// an open without a pointer position go top right of the primary monitor (issue #4).
+#[test]
+fn only_tray_opens_follow_the_pointer() {
+    let top_right = (1500.0, 32.0);
+    let m = [mon(0.0, 1920.0), mon(1920.0, 2560.0)];
+    // icon in the middle of the right side, at the right edge, on the second monitor
+    for (p, want) in [
+        ((1500.0, 10.0), (1290.0, 32.0)),
+        ((1915.0, 10.0), (1500.0, 32.0)),
+        ((3000.0, 10.0), (2790.0, 32.0)),
+    ] {
+        assert_eq!(gnome_spot(true, Some(p), &m, (PW, PH)), Some(want));
+        assert_eq!(gnome_spot(false, Some(p), &m, (PW, PH)), Some(top_right));
+    }
+    assert_eq!(gnome_spot(true, None, &m, (PW, PH)), Some(top_right));
+    // The primary monitor comes first, wherever it is.
+    let right_first = [m[1], m[0]];
+    assert_eq!(
+        gnome_spot(false, None, &right_first, (PW, PH)).unwrap().0,
+        m[1].1.x + m[1].1.w - PW
+    );
+    assert_eq!(gnome_spot(false, None, &[], (PW, PH)), None);
 }

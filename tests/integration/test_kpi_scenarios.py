@@ -18,6 +18,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from kcfixtures import KcWorld
@@ -53,22 +54,24 @@ def api_healthy() -> bool:
 @pytest.fixture
 def new_group(stack):
     def make(label: str = "kpi") -> str:
-        r = fresh_admin(stack).post("/groups", json={"name": f"{label}-{uuid.uuid4().hex[:6]}"})
-        r.raise_for_status()
-        return r.headers["Location"].rsplit("/", 1)[1]
+        return members.group(f"{label}-{uuid.uuid4().hex[:6]}")
 
     return make
 
 
 def pg_user(uid: str, gid: str | None, name: str) -> None:
+    """A membership record straight in the tables (no effects): user, and the home group when given."""
     if gid:
-        sql(f"insert into groups (id, name, path) values ('{gid}', '{gid}', '/{gid}') on conflict (id) do nothing")
-    g = f"'{gid}'" if gid else "null"
+        sql(f"insert into groups (id, name) values ('{gid}', '{gid}') on conflict (id) do nothing")
     sql(
-        "insert into users (id, username, display_name, enabled, group_state, group_id, is_admin,"
-        f" notification_prefs) values ('{uid}', '{uid}', '{name}', true, '{'one' if gid else 'none'}', {g}, false,"
-        " '{}') on conflict (id) do nothing"
+        "insert into users (id, username, display_name, status, notification_prefs)"
+        f" values ('{uid}', '{uid}', '{name}', 'active', '{{}}') on conflict (id) do nothing"
     )
+    if gid:
+        sql(
+            f"insert into memberships (user_id, group_id, kind) values ('{uid}', '{gid}', 'home')"
+            " on conflict (user_id, group_id) do nothing"
+        )
 
 
 def pg_account(owner: str, gid: str, label: str, aid: str | None = None, models: list[str] | None = None) -> str:
