@@ -7,6 +7,8 @@ export const tokens = (n) => {
   return String(Math.round(n));
 };
 export const ctx = (n) => (n == null ? "unknown" : n >= 1e6 ? `${(n / 1e6).toFixed(n % 1e6 ? 2 : 0)}M` : `${Math.round(n / 1024)}k`);
+/** "1 model", "3 models"; `many` when it is not one + "s". */
+export const count = (n, one, many = `${one}s`) => `${int(n)} ${n === 1 ? one : many}`;
 export const pct = (n, d = 0) => `${n.toFixed(d)}%`;
 export const ms = (n) => (n >= 1000 ? `${(n / 1000).toFixed(2)} s` : `${Math.round(n)} ms`);
 export const int = (n) => Math.round(n).toLocaleString("en-US");

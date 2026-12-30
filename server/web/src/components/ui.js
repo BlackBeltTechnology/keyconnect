@@ -143,7 +143,7 @@ export const copyable = (text, label = "Copy") => html`<div class="copyable"><co
 export const pageHead = ({ title, desc, actions }) => html`<header class="page-head"><div><h1>${title}</h1>${desc ? html`<p>${desc}</p>` : ""}</div>${actions ? html`<div class="row wrap">${actions}</div>` : ""}</header>`;
 
 export const modal = ({ title, body, foot, wide }) => html`<div class="overlay" data-action="close-overlay"></div>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" ${wide ? html`data-wide=""` : ""}>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1" ${wide ? html`data-wide=""` : ""}>
     <header class="modal-head"><h2 id="modal-title" class="text-lg">${title}</h2>${button({ icon: "x", variant: "ghost", title: "Close", action: "close-overlay" })}</header>
     <div class="modal-body">${body}</div>${foot ? html`<footer class="modal-foot">${foot}</footer>` : ""}</div>`;
 

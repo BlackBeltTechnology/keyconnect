@@ -135,7 +135,7 @@ class Usage(BaseModel):
     totals: UsageSums
     previous: UsageSums  # the same length of time before the range
     series: dict[str, list[UsagePoint]]  # model -> one point per bucket
-    sources: dict[str, UsageSums]  # own|gift|spare
+    sources: dict[str, UsageSums]  # own|gift|spare always, shared|none when used
     hours: list[HourRequests] | None  # 7d and 30d
     models: list[ModelUsage]
 

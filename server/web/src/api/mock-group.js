@@ -18,6 +18,7 @@ export function groupState(overrides = {}) {
   return {
     rules: structuredClone(overrides.groupRules || GROUP_RULES),
     rev: 1,
+    name: overrides.groupName || "platform",
     maxDays: overrides.maxDays ?? 7,
     members: overrides.groupMembers || [
       { user_id: "u-ana", name: "Ana Kovacs", email: "ana.kovacs@northwind.dev", email_verified: true, kind: "home", home_group: "platform", role: "group_admin", status: "active", last_active_at: at(-2) },
@@ -151,7 +152,7 @@ const lifetimes = (max) => LIFETIMES.filter(([, d]) => d <= max).map(([k]) => k)
 const json = (status, body) => ({ status, body });
 const err = (status, type, message, extra = {}) => json(status, { error: { type, message, code: status, ...extra } });
 const token = (g) => `t${g.rev}`;
-const settings = (g) => ({ group: { id: "g-platform", name: "platform" }, rules: g.rules, token: token(g), default_order: DEFAULT_ORDER,
+const settings = (g) => ({ group: { id: "g-platform", name: g.name }, rules: g.rules, token: token(g), default_order: DEFAULT_ORDER,
   invite_link_max_days: g.maxDays, invite_link_lifetimes: lifetimes(g.maxDays) });
 const audit = (g, action, before, after, subject = "") => g.audit.unshift({ at: at(0), actor: ME_GA.name, source: "web (group admin)", action, subject, before, after, link: null, outcome: "done" });
 // keyconnect-api answers JSON objects with sorted keys ({"dir", "key"}), like the real server
@@ -233,7 +234,7 @@ export function handleGroup(g, me, method, p, body) {
   if (method === "GET" && p === "/api/web/group/audit") return json(200, g.audit);
   if (method === "GET" && p === "/api/web/group/preview-options") return json(200, g.options);
   if (method === "POST" && p === "/api/web/group/preview") return json(200, preview(g, body));
-  if (method === "GET" && p === "/api/web/invite-links") return json(200, { group: { id: "g-platform", name: "platform" }, max_days: g.maxDays, lifetimes: lifetimes(g.maxDays), uses: [1, 5, 10, 25, 50, null], links: g.links });
+  if (method === "GET" && p === "/api/web/invite-links") return json(200, { group: { id: "g-platform", name: g.name }, max_days: g.maxDays, lifetimes: lifetimes(g.maxDays), uses: [1, 5, 10, 25, 50, null], links: g.links });
   if (method === "POST" && p === "/api/web/invite-links") {
     if (!lifetimes(g.maxDays).includes(body.lifetime)) return err(422, "keyconnect_bad_request", `Your admin allows invite links of at most ${g.maxDays} days`);
     const days = LIFETIMES.find(([k]) => k === body.lifetime)[1];

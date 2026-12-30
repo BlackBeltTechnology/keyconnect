@@ -20,7 +20,14 @@ const METRICS = {
   tokens: { label: "Tokens", of: total, format: f.tokens },
 };
 const TYPES = [{ id: "cache_read", label: "From cache", color: "var(--viz-2)" }, { id: "input", label: "Input", color: "var(--viz-1)" }, { id: "output", label: "Output", color: "var(--viz-5)" }];
-const SOURCES = { own: ["Own accounts", "var(--viz-1)"], gift: ["Gifts", "var(--viz-2)"], spare: ["Group's spare tokens", "var(--viz-5)"] };
+const SOURCES = { own: ["Own accounts", "var(--viz-1)"], gift: ["Gifts", "var(--viz-2)"], spare: ["Group's spare tokens", "var(--viz-5)"], shared: ["Shared with all groups", "var(--viz-3)"], none: ["Refused, nobody's", "var(--viz-4)"] };
+/** Whose tokens: the first three always, the others once they have requests. "Everything else" is what is left of the total,
+ *  so a source this page does not know can't disappear. */
+function whoseTokens(d, of) {
+  const rows = Object.entries(SOURCES).filter(([id]) => ["own", "gift", "spare"].includes(id) || d.sources[id]?.requests).map(([id, [label, color]]) => ({ label, color, value: of(d.sources[id]) }));
+  const rest = of(d.totals) - rows.reduce((n, r) => n + r.value, 0);
+  return rest > of(d.totals) * 1e-6 ? [...rows, { label: "Everything else", color: "var(--text-faint)", value: rest }] : rows; // above rounding
+}
 
 export const Panel = ({ title, sub, actions, children, flush }) => (
   <section className="panel" aria-label={title}>
@@ -94,7 +101,7 @@ function Busiest({ hours }) {
     <table className="tw:w-full tw:table-fixed tw:border-separate tw:border-spacing-0.5 tw:text-xs">
       <caption className="sr-only">Requests by weekday and hour</caption>
       <thead><tr><th className="tw:w-10"><span className="sr-only">Day</span></th>{Array.from({ length: 24 }, (_, h) => <th key={h} scope="col" className="tw:text-start tw:font-normal tw:text-muted-foreground">{h % 6 ? <span className="sr-only">{h}</span> : `${String(h).padStart(2, "0")}`}</th>)}</tr></thead>
-      <tbody>{DAYS.map((d) => <tr key={d}><th scope="row" className="tw:text-start tw:font-normal tw:text-muted-foreground">{name(d)}</th>{Array.from({ length: 24 }, (_, h) => { const v = grid[`${d}-${h}`] || 0; return <td key={h} title={`${name(d)} ${String(h).padStart(2, "0")}:00, ${f.int(v)} requests`} className="tw:h-5 tw:rounded-sm tw:p-0" style={{ background: v ? `color-mix(in srgb, var(--viz-1) ${Math.round(12 + (v / max) * 88)}%, var(--surface-2))` : "var(--surface-2)" }}><span className="sr-only">{f.int(v)}</span></td>; })}</tr>)}</tbody>
+      <tbody>{DAYS.map((d) => <tr key={d}><th scope="row" className="tw:text-start tw:font-normal tw:text-muted-foreground">{name(d)}</th>{Array.from({ length: 24 }, (_, h) => { const v = grid[`${d}-${h}`] || 0; return <td key={h} title={`${name(d)} ${String(h).padStart(2, "0")}:00, ${f.count(v, "request")}`} className="tw:h-5 tw:rounded-sm tw:p-0" style={{ background: v ? `color-mix(in srgb, var(--viz-1) ${Math.round(12 + (v / max) * 88)}%, var(--surface-2))` : "var(--surface-2)" }}><span className="sr-only">{f.int(v)}</span></td>; })}</tr>)}</tbody>
     </table>
   );
 }
@@ -149,7 +156,7 @@ export function Usage({ data: d, range, models, onToggle: toggle }) {
         </Panel>
         <div className="grid grid-2">
           <Panel title="Token types" sub="Cached input is cheaper and faster"><Split format={f.tokens} parts={TYPES.map((x) => ({ label: x.label, color: x.color, value: t[x.id] }))} /></Panel>
-          <Panel title="Whose tokens" sub={metric === "cost" ? "Cost at list price" : shown.label}><Split format={shown.format} parts={Object.entries(SOURCES).map(([id, [label, c]]) => ({ label, color: c, value: shown.of(d.sources[id]) }))} /></Panel>
+          <Panel title="Whose tokens" sub={metric === "cost" ? "Cost at list price" : shown.label}><Split format={shown.format} parts={whoseTokens(d, shown.of)} /></Panel>
         </div>
         <Panel title="Models" sub="Tick the models you want to see. Nothing ticked shows all." flush><DataTable caption="Models" columns={columns} rows={d.models} rowKey={(r) => r.model} sort={{ id: "cost", desc: true }} /></Panel>
         {d.hours && <Panel title="Busiest times" sub="Requests by weekday and hour, your time"><Busiest hours={d.hours} /></Panel>}

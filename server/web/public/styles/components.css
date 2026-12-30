@@ -297,3 +297,16 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
   .lg-shot { display: none; }
   .lg-form { padding: var(--space-8) var(--space-6); }
 }
+
+/* A long name without spaces breaks instead of making the page wider or running over the next column. In a table a name keeps
+   one line up to 22rem; on a phone the rows are cards and it may break anywhere. */
+.sidebar-foot .grow, .drawer-head > div, .modal-head > h2, .page-head > div, .answer-t, .quota-key-item { min-width: 0; overflow-wrap: anywhere; }
+.quota-key-item { white-space: normal; }
+@media (min-width: 641px) { .table .cell-main > :is(span, small, button) { width: max-content; max-width: 22rem; white-space: normal; overflow-wrap: anywhere; }
+  .data-table.fixed .cell-main > * { width: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; } }
+@media (max-width: 640px) {
+  .cell-main, .row > div, .table td { min-width: 0; overflow-wrap: anywhere; }
+  .table .cell-main > span { white-space: normal; }
+  .segmented { max-width: 100%; overflow-x: auto; } .segmented button { flex: none; white-space: nowrap; }
+  .quota-top, .quota-key { flex-wrap: wrap; } .quota .quota-top > span, .table td .quota-top > .num { white-space: normal; }
+}

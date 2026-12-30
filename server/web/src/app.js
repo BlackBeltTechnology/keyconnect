@@ -1,8 +1,10 @@
 // KeyConnect web client: history router, app state, shell, event delegation (ported from mockups/web/js/app.js).
 // Every page needs a session: GET /api/web/me first; a 401 sends the browser to Keycloak (client.signIn).
 import { html, toString } from "./lib/html.js";
+import { count } from "./lib/format.js";
 import { applyStyles } from "./lib/dom.js";
 import { morphChildren } from "./lib/morph.js";
+import { keepFocus, rememberOpener, returnFocus, trapTab } from "./lib/dialog-focus.js";
 import { placeMetrics } from "./lib/metrics-island.js";
 import { placeTables } from "./lib/tables.js";
 import { icon, button, avatar, errorState, modal, table, emptyState, alert } from "./components/ui.js";
@@ -60,8 +62,8 @@ function shell(meta, body) {
   const me = state.me;
   const navLink = ([href, label, ic]) => {
     const active = href === current;
-    const count = href === "/download" && me.open_asks ? me.open_asks : null; // open asks are answered in the desktop app (web shows the count only)
-    return html`<a class="nav-link" href="${href}" ${active ? html`aria-current="page"` : ""}>${icon(ic)}<span>${label}</span>${count ? html`<span class="count badge badge-accent" title="${count} open asks. Answer in the desktop app">${count}<span class="sr-only"> open asks</span></span>` : ""}</a>`;
+    const asks = href === "/download" && me.open_asks ? me.open_asks : null; // open asks are answered in the desktop app (web shows the count only)
+    return html`<a class="nav-link" href="${href}" ${active ? html`aria-current="page"` : ""}>${icon(ic)}<span>${label}</span>${asks ? html`<span class="count badge badge-accent" title="${count(asks, "open ask")}. Answer in the desktop app">${asks}<span class="sr-only"> open ${asks === 1 ? "ask" : "asks"}</span></span>` : ""}</a>`;
   };
   const crumbs = html`${meta.section ? html`<span>${meta.section}</span>${icon("chevron-right", "icon-sm")}` : ""}<strong>${meta.title}</strong>`;
   return html`<a class="skip-link" href="#main">Skip to content</a>
@@ -103,6 +105,7 @@ export function themeButton() {
 }
 [mqLight, mqMore].forEach((m) => m.addEventListener("change", () => { if (state.theme === "system") render(); }));
 
+const firstField = (root) => root.querySelector("input, select, button:not([data-action='close-overlay'])") || root.querySelector("button");
 let shownOverlay = null;
 export function render() {
   document.documentElement.dataset.theme = resolveTheme(state.theme);
@@ -110,16 +113,19 @@ export function render() {
   if (!state.me) { root.innerHTML = ""; return; } // nothing before the session is known
   const r = route();
   document.title = `${r.title} · KeyConnect`;
-  root.innerHTML = toString(shell(r, r.view({ state, page: state.page })));
+  keepFocus(root, () => {
+    root.innerHTML = toString(shell(r, r.view({ state, page: state.page })));
+    placeMetrics(metrics.parts());
+    placeTables();
+  });
   const overlayRoot = document.getElementById("overlay-root");
   if (state.overlay && state.overlay === shownOverlay) overlayRoot.classList.add("no-anim"); // the same dialog: no replay
   shownOverlay = state.overlay;
   overlayRoot.innerHTML = state.overlay ? toString(state.overlay()) : "";
-  placeMetrics(metrics.parts());
   placeTables();
   renderToasts();
   applyStyles(document.body);
-  if (state.overlay) document.querySelector(".modal, .drawer")?.querySelector("input, select, button:not([data-action='close-overlay'])")?.focus();
+  if (state.overlay) firstField(overlayRoot)?.focus();
 }
 
 /** Quiet redraw of the page (auto refresh): the live DOM is patched to the new render, so nodes, focus and
@@ -251,8 +257,8 @@ function start() {
 }
 
 let onClose = null;
-export const openOverlay = (fn, closed = null) => { document.getElementById("overlay-root")?.classList.remove("no-anim"); state.overlay = fn; onClose = closed; render(); };
-export const closeOverlay = () => { state.overlay = null; const fn = onClose; onClose = null; document.getElementById("overlay-root")?.classList.remove("no-anim"); render(); fn?.(); };
+export const openOverlay = (fn, closed = null) => { if (!state.overlay) rememberOpener(); document.getElementById("overlay-root")?.classList.remove("no-anim"); state.overlay = fn; onClose = closed; render(); };
+export const closeOverlay = () => { state.overlay = null; const fn = onClose; onClose = null; document.getElementById("overlay-root")?.classList.remove("no-anim"); render(); returnFocus(); fn?.(); };
 /** Redraws only the open dialog, in place: no open animation, scroll and focus kept (a dialog changing step). */
 export function refreshOverlay(fn) {
   const root = document.getElementById("overlay-root");
@@ -262,7 +268,7 @@ export function refreshOverlay(fn) {
   state.overlay = fn; root.classList.add("no-anim"); root.innerHTML = toString(fn()); placeTables(); applyStyles(root);
   const body = root.querySelector(".drawer-body, .modal-body"); if (body) body.scrollTop = top;
   const again = key && [...root.querySelectorAll("button, select, input")].find((e) => `${e.id}|${e.dataset.action || ""}|${e.dataset.change || ""}` === key);
-  (again || root.querySelector("input, select, button:not([data-action='close-overlay'])"))?.focus();
+  (again || firstField(root))?.focus();
 }
 /** Toasts redraw only #toast-root: a full render() would rebuild the page (flicker, focus and scroll lost). */
 function renderToasts() {
@@ -291,7 +297,7 @@ const copy = async (el) => {
 /** Account menu: desktop app sessions (Keycloak offline sessions of the desktop client): label and last use only. */
 export const ago = (iso) => {
   const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
-  return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${count(Math.round(m / 1440), "day")} ago`;
 };
 const devicesModal = () => modal({ title: "Signed-in devices", wide: true, body: html`<div class="stack">
   <p class="muted text-sm">Desktop apps signed in to your account. Revoke one you don't recognise or no longer use; it must sign in again.</p>
@@ -342,7 +348,7 @@ document.addEventListener("click", (e) => {
   const a = e.target.closest("a[href]");
   if (isPageLink(a, e)) { e.preventDefault(); navigate(a.getAttribute("href")); }
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.overlay) closeOverlay(); });
+document.addEventListener("keydown", (e) => { if (!state.overlay) return; if (e.key === "Escape") closeOverlay(); else trapTab(e); });
 document.addEventListener("submit", (e) => {
   const form = e.target.closest("form[data-form]"); if (!form) return;
   e.preventDefault(); action(form.dataset.form)?.(form, e);

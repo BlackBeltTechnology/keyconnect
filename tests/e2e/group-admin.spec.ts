@@ -39,11 +39,11 @@ async function invariants(page: Page) {
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`)).toEqual([]);
 }
 async function expectDanger(page: Page, selector: string) {
-  const [color, danger] = await page.locator(selector).first().evaluate((el) => {
+  const danger = await page.evaluate(() => {
     const probe = document.createElement("span"); probe.style.color = "var(--danger)"; document.body.append(probe);
-    const d = getComputedStyle(probe).color; probe.remove(); return [getComputedStyle(el).color, d];
+    const d = getComputedStyle(probe).color; probe.remove(); return d;
   });
-  expect(color).toBe(danger);
+  await expect(page.locator(selector).first()).toHaveCSS("color", danger); // waits: the sortable table replaces the plain one
 }
 const noToast = (page: Page) => expect(page.locator("#toast-root .toast")).toHaveCount(0);
 
@@ -228,7 +228,7 @@ test.describe("group admin pages (5.2-5.4)", () => {
     await page.waitForLoadState("networkidle"); // a click in the first milliseconds is overwritten by the loaded order
     await page.locator("#go-s-expiring").evaluate((e: HTMLElement) => e.click());
     await page.locator('[data-action="ga-order-save"]').click();
-    await expect(page.getByText("Someone else changed the order. Reload to see it, then make your change again.")).toBeVisible();
+    await expect(page.getByText("Someone else changed the rules. Reload them, then make your change again.")).toBeVisible();
   });
 
   test("sharing: default limit is a short select that saves without a notification; one bounds note", async ({ page }) => {
@@ -492,5 +492,37 @@ test.describe("spacing between stacked panels and notes", () => {
     await mockApi(page, GA);
     await expectPanelGaps(page, ["/group/members", "/group/accounts", "/group/sharing", "/group/audit"]
       .map((path) => [path, () => page.goto(path)] as [string, () => Promise<unknown>]));
+  });
+});
+
+test.describe("keyboard in the web client's dialogs", () => {
+  const OPENERS: [string, string][] = [["/group/members", '[data-action="ga-invite"]'], ["/group/members", '[data-action="ga-link-new"]'], ["/group/members", '[data-action="ga-remove"]'], ["/group/accounts", '[data-action="ga-acct-connect"]'],
+    ["/group/accounts", '[data-action="ga-acct-relogin"]'], ["/api-access", '[data-action="api-new-key"]'], ["/api-access", '[data-action="api-revoke"]']];
+  const dialog = (page: Page) => page.locator("[role=dialog]:not([data-slot=toast])");
+  for (const [path, opener] of OPENERS) test(`${path}, ${opener}: Tab stays inside, Escape returns to the button`, async ({ page }) => {
+    await go(page, path);
+    const from = page.locator(opener).first();
+    await expect(page.locator("main .island").first()).toBeVisible(); // the tables are drawn
+    await from.focus();
+    await page.keyboard.press("Enter");
+    if (opener.includes("relogin")) await expect(dialog(page).getByRole("link", { name: "Continue with Claude" })).toBeVisible();
+    await expect(dialog(page)).toHaveCount(1);
+    const inside = () => page.evaluate(() => { const a = document.activeElement!; return !!a.closest("[role=dialog]") || a.matches("[data-base-ui-focus-guard]"); });
+    await expect.poll(inside).toBe(true);
+    for (const step of ["Tab", "Shift+Tab"]) for (let i = 0; i < 10; i++) { await page.keyboard.press(step); expect(await inside(), `${step} ${i + 1}`).toBe(true); }
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(from).toBeFocused();
+  });
+
+  test("a row menu's dialog returns to the row's More button, also after the rename", async ({ page }) => {
+    await go(page, "/group/accounts");
+    const more = page.getByRole("button", { name: "More actions for DeepSeek for builds" });
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: "Disconnect" }).press("Enter");
+    await expect(dialog(page)).toContainText("Disconnect DeepSeek for builds?");
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
   });
 });

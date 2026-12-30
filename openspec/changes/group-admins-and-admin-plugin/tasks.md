@@ -282,6 +282,13 @@ Order set by the user: look first, then this spec, then approval, then build; al
   empty two-server stack, export again: identical). Found and fixed on the way: a revoke answered 500 on a dead Redis connection
   (`ledger.client.publish` retries once); a second server without the settings folder gave the shared providers up (`seed.start`); 30-day pages with one
   busy person took 3.3 s, now 0.35 s (`queries.source` reads raw rows once); "System" and "Size" headings overlapped on Desktop app.
+- [x] 12.18 Acceptance findings: the metrics address carries scope, group and range (people out of sight are dropped quietly); conflicts offer
+  Reload on the group, order, model and route settings (`was` on `/model-settings`, `/route-settings`); "Whose tokens" has rows for shared
+  providers and refusals and "Everything else"; dialogs keep the focus (`lib/dialog-focus.js`); counts of one, the missing price list and rule
+  names in words. Verify: `test_kpi_usage.py`, `test_plugin_models.py`, `test_group_routes.py`, web vitest, `plugin-built`, `group-admin`.
+- [x] 12.19 Every page with every data set (`tests/e2e/every-page.config.ts`, in CI): empty, no owner, 60 people, long names; 390, 768, 1440 px,
+  light and dark; script errors, missing values, overflow, axe. Found: long names made pages and drawers too wide or ran under the next column,
+  code blocks on API access out of reach for the keyboard. Verify: 60 passed; red with the null-owner bug put back.
 
 ## 7. Integration
 

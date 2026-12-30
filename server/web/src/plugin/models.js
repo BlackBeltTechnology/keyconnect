@@ -2,10 +2,11 @@
 // hundreds of models, dated snapshots folded under their alias, short names and the price source above the list, a
 // model drawer with LiteLLM's data, and connection settings per model and per route (write-only header values).
 import { html } from "../lib/html.js";
+import { count } from "../lib/format.js";
 import { icon, button, table, field, input, modal, drawer, kv, tabs, emptyState } from "../components/ui.js";
 import { openOverlay, refreshOverlay, closeOverlay, render, toast } from "./kit.js";
 import { api } from "./api.js";
-import { act } from "./ctx.js";
+import { act, reload } from "./ctx.js";
 import { MAKERS, MODELS_ALL, ROUTES, GATEWAY, MODEL_SETTINGS, ROUTE_SETTINGS, COST_MAP, ALIASES } from "./store.js";
 
 // Header names an admin may never add (design D28), lower case; prefixes end with "*". keyconnect-api checks the same
@@ -53,7 +54,7 @@ const isOpen = (k) => (filtering() ? !M.shut.has(k) : M.open.has(k));
 // ---------------------------------------------------------------- page
 const head = () => html`<div class="page-head"><div><h1>Models</h1><p>Models people can call, grouped by who makes them. Open a model for its limits, prices, routes and connection settings.</p></div>
   ${button({ label: "Add short name", icon: "plus", variant: "primary", action: "aliasOpen" })}</div>
-  <p class="models-status muted text-sm" data-kc-prices>${icon("refresh", "icon-sm")}<span>Prices and limits from <b>${COST_MAP.source}</b>, updated ${COST_MAP.version}, ${COST_MAP.models} models listed. Checked every hour.</span></p>`;
+  <p class="models-status muted text-sm" data-kc-prices>${icon("refresh", "icon-sm")}<span>${COST_MAP.source ? html`Prices and limits from <b>${COST_MAP.source}</b>, updated ${COST_MAP.version}, ${count(COST_MAP.models, "model")} listed.` : "Prices and limits are not loaded yet."} Checked every hour.</span></p>`;
 
 export function modelsPage() {
   if (M.fresh && MODELS_ALL.length) { M.fresh = false; M.open = new Set(MODELS_ALL.length > COLLAPSE_OVER ? [] : Object.keys(MAKERS)); }
@@ -73,18 +74,19 @@ function listView(all) {
     ${field({ id: "m-q", label: "Search", control: input({ id: "m-q", value: M.q, placeholder: "model or short name", attrs: 'data-input="mQ" autocomplete="off"' }) })}
     ${sel("m-maker", "Provider", M.maker, [["all", "All providers"], ...Object.entries(MAKERS)], "maker")}
     ${sel("m-group", "Group", M.group, [["all", "All groups"], ...groups.map((g) => [g, g])], "group")}
-    <span class="muted text-sm ml-auto" role="status" data-kc-count>Showing ${n} of ${MODELS_ALL.length} models</span>
+    <span class="muted text-sm ml-auto" role="status" data-kc-count>Showing ${n} of ${count(MODELS_ALL.length, "model")}</span>
   </div>
   ${makers.length ? html`<div class="pool-sub"><p class="muted text-sm">${MODELS_ALL.length > COLLAPSE_OVER ? `Sections start closed with more than ${COLLAPSE_OVER} models. Search opens the ones that match.` : "Select a model for its details."}</p>
     <div class="tool-actions">${button({ label: "Expand all", size: "sm", variant: "ghost", action: "mAll", attrs: 'data-open="1"' })}${button({ label: "Collapse all", size: "sm", variant: "ghost", action: "mAll", attrs: 'data-open="0"' })}</div></div>
   <div class="stack models-stack">${makers.map((k) => makerPanel(k, shown.filter((m) => m.maker === k), all.filter((m) => m.maker === k)))}</div>`
-    : emptyState({ icon: "filter", title: "No model matches", body: "Clear the search or a filter to see more." })}`;
+    : MODELS_ALL.length ? emptyState({ icon: "filter", title: "No model matches", body: "Clear the search or a filter to see more." })
+    : emptyState({ icon: "list-details", title: "No models yet", body: "They show up here once someone connects an account." })}`;
 }
 
 const COLS = [
   { label: "Model", render: (m) => { const d = dated(m).length, s = shortsOf(m), set = Object.keys(settingsOf(m)).length;
     return html`<button class="link-cell" data-row-main data-action="modelOpen" data-id="${m.id}" title="Details of ${m.id}"><span class="mono-id">${m.name}</span>
-      ${d || s.length || set ? html`<small class="model-meta">${s.map((a) => html`<span class="alias-chip" title="Short name">${a.alias}</span>`)}${d ? html`<span>${d} dated version${d > 1 ? "s" : ""}</span>` : ""}${set ? html`<span>Own timeouts</span>` : ""}</small>` : ""}</button>`; } },
+      ${d || s.length || set ? html`<small class="model-meta">${s.map((a) => html`<span class="alias-chip" title="Short name">${a.alias}</span>`)}${d ? html`<span>${count(d, "dated version")}</span>` : ""}${set ? html`<span>Own timeouts</span>` : ""}</small>` : ""}</button>`; } },
   { label: "Context", align: "right", value: (m) => m.ctx, render: (m) => html`<span class="tnum">${tok(m.ctx)}</span>` },
   { label: "Max output", align: "right", value: (m) => m.out, render: (m) => html`<span class="tnum">${tok(m.out)}</span>` },
   { label: "Per 1M tokens", labelText: "Per 1M tokens (in / out)", align: "right", value: (m) => m.price.in, render: (m) => html`<span class="tnum nowrap">${usd(m.price.in)} / ${usd(m.price.out)}</span>` },
@@ -92,10 +94,10 @@ const COLS = [
 ];
 
 function makerPanel(k, shown, all) {
-  const id = `mk-${k}`, open = isOpen(k), count = all.reduce((s, m) => s + 1 + dated(m).length, 0);
+  const id = `mk-${k}`, open = isOpen(k), total = all.reduce((s, m) => s + 1 + dated(m).length, 0);
   const groups = [...new Set(all.flatMap(groupsOf))], routes = [...new Set(all.flatMap(routesOf))].map((r) => ROUTES[r]?.name || r);
   const matched = shown.reduce((s, m) => s + 1 + dated(m).length, 0);
-  const sub = html`${filtering() ? `${matched} of ${count} models match` : `${count} models`}, ${groups.length ? (groups.includes("All groups") ? "all groups can use them" : `used by ${groups.join(", ")}`) : "no group can use them yet"}${routes.length ? html`<span class="mk-routes">, served by ${routes.join(", ")}</span>` : ""}`;
+  const sub = html`${filtering() ? `${matched} of ${count(total, "model")} ${total === 1 ? "matches" : "match"}` : count(total, "model")}, ${groups.length ? (groups.includes("All groups") ? "all groups can use them" : `used by ${groups.join(", ")}`) : "no group can use them yet"}${routes.length ? html`<span class="mk-routes">, served by ${routes.join(", ")}</span>` : ""}`;
   return html`<section class="panel prov-panel" aria-labelledby="${id}-h">
     <header class="panel-head prov-head"><h3 id="${id}-h"><button class="prov-toggle" data-action="mToggle" data-id="${k}" aria-expanded="${String(open)}" aria-controls="${id}-body">${icon("chevron-right", "icon-sm prov-chev")}<span>${MAKERS[k]}</span></button></h3>
       <div class="panel-sub">${sub}</div></header>
@@ -114,12 +116,12 @@ function shortNamesView() {
 // ---------------------------------------------------------------- model drawer
 const yesNo = (on) => html`<span class="cando ${on ? "yes" : "no"}">${icon(on ? "circle-check" : "circle-x", "icon-sm")}${on ? "Yes" : "No"}</span>`;
 const secs = ([v, from]) => html`<span class="tnum">${v} s</span> <span class="muted">${from}</span>`;
-const NOT_EDITABLE = [
+const notEditable = () => [
   ["Keys and endpoint", "Set when the account is connected. A new address would send the key elsewhere, so connect the account again instead."],
   ["Retries", "One gateway retry picks another account. Retries inside one call would hide limits from KeyConnect."],
   ["Message and thinking handling", "Dropping or rewriting parameters would lose messages or break thinking signatures."],
   ["Rate limits and order", "KeyConnect's sharing rules and spare order decide which account answers."],
-  ["Prices", `From ${COST_MAP.source}, checked every hour. KeyConnect counts usage with them.`],
+  ["Prices", `${COST_MAP.source ? `From ${COST_MAP.source}, checked` : "Not loaded yet. Checked"} every hour. KeyConnect counts usage with them.`],
 ];
 
 function modelBody(m) {
@@ -132,22 +134,22 @@ function modelBody(m) {
   <section aria-labelledby="h-lim"><h3 id="h-lim" class="text-sm">Limits and prices</h3>${kv([
     ["Context", m.ctx ? html`<span class="tnum">${m.ctx.toLocaleString("en-US")} tokens</span>` : "n/a"], ["Max output", m.out ? html`<span class="tnum">${m.out.toLocaleString("en-US")} tokens</span>` : "n/a"],
     ["Per 1M tokens", html`<span class="tnum">${usd(m.price.in)} in, ${usd(m.price.out)} out${m.price.cache != null ? `, ${usd(m.price.cache)} cache read` : ""}</span>`],
-    ["Source", `${COST_MAP.source}, updated ${COST_MAP.version}`]])}</section>
+    ["Source", COST_MAP.source ? `${COST_MAP.source}, updated ${COST_MAP.version}` : "Not loaded yet"]])}</section>
   <section aria-labelledby="h-can"><h3 id="h-can" class="text-sm">What it can do</h3>${kv(CAPS.map(([c, name, what]) => [html`<span title="${what}">${name}</span>`, yesNo(m.caps.includes(c))]))}</section>
   ${ds.length ? html`<section aria-labelledby="h-dated"><h3 id="h-dated" class="text-sm">Dated versions</h3><ul class="plain-list">${ds.map((d) => html`<li><span class="mono-id">${d.id}</span></li>`)}</ul>
     <p class="muted text-sm">Same data and settings as ${m.name}.</p></section>` : ""}
   <section aria-labelledby="h-routes"><h3 id="h-routes" class="text-sm">Served by</h3>
     ${routes.length ? html`<ul class="route-list">${routes.map((r) => { const R = ROUTES[r], use = m.served?.[r] || { accounts: 0, groups: [] }, rs = ROUTE_SETTINGS[r];
       return html`<li><div class="cell-main"><span><b>${R.name}</b> <span class="muted text-sm">${R.kind === "api" ? "API key" : "subscription sign-in"}</span></span>
-        <small>${use.accounts} account${use.accounts === 1 ? "" : "s"}, ${use.groups.map((g) => g.toLowerCase() === "all groups" ? "all groups" : g).join(", ")}${R.host ? html`, <span class="mono-id">${R.host}</span>` : ""}</small>
-        ${rs ? html`<small>${[rs.timeout != null && `whole answer ${rs.timeout} s`, rs.streamTimeout != null && `first byte ${rs.streamTimeout} s`, rs.headers?.length && `${rs.headers.length} extra header${rs.headers.length > 1 ? "s" : ""}`].filter(Boolean).join(", ")}</small>` : ""}</div>
+        <small>${count(use.accounts, "account")}, ${use.groups.map((g) => g.toLowerCase() === "all groups" ? "all groups" : g).join(", ")}${R.host ? html`, <span class="mono-id">${R.host}</span>` : ""}</small>
+        ${rs ? html`<small>${[rs.timeout != null && `whole answer ${rs.timeout} s`, rs.streamTimeout != null && `first byte ${rs.streamTimeout} s`, rs.headers?.length && count(rs.headers.length, "extra header")].filter(Boolean).join(", ")}</small>` : ""}</div>
         ${button({ label: "Route settings", size: "sm", action: "routeOpen", attrs: `data-route="${r}" data-from="${m.id}" aria-label="Settings of the ${R.name} route"` })}</li>`; })}</ul>`
       : html`<p class="muted text-sm">No account serves it right now.</p>`}</section>
   <section aria-labelledby="h-conn"><div class="row-between"><h3 id="h-conn" class="text-sm">Connection settings</h3>${e ? "" : button({ label: "Change for this model", size: "sm", action: "modelEdit", attrs: `data-id="${m.id}"` })}</div>
     ${e ? timeoutFields(e, "this model", m.base ? `${m.name} and its dated versions` : null)
       : kv([["Whole answer", secs(eff.timeout)], ["First byte", secs(eff.streamTimeout)]])}
     ${e ? "" : html`<p class="muted text-sm">First byte also limits the gap between two parts of a streamed answer.${ds.length ? ` Dated versions use the same values.` : ""}</p>`}
-    <details class="not-editable"><summary>Set by KeyConnect, not editable here</summary><dl class="kv">${NOT_EDITABLE.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl></details></section>`;
+    <details class="not-editable"><summary>Set by KeyConnect, not editable here</summary><dl class="kv">${notEditable().map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl></details></section>`;
 }
 
 // Timeout inputs for model or route edits. Empty = inherit (shown in the hint).
@@ -172,7 +174,7 @@ function routeBody(r) {
   <section aria-labelledby="h-hd"><h3 id="h-hd" class="text-sm">Extra headers</h3>
     ${!R.headersAllowed ? html`<p class="muted text-sm">Subscription sign-ins send only what the provider's own app sends.</p>` : headerEditor(e)}</section>
   ${R.own?.length ? html`<p class="muted text-sm">${R.name} also sends its own headers (${R.own.join(", ")}). They can't be changed.</p>` : ""}
-  ${rs.timeout == null && rs.streamTimeout == null && !rs.headers?.length ? "" : html`<p class="muted text-sm">Saved settings are written into the route's ${R.accounts === 1 ? "account" : `${R.accounts} accounts`} in LiteLLM. An edit made on LiteLLM's own page is put back within a minute.</p>`}`;
+  ${rs.timeout == null && rs.streamTimeout == null && !rs.headers?.length ? "" : html`<p class="muted text-sm">Saved settings are written into the route's ${R.accounts === 1 ? "account" : count(R.accounts, "account")} in LiteLLM. An edit made on LiteLLM's own page is put back within a minute.</p>`}`;
 }
 
 function headerEditor(e) {
@@ -193,11 +195,11 @@ const drawerView = () => {
   if (d.kind === "route") {
     const R = ROUTES[d.id], dirty = isDirty(), bad = hasErrors();
     return drawer({ title: `${R.name} route`, sub: `${R.kind === "api" ? "API key" : "Subscription sign-in"}, ${R.host}`, body: routeBody(d.id),
-      foot: html`${button({ label: "Discard", variant: "ghost", action: "editCancel", disabled: !dirty })}${button({ label: "Save", variant: "primary", action: "editSave", disabled: !dirty || bad })}` });
+      foot: html`${button({ label: M.edit.conflict ? "Reload" : "Discard", variant: "ghost", action: "editCancel", disabled: !dirty })}${button({ label: "Save", variant: "primary", action: "editSave", disabled: !dirty || bad || M.edit.conflict })}` });
   }
   const m = byId(d.id), e = M.edit?.scope === "model";
   return drawer({ title: m.name, sub: `${MAKERS[m.maker]}, ${m.id}`, body: modelBody(m),
-    foot: e ? html`${M.edit.had ? button({ label: "Use the route or gateway values", variant: "ghost", action: "modelClear" }) : ""}${button({ label: "Cancel", variant: "ghost", action: "editCancel" })}${button({ label: "Save", variant: "primary", action: "editSave", disabled: !isDirty() || hasErrors() })}` : "" });
+    foot: e ? html`${M.edit.had ? button({ label: "Use the route or gateway values", variant: "ghost", action: "modelClear", disabled: M.edit.conflict }) : ""}${button({ label: M.edit.conflict ? "Reload" : "Cancel", variant: "ghost", action: "editCancel" })}${button({ label: "Save", variant: "primary", action: "editSave", disabled: !isDirty() || hasErrors() || M.edit.conflict })}` : "" });
 };
 
 // ---------------------------------------------------------------- edit state and validation
@@ -208,7 +210,9 @@ function startEdit(scope, id) {
     ? (() => { const r = routesOf(m).find((x) => ROUTE_SETTINGS[x]) || routesOf(m)[0], rs = (r && ROUTE_SETTINGS[r]) || {};
       const p = (k) => (rs[k] != null ? [rs[k], `${ROUTES[r].name} route`] : [GATEWAY[k], "gateway default"]); return { timeout: p("timeout"), streamTimeout: p("streamTimeout") }; })()
     : { timeout: [GATEWAY.timeout, "gateway default"], streamTimeout: [GATEWAY.streamTimeout, "gateway default"] };
-  M.edit = { scope, id, inherit, had: Object.keys(src).length > 0, timeout: src.timeout != null ? String(src.timeout) : "", streamTimeout: src.streamTimeout != null ? String(src.streamTimeout) : "",
+  // `was`: what the server compares, so a save never overwrites one made meanwhile
+  const was = { ...(src.timeout != null && { timeout: src.timeout }), ...(src.streamTimeout != null && { stream_timeout: src.streamTimeout }), ...(scope === "route" && { headers: (src.headers || []).map((h) => h.name) }) };
+  M.edit = { scope, id, inherit, was, had: Object.keys(src).length > 0, timeout: src.timeout != null ? String(src.timeout) : "", streamTimeout: src.streamTimeout != null ? String(src.streamTimeout) : "",
     headers: (src.headers || []).map((h) => ({ name: h.name, state: "keep" })), addName: "", addValue: "", addErr: null, errs: {} };
   validate();
 }
@@ -238,6 +242,7 @@ function isDirty() {
   return e.timeout !== (src.timeout != null ? String(src.timeout) : "") || e.streamTimeout !== (src.streamTimeout != null ? String(src.streamTimeout) : "") || e.headers.some((h) => h.state !== "keep");
 }
 const shown = () => refreshOverlay(drawerView);
+const refused = (e, r) => { e.saveErr = r.error; e.conflict = r.conflict; shown(); };
 
 // ---------------------------------------------------------------- short name dialog
 function aliasDialog() {
@@ -270,23 +275,24 @@ export const modelActions = {
   hdrReplace: (el) => { M.edit.headers.find((h) => h.name === el.dataset.name).state = "replace"; validate(); shown(); document.getElementById(`hv-${el.dataset.name}`)?.focus(); },
   hdrVal: (el) => { const h = M.edit.headers.find((x) => x.name === el.dataset.name); h.value = el.value; validate(); shown(); },
   hdrRemove: (el) => { const e = M.edit, i = e.headers.findIndex((h) => h.name === el.dataset.name); if (e.headers[i].state === "new") e.headers.splice(i, 1); else e.headers[i].state = "remove"; validate(); shown(); },
-  editCancel: () => { if (M.drawer.kind === "route") startEdit("route", M.drawer.id); else M.edit = null; shown(); },
-  modelClear: async () => { const e = M.edit; const r = await act(() => api.clearModelSettings(e.id), "models");
-    if (r?.error) { e.saveErr = r.error; return shown(); }
+  editCancel: async () => { if (M.edit.conflict) await reload("models"); // what the other admin saved
+    if (M.drawer.kind === "route") startEdit("route", M.drawer.id); else M.edit = null; shown(); },
+  modelClear: async () => { const e = M.edit; const r = await act(() => api.clearModelSettings(e.id, e.was), "models");
+    if (r?.error) return refused(e, r);
     M.edit = null; M.note = "Saved. This model uses the route or gateway values again."; shown(); render(); },
   editSave: async () => {
     const e = M.edit; validate(); if (hasErrors()) return shown();
     const val = { ...(e.timeout !== "" && { timeout: +e.timeout }), ...(e.streamTimeout !== "" && { stream_timeout: +e.streamTimeout }) };
     e.saveErr = "";
     if (e.scope === "model") {
-      const r = await act(() => (Object.keys(val).length ? api.setModelSettings(e.id, val) : api.clearModelSettings(e.id)), "models");
-      if (r?.error) { e.saveErr = r.error; return shown(); }
+      const r = await act(() => (Object.keys(val).length ? api.setModelSettings(e.id, { ...val, was: e.was }) : api.clearModelSettings(e.id, e.was)), "models");
+      if (r?.error) return refused(e, r);
       M.edit = null; M.note = "Saved. The next request uses it.";
     } else {
       const headers = Object.fromEntries(e.headers.filter((h) => h.state !== "remove").map((h) => [h.name, h.state === "keep" ? null : h.value]));
       const empty = !Object.keys(val).length && !Object.keys(headers).length;
-      const r = await act(() => (empty ? api.clearRouteSettings(e.id) : api.setRouteSettings(e.id, { ...val, headers })), "models");
-      if (r?.error) { e.saveErr = r.error; return shown(); }
+      const r = await act(() => (empty ? api.clearRouteSettings(e.id, e.was) : api.setRouteSettings(e.id, { ...val, headers, was: e.was })), "models");
+      if (r?.error) return refused(e, r);
       startEdit("route", e.id); M.note = "Saved. Accounts pick it up within a minute.";
     }
     shown(); render();

@@ -978,7 +978,7 @@ test.describe("Models (D28)", () => {
     await page.locator('[data-action="editSave"]').click();
     await expect(d).toContainText("Saved. The next request uses it.");
     await expect(d).toContainText("60 s this model");
-    expect(s.calls.at(-1)).toEqual({ method: "PUT", path: "/model-settings/openai/o3-pro", body: { timeout: 60, stream_timeout: 45 } });
+    expect(s.calls.at(-1)).toEqual({ method: "PUT", path: "/model-settings/openai/o3-pro", body: { timeout: 60, stream_timeout: 45, was: { stream_timeout: 300 } } });
     await expectQuietDrawerEdit(page);
     await invariants(page);
   });
@@ -1014,7 +1014,7 @@ test.describe("Models (D28)", () => {
     await expect(d).toContainText("Saved. Accounts pick it up within a minute.");
     await expect(d.locator('[data-header="X-Cost-Center"]')).toContainText("Set, hidden");
     // the kept token goes up as null (the server keeps its stored value), the new one with its value, once
-    expect(s.calls.at(-1)).toEqual({ method: "PUT", path: "/route-settings/deepseek", body: { timeout: 300, stream_timeout: 60, headers: { "X-Egress-Token": null, "X-Cost-Center": secret } } });
+    expect(s.calls.at(-1)).toEqual({ method: "PUT", path: "/route-settings/deepseek", body: { timeout: 300, stream_timeout: 60, headers: { "X-Egress-Token": null, "X-Cost-Center": secret }, was: { timeout: 300, stream_timeout: 60, headers: ["X-Egress-Token"] } } });
     expect(await page.evaluate((v) => document.documentElement.outerHTML.includes(v), secret), "a header value never reaches the page").toBe(false);
     expect(await page.evaluate((v) => document.documentElement.outerHTML.includes(v), "egress-7f2c-91aa-0b3d")).toBe(false);
     await expectQuietDrawerEdit(page);
@@ -1094,4 +1094,131 @@ test.describe("searchable dropdowns", () => {
     await expect(list(page)).toHaveCount(0);
     await expect(page.locator("#overlay-root [role=dialog]"), "the dialog stays").toBeVisible();
   });
+});
+
+test.describe("two admins change the same thing", () => {
+  test("group rules: the conflict offers Reload, which shows the other's values, and the next save works", async ({ page }) => {
+    const s = await fakePlugin(page), rules = () => s.groups[0].rules;
+    s.accounts = s.accounts.filter((a: any) => a.owner); // no limit above the bounds: no question before saving
+    await openPlugin(page, "groups");
+    await page.locator("#r-biggestGift").selectOption("20");
+    rules().leftoverMargin = 25; rules().biggestGift = 45; // the other admin's save
+    const bar = page.getByRole("region", { name: "Unsaved changes" });
+    await bar.getByRole("button", { name: "Save" }).click();
+    await expect(bar).toContainText("Changed by someone else, reload.");
+    await expect(bar.getByRole("button", { name: "Save" })).toBeDisabled();
+    await bar.getByRole("button", { name: "Reload" }).click();
+    await expect(bar).toHaveCount(0);
+    await expect(page.locator("#r-biggestGift")).toHaveValue("45");
+    await page.locator("#r-biggestGift").selectOption("20");
+    await bar.getByRole("button", { name: "Save" }).click();
+    await expect(bar).toHaveCount(0);
+    expect(rules()).toMatchObject({ biggestGift: 20, leftoverMargin: 25 });
+  });
+
+  test("model and route timeouts: the second save is refused, Reload shows the first", async ({ page }) => {
+    const s = await fakePlugin(page), drawer = page.locator(".drawer");
+    await openPlugin(page, "models");
+    await page.locator("#m-q").fill("deepseek-chat");
+    await page.locator('[data-row-main][data-id="deepseek/deepseek-chat"]').click();
+    await drawer.locator('[data-action="modelEdit"]').click();
+    await page.locator("#st-timeout").fill("90");
+    s.modelSettings["deepseek/deepseek-chat"] = { timeout: 400 };
+    await drawer.getByRole("button", { name: "Save" }).click();
+    await expect(drawer).toContainText("Changed by someone else, reload.");
+    expect(s.modelSettings["deepseek/deepseek-chat"]).toEqual({ timeout: 400 });
+    await drawer.getByRole("button", { name: "Reload" }).click();
+    await expect(drawer).toContainText("400 s");
+    await drawer.locator('[data-action="modelEdit"]').click();
+    await page.locator("#st-timeout").fill("90");
+    await drawer.getByRole("button", { name: "Save" }).click();
+    await expect(drawer).toContainText("Saved.");
+    expect(s.modelSettings["deepseek/deepseek-chat"]).toEqual({ timeout: 90 });
+    await drawer.locator('[data-action="routeOpen"]').first().click();
+    await page.locator("#st-timeout").fill("100");
+    s.routeSettings.deepseek.timeout = 500;
+    await drawer.getByRole("button", { name: "Save" }).click();
+    await drawer.getByRole("button", { name: "Reload" }).click();
+    await expect(page.locator("#st-timeout")).toHaveValue("500");
+    await page.locator("#st-timeout").fill("100");
+    await drawer.getByRole("button", { name: "Save" }).click();
+    await expect(drawer).toContainText("Saved.");
+    expect(s.routeSettings.deepseek).toMatchObject({ timeout: 100, headers: { "X-Egress-Token": "egress-7f2c-91aa-0b3d" } });
+  });
+});
+
+// Every kind of dialog: Tab goes round inside, Escape closes it from any place in it, the focus returns to what opened it.
+test.describe("keyboard in dialogs and drawers", () => {
+  const OPENERS: [string, string, string][] = [
+    ["groups", '[data-action="grpNew"]', "dialog"], ["groups", '[data-action="grpDelete"]', "dialog"], ["people", '[data-action="addOpen"]', "dialog"],
+    ["people", '[data-action="personOpen"][data-id="u-bob"]', "drawer"], ["people", '[data-action="keyRevoke"][data-id="k-1"]', "dialog"], ["models", '[data-action="modelOpen"] >> nth=0', "drawer"],
+    ["pool", 'main button[data-row-main]:visible >> nth=1', "React drawer"], ["pool", 'main button:has-text("Add shared provider")', "React dialog"], ["pool", 'main button:has-text("End gift")', "React dialog"],
+  ];
+  for (const framed of [false, true]) for (const [tab, opener, kind] of OPENERS) {
+    test(`${tab}, ${opener} (${kind})${framed ? " inside LiteLLM" : ""}`, async ({ page }) => {
+      await fakePlugin(page);
+      if (framed) await page.setViewportSize({ width: 1300, height: 850 }); // the stand-in's frame is 1200 px wide
+      if (framed) await page.goto(`${ORIGIN}/frame.html`); else await openPlugin(page, tab);
+      if (framed) { const f = page.frames().find((x) => x.url().includes("/kc-plugin/"))!; await expect(page.frameLocator("#f").locator("h1")).toBeVisible(); await f.evaluate((t) => { location.hash = t; }, tab); }
+      const root = framed ? page.frameLocator("#f") : page, frame = framed ? page.frames().find((x) => x.url().includes("/kc-plugin/"))! : page.mainFrame();
+      const from = root.locator(opener).first();
+      if (tab === "pool" || tab === "models") await root.getByRole("button", { name: "Expand all" }).click();
+      const inside = () => frame.evaluate(() => { const a = document.activeElement!; return !!a.closest("[role=dialog]") || a.matches("[data-base-ui-focus-guard]") ? "" : a.outerHTML.slice(0, 90); });
+      const stops = await (async () => { await from.focus(); await page.keyboard.press("Enter"); await expect(dialogs(root)).toHaveCount(1); await expect.poll(inside).toBe("");
+        return dialogs(root).locator("button:visible, input:visible, select:visible, a:visible, [tabindex]:visible").count(); })();
+      for (const step of ["Tab", "Shift+Tab"]) for (let i = 0; i < Math.min(stops, 25) + 2; i++) {
+        await page.keyboard.press(step);
+        expect(await frame.evaluate(() => document.hasFocus()), `${step} ${i + 1} stays in the frame`).toBe(true);
+        expect(await inside(), `${step} ${i + 1} stays in the ${kind}`).toBe("");
+      }
+      await page.keyboard.press("Escape");
+      await expect(dialogs(root)).toHaveCount(0);
+      await expect(from).toBeFocused();
+    });
+  }
+
+  test("a confirmation over the account panel: Escape returns to the account's row, also after its data was loaded again", async ({ page }) => {
+    await fakePlugin(page);
+    await openPlugin(page, "pool");
+    await page.getByRole("button", { name: "Expand all" }).click();
+    const row = page.locator("main button[data-row-main]").nth(1);
+    await row.focus();
+    await page.keyboard.press("Enter");
+    await dialogs(page).getByRole("button", { name: "Pause for everyone" }).click();
+    await expect(dialogs(page)).toContainText("KeyConnect stops routing");
+    await page.keyboard.press("Escape");
+    await expect(dialogs(page)).toHaveCount(0);
+    await expect(row).toBeFocused();
+    await page.keyboard.press("Enter");
+    await dialogs(page).getByRole("button", { name: "Pause for everyone" }).click();
+    await dialogs(page).getByRole("button", { name: "Pause account" }).click();
+    await expect(dialogs(page)).toHaveCount(0);
+    await expect(row).toBeFocused();
+  });
+});
+
+test("one of something is not many, and no words are missing before the first price list", async ({ page }) => {
+  const s = story();
+  s.keys = s.keys.slice(0, 1); s.health = s.health.filter((c: any) => c.id !== "redis").slice(0, 1); s.oneModel = true;
+  s.audit = [{ ...s.audit[1], before: { spareMovable: true, askExpiryDays: 7, sortKeys: ["reset"] }, after: { spareMovable: false, askExpiryDays: 1, sortKeys: ["reset", "planType"] } }];
+  await fakePlugin(page, s);
+  const texts: string[] = [];
+  for (const tab of ["groups", "people", "pool", "models", "health", "audit"]) {
+    await page.goto("about:blank");
+    await openPlugin(page, tab);
+    await expect(page.locator("h1").first()).toBeVisible();
+    texts.push(await page.locator("main").innerText());
+  }
+  await page.goto("about:blank");
+  await openPlugin(page, "models");
+  await page.locator('[data-action="modelOpen"]').first().click();
+  texts.push(await page.locator(".drawer").innerText());
+  const all = texts.join("\n");
+  expect(all.match(/\b1 (models|accounts|people|keys|checks|days|requests|members|hours|minutes)\b/g)).toBeNull();
+  expect(all).toContain("Prices and limits are not loaded yet.");
+  expect(all).not.toMatch(/from not loaded|updated not yet|From ,/);
+  expect(texts[5]).toContain("members may use shared tokens before their own: no");
+  expect(texts[5]).toContain("unanswered asks end after 1 day");
+  expect(texts[5]).toContain("resets first, plan type");
+  expect(texts[5]).not.toMatch(/spareMovable|askExpiry|sortKeys|planType/);
 });

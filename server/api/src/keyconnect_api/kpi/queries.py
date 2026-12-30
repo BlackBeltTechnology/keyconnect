@@ -614,7 +614,8 @@ async def usage(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
             m: [{"t": iso(w.bucket_start(i)), **_usage_row(found.get(i, (0,) * len(USAGE)))} for i in range(w.n)]
             for m, found in buckets.items()
         },
-        "sources": {k: sources.get(k, _usage_row((0,) * len(USAGE))) for k in ("own", "gift", "spare")},
+        # `shared`, `none` (refused) and any source added later too: the rows always add up to the totals
+        "sources": {k: _usage_row((0,) * len(USAGE)) for k in ("own", "gift", "spare")} | sources,
         "hours": hours,
         "models": [{"model": m, **_usage_row(v), "estimate": bool(e)} for m, *v, e in per_model.all()],
     }

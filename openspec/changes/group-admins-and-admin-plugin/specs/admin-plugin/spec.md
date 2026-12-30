@@ -125,6 +125,10 @@ other rules SHALL be under "More rules", closed at first, and open by itself whe
 - **WHEN** an admin changes a limit
 - **THEN** a save bar appears, and saving applies the same validation as litellm-admin "Sharing rules validation"
 
+#### Scenario: Two admins change one group
+- **WHEN** Ben saves limits that another admin changed meanwhile
+- **THEN** the save bar says "Changed by someone else, reload" and offers "Reload" instead of "Discard"; it shows the other's values and the next save works
+
 #### Scenario: Invite links listed
 - **WHEN** an admin opens "design"
 - **THEN** the group's invite links are listed with creator, expiry, uses and "Revoke" (group-administration)
@@ -295,6 +299,14 @@ default; the drawer SHALL show each value's origin. Changes SHALL be audited wit
 - **WHEN** a realm admin opens a model's connection settings
 - **THEN** "Set by KeyConnect" lists keys and endpoint, retries, message and thinking handling, rate limits and order,
   and prices, each with one sentence why, and none of them has a control
+
+### Requirement: A timeout save never overwrites another admin's
+Saving or clearing the settings of a model or a route SHALL name the settings it was based on (`was`) and SHALL be refused with 409
+when they changed meanwhile.
+
+#### Scenario: Two admins change the same timeout
+- **WHEN** Ben saves 90 s for a model after another admin saved 400 s, with the drawer still open from before
+- **THEN** the drawer says "Changed by someone else, reload", 400 s stays, and "Reload" shows it
 
 ### Requirement: Extra headers are write-only and checked
 Extra header values SHALL be stored encrypted and never returned by the plugin API or shown; the drawer shows the name,

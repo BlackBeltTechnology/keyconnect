@@ -24,6 +24,7 @@ After that, decide how much of each account others may use. See [Share and ask f
 | Download the desktop app | Web workspace, **Desktop app** |
 | See your usage, cost and group | Web workspace, **Metrics**: **Usage**, **Performance**, **Accounts**, **People** |
 | See only some models or people | **Metrics**: tick them in **All models** or **All people**. The choice stays while you move between the pages |
+| Show someone the same numbers | **Metrics**: copy the address. It holds the group, time range, models and people. They see only what they are allowed to see |
 | Compare cost, tokens or requests | **Usage**: **Cost**, **Tokens** or **Requests** above the chart |
 | Compare how smart, fast and expensive models are | **Metrics**, **Performance**: **Compare models** (your own speeds, plus intelligence and prices from Artificial Analysis) |
 | Sort or filter a table | Click a column heading to sort, or its funnel to filter |

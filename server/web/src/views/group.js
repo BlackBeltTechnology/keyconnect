@@ -3,18 +3,18 @@
 // Sharing (default limit + read-only bounds, accounts, gifts, asks) and Audit (in words). Quiet pages: an edit the
 // page already shows gets no notification; a dialog that changes step updates in place (refreshOverlay).
 import { html } from "../lib/html.js";
+import { count } from "../lib/format.js";
 import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, providerMark, emptyState, errorState, skeletonPanels, copyButton } from "../components/ui.js";
 import { api } from "../api/client.js";
-import { state, render, openOverlay, closeOverlay, refreshOverlay, toast } from "../app.js";
+import { state, render, ago, openOverlay, closeOverlay, refreshOverlay, toast } from "../app.js";
 import { rowMenu } from "../lib/row-menu.js";
 import { orderEditor, orderActions, orderPreview, orderSentence, parts, same, KEY_INFO } from "./order-editor.js";
 
 const LIFETIME_LABEL = { "1h": "1 hour", "1d": "1 day", "7d": "7 days", "14d": "14 days", "30d": "30 days" };
-const usesLabel = (n) => (n == null ? "No limit" : n === 1 ? "1 person" : `${n} people`);
+const usesLabel = (n) => (n == null ? "No limit" : count(n, "person", "people"));
 const fmtDate = (iso) => new Date(iso).toLocaleString("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 const fmtDay = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-const lastSeen = (iso) => { if (!iso) return "Not signed in yet"; const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
-  return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+const lastSeen = (iso) => (iso ? ago(iso) : "Not signed in yet");
 const first = (name) => (name || "").split(" ")[0];
 const g = () => state.page.data;
 const groupName = () => g()?.settings?.group?.name || state.me?.group?.name || "";
@@ -38,7 +38,7 @@ export const membersView = page(() => {
   const { members, links } = g();
   const group = groupName();
   return html`<div class="page-head"><div><h1>Members of ${group}</h1><p>Who can use ${group}'s tokens.</p></div>
-    <div class="row gap-2">${button({ label: "Activity", icon: "history", variant: "ghost", href: "/group/audit" })}${button({ label: "Team link", icon: "link", action: "ga-link-new" })}${button({ label: "Invite person", icon: "plus", variant: "primary", action: "ga-invite" })}</div></div>
+    <div class="row wrap gap-2">${button({ label: "Activity", icon: "history", variant: "ghost", href: "/group/audit" })}${button({ label: "Team link", icon: "link", action: "ga-link-new" })}${button({ label: "Invite person", icon: "plus", variant: "primary", action: "ga-invite" })}</div></div>
   ${panel({ flush: true, body: table({ caption: "Members", columns: [
     { label: "Name", render: (m) => html`<div class="row">${avatar(m.name, true)}<div class="cell-main"><span>${m.name}</span><small>${m.kind === "home" ? html`${m.email || ""}${m.email && !m.email_verified ? html` <span class="faint" title="They typed this email when signing up. Nobody checked it.">(not confirmed)</span>` : ""}` : `Can ask for tokens · member of ${m.home_group}`}</small></div></div>` },
     { label: "Role", filter: "choice", value: (m) => (m.role === "realm_admin" ? "Realm admin" : m.kind !== "home" ? "Can ask" : m.role === "group_admin" ? "Group admin" : "Member"), render: roleBadge },
@@ -48,7 +48,7 @@ export const membersView = page(() => {
       : button({ label: "Remove", size: "sm", variant: "ghost-danger", action: "ga-remove", attrs: `data-id="${m.user_id}"` })) },
   ], rows: members.members }) })}
   <div class="mt-4"></div>${panel({ title: "Invite links", flush: true, body: links.links.length ? table({ caption: "Invite links", columns: [
-    { label: "For", render: (l) => html`<div class="cell-main"><span>${l.max_uses === 1 ? "One person" : l.max_uses ? `Up to ${l.max_uses} people` : "Any number of people"}</span><small>${l.made_by.former ? madeBy(l.made_by) : `by ${madeBy(l.made_by)}, ${fmtDate(l.created_at)}`}</small></div>` },
+    { label: "For", render: (l) => html`<div class="cell-main"><span>${l.max_uses === 1 ? "One person" : l.max_uses ? `Up to ${usesLabel(l.max_uses)}` : "Any number of people"}</span><small>${l.made_by.former ? madeBy(l.made_by) : `by ${madeBy(l.made_by)}, ${fmtDate(l.created_at)}`}</small></div>` },
     { label: "Status", filter: "choice", value: (l) => ({ live: "Live", revoked: "Revoked", used_up: l.max_uses === 1 ? "Joined" : "Used up" })[l.status] || "Expired", render: linkStatus },
     { label: "Expires", filter: false, value: (l) => Date.parse(l.expires_at), render: (l) => html`<span class="text-sm">${l.status === "live" || l.status === "expired" ? fmtDay(l.expires_at) : ""}</span>` },
     { label: "Used by", render: (l) => html`<span class="tnum text-sm">${l.max_uses === 1 ? l.used_by || (l.uses ? "Someone who left" : html`<span class="muted">Nobody yet</span>`) : `${l.uses}${l.max_uses ? ` of ${l.max_uses}` : ""}`}</span>` },
@@ -113,7 +113,7 @@ export const accountsView = page(() => {
     { label: "Account", render: (a) => html`<div class="row">${providerMark(a.provider, a.provider_name)}<div class="cell-main"><span>${a.label}</span><small>${planLine(a)}</small></div></div>` },
     { label: "Status", filter: "choice", render: gaStatus },
     { label: "Others stop at", filter: "number", value: (a) => a.limit_pct, render: limitCell },
-    { label: "Managed by", render: (a) => html`<span class="text-sm">${a.managed_by?.name || ""}</span>` },
+    { label: "Managed by", render: (a) => html`<span class="text-sm">${a.managed_by?.name || "No one now"}</span>` },
     { label: "Action", align: "right", render: (a) => { const attrs = `data-id="${a.id}"`; return html`<div class="row gap-2 ga-actions">
       ${NEEDS_SIGN_IN.has(a.status) ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "ga-acct-relogin", attrs }) : ""}
       ${rowMenu(a.label, [button({ label: "Rename", action: "ga-acct-rename", attrs }), button({ label: a.status === "paused" ? "Resume" : "Pause", action: "ga-acct-pause", attrs }), button({ label: "Disconnect", variant: "ghost-danger", action: "ga-acct-disconnect", attrs })])}</div>`; } },
@@ -258,6 +258,8 @@ async function runPreview() {
   if (my === previewSeq) render();
 }
 
+/** The rules as they are now, after someone else changed them. */
+const reloadOrder = async () => { try { state.page.data = await loadOrder(); } catch (e) { state.ui.order.error = msg(e); } render(); };
 const dirty = () => !same(state.ui.order.order, state.ui.order.saved);
 const orderPart = () => {
   const o = state.ui.order, { settings, options } = g(), group = groupName();
@@ -270,7 +272,7 @@ const orderPart = () => {
     <div class="stack">
       ${panel({ title: "Whose tokens are used first", sub, body: orderEditor({ get: () => o.order, ui: o.ui, allowed: settings.rules.sortKeys, people: options.people, prefix: "go" }),
         foot: html`<div class="oe-foot">${button({ label: "Reset to default", variant: "ghost", action: "ga-order-reset", disabled: isDefault, title: "Expiring tokens first, nobody tried first" })}
-          <div class="row">${button({ label: "Discard", variant: "ghost", action: "ga-order-discard", disabled: !dirty() })}${button({ label: "Save order", variant: "primary", action: "ga-order-save", disabled: !dirty() })}</div></div>` })}
+          <div class="row">${button({ label: o.conflict ? "Reload" : "Discard", variant: "ghost", action: "ga-order-discard", disabled: !dirty() })}${button({ label: "Save order", variant: "primary", action: "ga-order-save", disabled: !dirty() || o.conflict })}</div></div>` })}
     </div>
     <div class="stack">
       ${panel({ title: "Who answers", sub: "Try your order on one person and model. It follows every change; nothing is sent.", body: orderPreview({ result: o.result, options, pv: o.pv, group, prefix: "go" }) })}
@@ -302,7 +304,7 @@ export const sharingView = page(() => {
     <div class="row wrap gap-4 mb-4">${field({ id: "def-limit", label: "Default limit for new accounts", hint: html`New accounts in ${group} start with "Don't let others go over ${R.defaultLimit}%". Owners can change theirs.`,
       error: state.ui.limitError, control: html`<select class="select" id="def-limit" data-change="ga-def-limit">${limits.map((v) => html`<option value="${v}" ${v === R.defaultLimit ? "selected" : ""}>${v}%</option>`)}</select>` })}</div>
     <div class="locked">${locked("Highest limit", `${R.highestLimit}%`)}${providers.map(([p, v]) => locked(`Highest for ${KEY_INFO.provider.values.find(([k]) => k === p)?.[1] || p}`, `${v}%`))}${locked("Biggest gift", `${R.biggestGift}%`)}
-      ${locked("Leftover margin", `${R.leftoverMargin}%`)}${locked("Ask expiry", `${R.askExpiryDays} days`)}</div>
+      ${locked("Leftover margin", `${R.leftoverMargin}%`)}${locked("Ask expiry", count(R.askExpiryDays, "day"))}</div>
     <div class="locked-wide mt-3"><div class="muted text-xs">Options you may use for whose quota is used first</div><div class="chips">${R.sortKeys.map((k) => html`<span class="chip">${k === "owner" ? "Try first (people)" : KEY_INFO[k]?.label || k}</span>`)}</div></div>` })}`;
 });
 
@@ -311,7 +313,7 @@ export const sharingView = page(() => {
 export const loadAudit = async (signal) => ({ settings: await api.group(signal), audit: await api.groupAudit(signal) });
 export const auditView = page(() => {
   const group = groupName();
-  const what = (e) => (e.link ? `${e.action} · ${e.link.made_by}'s link of ${fmtDate(e.link.created_at)}` : e.action);
+  const what = (e) => (e.link ? `${e.action} · ${e.link.made_by || "someone"}'s link of ${fmtDate(e.link.created_at)}` : e.action);
   return html`<div class="page-head"><div><h1>Activity</h1><p>Every change in ${group}, newest first.</p></div></div>
   ${panel({ flush: true, body: table({ caption: "Audit events", columns: [
     { label: "When", filter: "date", value: (e) => Date.parse(e.at), render: (e) => html`<span class="nowrap text-sm">${fmtDate(e.at)}</span>` },
@@ -364,14 +366,15 @@ export const actions = {
   goPvUser: (el) => { state.ui.order.pv.user = el.value; runPreview(); },
   goPvModel: (el) => { state.ui.order.pv.model = el.value; runPreview(); },
   "ga-order-reset": () => { const o = state.ui.order; o.ui.custom = false; setOrder(structuredClone(g().settings.default_order)); },
-  "ga-order-discard": () => { const o = state.ui.order; o.ui.custom = false; setOrder(structuredClone(o.saved)); },
+  "ga-order-discard": async () => { if (state.ui.order.conflict) return reloadOrder(); const o = state.ui.order; o.ui.custom = false; setOrder(structuredClone(o.saved)); },
   "ga-order-save": async () => {
     const o = state.ui.order;
     try {
       const s = await api.groupSettings({ token: g().settings.token, spareOrder: o.order });
       g().settings = s; o.saved = structuredClone(s.rules.spareOrder); o.error = null;
     } catch (e) {
-      o.error = e.status === 409 ? "Someone else changed the order. Reload to see it, then make your change again." : msg(e, "The order was not saved. Try again.");
+      o.conflict = e.status === 409;
+      o.error = o.conflict ? "Someone else changed the rules. Reload them, then make your change again." : msg(e, "The order was not saved. Try again.");
     }
     render();
   },
@@ -381,7 +384,9 @@ export const actions = {
     try {
       g().settings = await api.groupSettings({ token: g().settings.token, defaultLimit: v }); state.ui.limitError = null;
     } catch (e) {
-      state.ui.limitError = e.status === 409 ? "Someone else changed the rules. Reload, then pick the limit again." : msg(e, "Not saved. Try again.");
+      const conflict = e.status === 409, o = state.ui.order;
+      state.ui.limitError = !conflict ? msg(e, "Not saved. Try again.") : dirty() ? "Someone else changed the rules. Reload them above, then pick the limit again." : "Someone else changed the rules. They are loaded now; pick the limit again.";
+      if (conflict && dirty()) { o.conflict = true; o.error = "Someone else changed the rules. Reload them, then make your change again."; } else if (conflict) return reloadOrder();
     }
     render();
   },

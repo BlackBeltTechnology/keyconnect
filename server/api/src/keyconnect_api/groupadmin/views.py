@@ -154,6 +154,41 @@ def _words(v: Any) -> str:
     return str(v)
 
 
+# the words of the Sharing rules page (server/web/src/views/group.js sharingView)
+RULES = {
+    "highestLimit": "Highest limit",
+    "defaultLimit": "Default limit",
+    "biggestGift": "Biggest gift",
+    "leftoverMargin": "Leftover margin",
+    "askExpiryDays": "Ask expiry",
+    "providerHighestLimit": "Highest for",
+    "sortKeys": "Options for whose tokens are used first",
+    "spareOrder": "Whose tokens are used first",
+    "spareMovable": "Members may use shared tokens before their own",
+}
+
+
+def _rule_words(rules: dict[str, Any], changed: list[str], people: dict[str, str]) -> str:
+    """The changed rules only, "Highest limit 70%, Ask expiry 1 day"; an order that changed alone is its sentence."""
+    out = []
+    for k in changed:
+        v = rules.get(k)
+        if k == "spareOrder":
+            words = order_words(v, people)
+            out.append(words if len(changed) == 1 else f"{RULES[k]}: {words}")
+        elif k == "sortKeys":
+            out.append(f"{RULES[k]}: {', '.join(spare_order.KEY_LABELS.get(x, x) for x in v or [])}")
+        elif k == "providerHighestLimit":
+            out += [f"{RULES[k]} {'OpenAI' if p == 'openai' else p.capitalize()} {n}%" for p, n in (v or {}).items()]
+        elif k == "askExpiryDays":
+            out.append(f"{RULES[k]} {v} {'day' if v == 1 else 'days'}")
+        elif k == "spareMovable":
+            out.append(f"{RULES[k]}: {'no' if v is False else 'yes'}")  # absent in rules saved before the switch
+        elif k in RULES and v is not None:
+            out.append(f"{RULES[k]} {v}%")
+    return ", ".join(out)
+
+
 async def audit(
     session: AsyncSession,
     group_id: str,
@@ -201,10 +236,9 @@ async def audit(
         if r.action == "membership.join":
             words = "Joined through invite link"
             b, a = "", ""
-        if r.action in ("group.spare_order", "group.rules") and ("spareOrder" in before or "spareOrder" in after):
-            b, a = order_words(before.get("spareOrder"), people), order_words(after.get("spareOrder"), people)
-            if r.action == "group.rules" and before.get("spareOrder") == after.get("spareOrder"):
-                b, a = _words(before), _words(after)
+        if r.action in ("group.spare_order", "group.rules") and not refused:
+            changed = [k for k in RULES if before.get(k) != after.get(k)]
+            b, a = _rule_words(before, changed, people), _rule_words(after, changed, people)
         elif r.action == "group.default_limit":
             b, a = f"{before.get('defaultLimit')}%", f"{after.get('defaultLimit')}%"
         elif r.action == "invite_link.create":

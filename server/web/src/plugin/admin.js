@@ -1,6 +1,7 @@
 // Realm-admin pages (spike S3, design D20/D21), ported from the approved mock (mockups/admin-surfaces/js/plugin-admin.js):
 // the provider header of Accounts and providers, People (person drawer, Add people), Requests, Health.
 import { html } from "../lib/html.js";
+import { count } from "../lib/format.js";
 import { icon, button, badge, quiet, panel, table, field, input, modal, drawer, alert, emptyState, avatar, kv } from "../components/ui.js";
 import { openOverlay, refreshOverlay, closeOverlay, render, toast } from "./kit.js";
 import { api } from "./api.js";
@@ -42,7 +43,7 @@ const addDialog = () => {
     <p class="muted text-sm mt-2">Shown once. If it gets lost, open ${a.name.split(" ")[0]} in People and set a new one.</p>`,
     foot: button({ label: "Done", variant: "primary", action: "close-overlay" }) });
   if (a.done === "link") return modal({ title: `Invite link for ${a.group}`, body: html`
-    <p class="text-sm">Anyone with this link can make an account and join ${a.group} until it expires${a.uses ? ` or ${a.uses} people have used it` : ""}.</p>
+    <p class="text-sm">Anyone with this link can make an account and join ${a.group} until it expires${a.uses ? ` or ${count(a.uses, "person has", "people have")} used it` : ""}.</p>
     <div class="copyable copy-wrap mt-3"><code tabindex="0" class="secret">${a.secret}</code>${button({ label: "Copy", size: "sm", action: "addCopy", attrs: `data-copy="${a.secret}"` })}</div>
     <p class="muted text-sm mt-2">Shown once. If it leaks, revoke it on the group's page and make a new one.</p>`,
     foot: button({ label: "Done", variant: "primary", action: "close-overlay" }) });
@@ -131,7 +132,6 @@ async function drawerEdit(id, fn) {
 
 const confirmChange = (title, effects, okLabel, okAction, attrs, danger) => openOverlay(() => modal({ title, body: html`<p>This takes effect at once:</p><ul class="effects">${effects.map((e) => html`<li>${e}</li>`)}</ul>`,
   foot: html`${button({ label: "Cancel", variant: "ghost", action: "pdCancel", attrs })}${button({ label: okLabel, variant: danger ? "danger" : "primary", action: okAction, attrs })}` }));
-const n = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
 const v = (k, one, many) => (k === 1 ? one : many);
 
 // ---------------------------------------------------------------- Operations: Requests
@@ -167,7 +167,7 @@ export function healthPage() {
   const bad = list.filter((c) => !c.ok), good = list.filter((c) => c.ok);
   return html`${head("Health", `${issues ? `${issues} ${issues === 1 ? "check needs" : "checks need"} attention.` : "Everything is working."} Checks run every 30 seconds; open one for its details.`)}
   ${bad.length ? html`<ul class="checks" aria-label="Checks that need attention">${bad.map(item)}</ul>` : ""}
-  <details class="checks-ok" ${bad.length ? "" : "open"}><summary>${quiet(`${good.length} checks healthy`)}${icon("chevron-down", "icon-sm check-chev")}</summary>
+  <details class="checks-ok" ${bad.length ? "" : "open"}><summary>${quiet(`${count(good.length, "check")} healthy`)}${icon("chevron-down", "icon-sm check-chev")}</summary>
     <ul class="checks" aria-label="Healthy checks">${good.map(item)}</ul></details>
   <p class="muted text-sm panel-note">Details show status codes and times only. Error texts stay in the server log under the correlation id.</p>
   ${requestsPanel()}`;
@@ -176,8 +176,8 @@ export function healthPage() {
 // ---------------------------------------------------------------- actions
 const HOME_EFFECTS = (p, to, imp) => {
   if (!p.home) return [`${p.name} gets access to ${to}: keys, accounts and the group's spare tokens`];
-  const what = [imp.keys ? n(imp.keys, "key") : "", ...imp.accounts].filter(Boolean);
-  return [`${what.length ? `${what.join(", ")} move` : "Nothing moves"} to ${to}`, `${imp.gifts ? `${n(imp.gifts, "gift")} and open asks end` : "open asks end"}`, ...(p.roles.includes("group-admin") ? [`they stop being group admin of ${p.home}`] : [])];
+  const what = [imp.keys ? count(imp.keys, "key") : "", ...imp.accounts].filter(Boolean);
+  return [`${what.length ? `${what.join(", ")} move` : "Nothing moves"} to ${to}`, `${imp.gifts ? `${count(imp.gifts, "gift")} and open asks end` : "open asks end"}`, ...(p.roles.includes("group-admin") ? [`they stop being group admin of ${p.home}`] : [])];
 };
 export const adminActions = {
   pdHome: async (el) => { const p = person(el.dataset.id), to = el.value; A.pd = { id: p.id, to };
@@ -202,7 +202,7 @@ export const adminActions = {
     await drawerEdit(id, () => api.revokeRole(id, role));
     focusIn('[data-action="pdMenu"][data-menu="role"]'); },
   pdSuspend: (el) => { const p = person(el.dataset.id), d = A.detail?.id === p.id ? A.detail : { keys: [], accounts: [] };
-    confirmChange(`Suspend ${p.name}?`, [`${n(d.keys.length, "key")} ${v(d.keys.length, "stops", "stop")} working within a minute`, `${n(d.accounts.length, "account")} ${v(d.accounts.length, "pauses", "pause")} and gifts end`, "web and desktop sessions are signed out", "they can still sign in and see \"Your access is suspended\""], "Suspend", "pdSuspendOk", `data-id="${p.id}"`, true); },
+    confirmChange(`Suspend ${p.name}?`, [`${count(d.keys.length, "key")} ${v(d.keys.length, "stops", "stop")} working within a minute`, `${count(d.accounts.length, "account")} ${v(d.accounts.length, "pauses", "pause")} and gifts end`, "web and desktop sessions are signed out", "they can still sign in and see \"Your access is suspended\""], "Suspend", "pdSuspendOk", `data-id="${p.id}"`, true); },
   pdSuspendOk: async (el) => { const id = el.dataset.id; await drawerEdit(id, () => api.suspend(id)); },
   pdRestore: async (el) => { const id = el.dataset.id; await drawerEdit(id, () => api.restore(id)); },
   addOpen: () => { A.add = { how: "user", name: "", email: "", group: S.grp.sel || GROUPS[0]?.name, ga: false, days: inviteDays().find(([x]) => x === "7")?.[0] || inviteDays().at(-1)?.[0], uses: 10, error: "" }; openOverlay(addDialog); },
@@ -243,10 +243,10 @@ export const adminActions = {
     if (r?.signIn) { A.pwSignIn = id; A.pwUrl = r.signIn; } else if (r?.error) A.pdErr = r.error; else A.noKeys = id;
     refreshOverlay(personDrawer(id)); },
   personRevoke: (el) => { const id = el.dataset.id, cnt = A.detail?.keys.length || 0; openOverlay(() => modal({ title: `Revoke all of ${person(id).name}'s keys?`,
-    body: html`<p>All ${cnt} keys stop working at once on every server and can't be restored. ${person(id).name.split(" ")[0]} is notified and can create new keys after signing in again.</p>`,
-    foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: `Revoke ${cnt} keys`, variant: "danger", action: "personRevokeOk", attrs: `data-id="${id}"` })}` })); },
+    body: html`<p>${cnt === 1 ? "The key stops" : `All ${cnt} keys stop`} working at once on every server and can't be restored. ${person(id).name.split(" ")[0]} is notified and can create new keys after signing in again.</p>`,
+    foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: `Revoke ${count(cnt, "key")}`, variant: "danger", action: "personRevokeOk", attrs: `data-id="${id}"` })}` })); },
   personRevokeOk: async (el) => { const id = el.dataset.id; const r = await act(() => api.revokeKeys(id), "people"); closeOverlay();
-    if (r?.error) return toast(r.error, "warn"); toast(`${r.revoked} keys revoked. ${person(id).name} is notified.`); },
+    if (r?.error) return toast(r.error, "warn"); toast(`${count(r.revoked, "key")} revoked. ${person(id).name} is notified.`); },
   personPause: async (el) => { const id = el.dataset.id; const r = await act(() => api.pauseAccounts(id), "people"); closeOverlay();
-    if (r?.error) return toast(r.error, "warn"); toast(`${r.paused} of ${person(id).name}'s accounts are paused for everyone.`); },
+    if (r?.error) return toast(r.error, "warn"); toast(`${count(r.paused, "account")} of ${person(id).name} ${r.paused === 1 ? "is" : "are"} paused for everyone.`); },
 };

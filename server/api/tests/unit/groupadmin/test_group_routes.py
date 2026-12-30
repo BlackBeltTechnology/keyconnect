@@ -248,6 +248,25 @@ async def test_audit_shows_own_group_in_words(client, ga, db):
     assert "headroom" not in text and "reset" not in text
 
 
+async def test_audit_names_changed_rules_like_the_sharing_rules_page(client, ga, svc):
+    """Only what changed, never a stored field name."""
+    h = ga.as_user("ana")
+    rules = (await client.get("/api/web/group", headers=h)).json()["rules"]
+    new = {"highestLimit": 60, "defaultLimit": 40, "biggestGift": 50, "askExpiryDays": 1, "spareMovable": False}
+    new |= {"providerHighestLimit": {"anthropic": 50}, "sortKeys": ["reset", "headroom"]}
+    await svc.set_rules(ROOT, "g-platform", {**rules, "defaultLimit": 50, "askExpiryDays": 7, "biggestGift": 50})
+    await svc.set_rules(ROOT, "g-platform", {**rules, **new})
+    row = (await client.get("/api/web/group/audit", headers=h)).json()[0]
+    assert row["after"] == (
+        "Highest limit 60%, Default limit 40%, Ask expiry 1 day, Highest for Anthropic 50%, "
+        "Options for whose tokens are used first: Resets first, Most room left, "
+        "Members may use shared tokens before their own: no"
+    )
+    assert row["before"].startswith("Highest limit 80%, Default limit 50%, Ask expiry 7 days, Options for")
+    text = row["before"] + row["after"]
+    assert not any(k in text for k in rules)
+
+
 async def test_twenty_first_invite_is_rate_limited(client, ga, db):
     """web-security "Too many invites": the 21st within an hour gets 429 with Retry-After and creates nothing."""
     h = ga.as_user("ana")

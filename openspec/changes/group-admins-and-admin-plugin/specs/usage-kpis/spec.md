@@ -4,7 +4,7 @@
 
 ### Requirement: Usage KPIs filtered by model
 `GET /api/web/kpi/usage` SHALL return, for a scope, a range and optional lists of models and people: totals, the same totals for the
-period before, a time series per chosen model, totals per source (own, gift, spare), requests per hour, and a row for every model in
+period before, a time series per chosen model, totals per source, requests per hour, and a row for every model in
 the range, chosen or not, so the page can offer the others. Scope rules, access checks and the time budget SHALL be those of the other KPI routes.
 
 #### Scenario: Two models chosen
@@ -18,6 +18,14 @@ the range, chosen or not, so the page can offer the others. Scope rules, access 
 #### Scenario: Another group
 - **WHEN** a member of "platform" asks for group "design"
 - **THEN** the answer is 403 and holds no numbers
+
+### Requirement: Sources add up to the totals
+The totals per source SHALL always hold own, gift and spare, and every other source once it has requests (`shared`, `none` for a
+refusal), so their sum equals the totals.
+
+#### Scenario: Shared provider and refusal
+- **WHEN** one request was answered by a provider shared with all groups and one was refused
+- **THEN** `sources` has them under `shared` and `none`, and the sum of all sources equals `totals`
 
 ### Requirement: Performance per model over time
 `GET /api/web/kpi/performance` SHALL also return, for the five models of the filtered scope that cost most, the median

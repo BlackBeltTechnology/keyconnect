@@ -65,7 +65,7 @@ const Empty = ({ icon, title, children }) => <div className="empty"><Icon name={
 
 const GIFT_COLUMNS = [
   { label: "From", value: (g) => `${g.giver.name} ${g.account.label} ${g.group.name}`, render: (g) => <div className="cell-main"><span>{g.giver.name}</span><small>{g.account.label} · {g.group.name}</small></div> },
-  { label: "To", value: (g) => g.receiver.name, render: (g) => g.receiver.name },
+  { label: "To", value: (g) => g.receiver.name, render: (g) => <div className="cell-main"><span>{g.receiver.name}</span></div> },
   { label: "Amount", filter: "number", value: (g) => Number(g.amount), render: (g) => <><span className="tnum">{g.unit === "usd" ? `$${g.amount}` : `${g.amount}%`}</span> <span className={MUTED}>{g.unit === "usd" ? "per 7 days" : "of every window"}</span></> },
   { label: "Action", right: true, render: (g) => <Button size="sm" variant="ghost-danger" onClick={() => show("endGift", { id: g.id })}>End gift</Button> },
 ];

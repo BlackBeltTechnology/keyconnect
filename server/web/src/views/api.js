@@ -39,7 +39,7 @@ client.responses.create(model="anthropic/claude-sonnet-4-5", input="Hello")` },
 
 const snippetBlock = (where, code) => html`<div class="stack gap-2"><div class="row-between"><span class="faint text-sm">${icon("file-text", "icon-sm")} ${where}</span>
         ${copyButton({ text: code, label: "Copy" })}</div>
-        <pre class="code">${code}</pre></div>`;
+        <pre class="code" tabindex="0">${code}</pre></div>`;
 
 export const serverOf = (access) => access.base_url.replace(/\/v1\/?$/, "");
 

@@ -62,7 +62,7 @@ export function Performance({ data: d, range, models, onModels, onToggle }) {
 
   const card = (id, label, value, below) => <Card label={label} value={value} sub={<span className="stat-delta muted">{below}</span>} active={metric === id} onClick={() => setMetric(id)} />;
   const slowest = (v) => (v == null ? "No data" : `slowest 5%: over ${f.ms(v)}`);
-  const failed = `${f.int(d.errors)} ${d.errors === 1 ? "error" : "errors"}${d.failover_count == null ? "" : `, ${f.int(d.failover_count)} saved by another account`}`;
+  const failed = `${f.count(d.errors, "error")}${d.failover_count == null ? "" : `, ${f.int(d.failover_count)} saved by another account`}`;
   const graphs = GRAPHS.map((g) => ({ ...g, points: rows.map((r) => ({ id: r.model, label: short(r.model), color: color[r.model], x: g.x.of(r.perf, r.aa), y: g.y.of(r.perf, r.aa) })).filter((q) => q.x != null && q.y != null) })).filter((g) => g.points.length);
   const legend = listed.map((m) => ({ id: m, model: m, label: short(m), color: color[m], on: big.includes(m) }));
 
@@ -99,7 +99,7 @@ export function Performance({ data: d, range, models, onModels, onToggle }) {
   );
 }
 
-const room = (r) => (r.unit === "usd" ? f.usd(r.room) : r.unit === "slot" ? `${r.room} slots` : `${Math.round(r.room)}%`);
+const room = (r) => (r.unit === "usd" ? f.usd(r.room) : r.unit === "slot" ? f.count(r.room, "slot") : `${Math.round(r.room)}%`);
 function columns(model) {
   const col = (id, header, format) => ({ id, header, right: true, value: (r) => r[id], cell: (r) => <span className="num">{none(r[id], format)}</span> });
   return [model, col("latency_p50_ms", "Whole answer", f.ms), col("ttft_p50_ms", "First token", f.ms), col("ttft_p95_ms", "First token, slowest 5%", f.ms), col("output_speed_p50_tps", "Output speed", speed),

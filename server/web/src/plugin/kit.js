@@ -2,6 +2,7 @@
 import { toString } from "../lib/html.js";
 import { applyStyles } from "../lib/dom.js";
 import { morphChildren } from "../lib/morph.js";
+import { rememberOpener, returnFocus, trapTab } from "../lib/dialog-focus.js";
 import { placeTables } from "../lib/tables.js";
 import { manager } from "./ui/toast.jsx";
 
@@ -34,7 +35,7 @@ export function mount(fn, actions) {
     const el = e.target.closest("[data-input]");
     if (el && handlers[el.dataset.input]) handlers[el.dataset.input](el, e);
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && overlay) closeOverlay(); });
+  document.addEventListener("keydown", (e) => { if (!overlay) return; if (e.key === "Escape") closeOverlay(); else trapTab(e); });
   render();
 }
 
@@ -85,6 +86,7 @@ export function render() {
   document.documentElement.style.setProperty("--savebar-h", `${app.querySelector(".savebar")?.offsetHeight ?? 0}px`);
   const field = focusId && document.getElementById(focusId);
   if (field) { field.focus(); clearOfSavebar(field); }
+  if (overlay && document.activeElement === document.body) root.querySelector("[role=dialog]")?.focus(); // the control in use was redrawn
   drawn();
 }
 
@@ -99,8 +101,8 @@ export function refreshOverlay(fn) {
   if (to) { to.focus(); clearOfSavebar(to); }
 }
 
-export function openOverlay(fn) { document.getElementById("overlay-root")?.classList.remove("no-anim"); overlay = fn; render(); document.querySelector("#overlay-root [role=dialog] button, #overlay-root [role=dialog] input")?.focus(); }
-export function closeOverlay() { overlay = null; render(); }
+export function openOverlay(fn) { if (!overlay) rememberOpener(); document.getElementById("overlay-root")?.classList.remove("no-anim"); overlay = fn; render(); document.querySelector("#overlay-root [role=dialog] button, #overlay-root [role=dialog] input")?.focus(); }
+export function closeOverlay() { const was = overlay; overlay = null; render(); if (was) returnFocus(); }
 
 /** A short message at the bottom right (ui/toast.jsx). */
 export const toast = (title, tone = "ok") => { manager.add({ title, type: tone === "ok" ? "success" : "warning" }); };
