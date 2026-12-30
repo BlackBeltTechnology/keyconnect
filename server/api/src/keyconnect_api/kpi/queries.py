@@ -61,6 +61,7 @@ TOP_N = 10
 COMPARED = 5  # models drawn against each other over time, most expensive first (the order of the filters)
 SUCCESS = "success"
 ROLLUP_MIN_ROWS = 50_000
+ROLLUP_MIN_ROWS_PEOPLE = 10_000  # one person's rows lie all over the table: histograms earlier
 ROLLUP_BUCKETS = {"7d": 3600, "30d": 86400}  # range -> rollup bucket (= the range's KPI bucket)
 KEYS = ("t", "group_id", "user_id", "model", "provider_family", "source", "status_class")
 SUMS = (
@@ -266,7 +267,9 @@ async def _rollup_bucket(s: AsyncSession, scope: Scope, w: Window) -> int | None
         q = select(func.coalesce(func.sum(R.requests), 0)).where(
             R.bucket_s == b, R.t >= _dt(w.first), R.t < _dt(w.end), *scope.on(R)
         )
-        if int(await s.scalar(q) or 0) <= ROLLUP_MIN_ROWS:
+        if int(await s.scalar(q) or 0) <= (
+            min(ROLLUP_MIN_ROWS, ROLLUP_MIN_ROWS_PEOPLE) if scope.people else ROLLUP_MIN_ROWS
+        ):
             return None
     return b
 
