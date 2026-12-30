@@ -43,6 +43,14 @@ on Usage as before.
 - **WHEN** a person with an account and a group joins through a link
 - **THEN** Usage opens
 
+### Requirement: The phone menu behaves like a dialog
+On a phone the open menu of the web client and of the plugin SHALL keep Tab inside it. Escape and a tap beside it SHALL close it, and the
+focus SHALL return to the menu button. While it is closed, Tab SHALL NOT reach its links.
+
+#### Scenario: Keyboard at 390 px
+- **WHEN** a person opens the menu, presses Tab past its last link and then Escape
+- **THEN** the focus went round inside the menu, the menu is closed and the menu button has the focus
+
 ## MODIFIED Requirements
 
 ### Requirement: Desktop app download page

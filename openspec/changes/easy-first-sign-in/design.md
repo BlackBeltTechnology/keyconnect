@@ -91,3 +91,15 @@ The Keycloak redirect is held open like the provider sign-ins: the page answers 
 
 ## D11. The app opens when a person starts it
 Any start without `--background` opens the panel. The restart after an update is marked by an environment variable and stays quiet.
+
+## D12. The panel survives its web process
+WebKitGTK, WKWebView and WebView2 draw the panel in a process of their own. When it ends, the window keeps its last picture and nothing
+answers. The app listens for that (`web-process-terminated`, `webViewWebContentProcessDidTerminate`, `ProcessFailed` with an exited render
+process) and loads the panel again, at most 3 times a minute (`keepalive::may_reload`), with one line on stderr each time. macOS: this
+replaces Tauri's own reload, which has no limit and no log line. Every opening of the panel also asks the page for an answer; without one in
+5 seconds the page is loaded again (Linux: after ending a stuck process). The view keeps nothing the app needs: it reads its state from the
+app when it loads.
+
+## D13. The keychain opens during a sign-in
+The app kept retrying and reconnected, but the view ignored that while it waited for the browser, and Cancel then showed the setup's
+Sign in step. Now the reconnected account shows at once. The page in the browser stays usable; its later failure is not shown.

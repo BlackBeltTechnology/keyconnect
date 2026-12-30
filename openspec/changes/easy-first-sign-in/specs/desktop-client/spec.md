@@ -193,3 +193,31 @@ sign-in that is remembered SHALL remove the keychain notice.
 #### Scenario: Keychain stays locked
 - **WHEN** the keychain cannot be read several times in a row
 - **THEN** the app shows one keychain notice
+
+### Requirement: The panel recovers from a lost web process
+When the process that draws the panel ends, the app SHALL load the panel again by itself, at most 3 times within a minute, and write a log
+line each time. When the panel is opened and its page does not answer within 5 seconds, the app SHALL load it again.
+
+#### Scenario: The web process is killed
+- **WHEN** the panel's web process ends while the app runs
+- **THEN** the panel shows its page again without a restart of the app, and the log names the reason
+
+#### Scenario: It ends again and again
+- **WHEN** the web process ends a fourth time within a minute
+- **THEN** the app does not load the panel by itself; starting the app again or opening the panel does
+
+### Requirement: The account returns when the keychain opens
+An account that could not resume because the keychain was locked SHALL reconnect by itself after the keychain opens, also while a sign-in
+waits in the browser: the app shows Accounts without Cancel and without a restart.
+
+#### Scenario: Unlocked during a sign-in
+- **WHEN** a user clicks the remembered account while the keychain is locked, then unlocks the keychain
+- **THEN** the app leaves "Finish in your browser" and shows the account as connected
+
+### Requirement: Enter continues from a server address
+In every server address field Enter SHALL do what the screen's main button does. After an address that cannot be used the field SHALL keep the
+focus.
+
+#### Scenario: Typed address
+- **WHEN** a user types `keyconnect.example.com` in the setup's server address field and presses Enter
+- **THEN** the app checks the server and shows the Sign in step

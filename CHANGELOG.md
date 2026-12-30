@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- fix(desktop): a panel whose web process ended comes back by itself, at the latest when it is opened. The remembered
+  account returns as soon as the keychain is unlocked, also during a sign-in. Enter works in the server address.
+- fix(web): on phones the website's menu keeps the keyboard inside, and Escape or a tap beside it closes it.
 - fix(deploy): the admin sign-in works on an edge without port 80 (`own-certs`): LiteLLM takes `https` from the edge.
 - fix(security): the website never becomes another person quietly. When somebody else signs in in the same browser, for
   example through the desktop app, the sign-in page names them and asks; an open page says who is signed in now.
