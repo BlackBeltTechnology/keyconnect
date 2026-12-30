@@ -2300,7 +2300,7 @@ fn register_appimage_links(app: &AppHandle) {
         return;
     }
     if let Err(e) = app.deep_link().register("keyconnect") {
-        eprintln!("keyconnect:// links are not registered: {e}");
+        println!("keyconnect:// links are not registered: {e}"); // stdout, whole lines: the package checks read it
     }
     // The plugin writes the entry before it asks the xdg tools, so it gets its command and icon either way.
     let icon = own.join("icon.png");
