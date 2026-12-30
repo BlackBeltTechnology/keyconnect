@@ -313,7 +313,7 @@ async def clear_model_settings(model_id: str, who: pauth.Writer, body: Clear | N
     async with runtime.get().db() as session:
         stored = await route_settings.load(session, route_settings.MODEL_KEY)
         old = stored.pop(model_id, None)
-        _check_unchanged(body and body.was, route_settings.timeouts(old))
+        _check_unchanged(body.was if body else None, route_settings.timeouts(old))
         if old is None:
             raise KeyConnectError(404, Code.NOT_FOUND, "No settings for this model")
         await route_settings.store(session, route_settings.MODEL_KEY, stored)
@@ -431,7 +431,7 @@ async def clear_route_settings(provider: str, who: pauth.Writer, body: Clear | N
         d = await _route_definition(session, provider)
         stored = await route_settings.load(session, route_settings.ROUTE_KEY)
         old = stored.pop(provider, None)
-        _check_unchanged(body and body.was, route_settings.public(old))
+        _check_unchanged(body.was if body else None, route_settings.public(old))
         if old is None:
             raise KeyConnectError(404, Code.NOT_FOUND, "No settings for this route")
         await route_settings.store(session, route_settings.ROUTE_KEY, stored)
