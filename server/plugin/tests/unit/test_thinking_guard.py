@@ -120,7 +120,7 @@ async def _replay(claude, blocks, tools=()):
     out = [o if isinstance(o, dict) else o.model_dump(exclude_none=True) for o in first.output]
     follow = {"type": "function_call_output", "call_id": "toolu_1", "output": "1"} if TOOL in blocks else user
     await litellm.aresponses(input=[user, *out, follow], **kw)
-    return out, [m for m in claude["sent"][-1]["messages"] if m["role"] == "assistant"][0]["content"]
+    return out, next(m for m in claude["sent"][-1]["messages"] if m["role"] == "assistant")["content"]
 
 
 F = {"type": "function", "name": "f", "description": "d", "parameters": {"type": "object", "properties": {}}}
@@ -137,6 +137,8 @@ F = {"type": "function", "name": "f", "description": "d", "parameters": {"type":
         ([REDACTED, think("b"), TEXT], []),
         ([think("a"), MORE, think("b", SIG[:-1] + "w"), TEXT], []),
         ([think("a"), think("b", SIG[:-1] + "w"), TOOL], [F]),
+        ([think("a"), think("b", SIG[:-1] + "w"), TEXT, TOOL], [F]),
+        ([think("a"), think("n", NARRATION), TEXT, TOOL], [F, WEB]),
     ],
 )
 async def test_every_thinking_block_goes_back_in_place(claude, blocks, tools):

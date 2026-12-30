@@ -131,9 +131,9 @@ def test_3_39_plugin_on_and_off_send_the_same_request(kc, fake, master_key, tmp_
         plain.stop()
     assert on_body == {**off_body, "system": [CC_IDENTITY, {"type": "text", "text": off_body["system"]}]}
     assert on_h.get("authorization") == off_h.get("authorization") == f"Bearer {OAT}"
-    assert {k: v for k, v in on_h.items() if k not in CC_HEADERS} == {
-        k: v for k, v in off_h.items() if k not in CC_HEADERS
-    }
+    # without the plugin LiteLLM sends from Rust, whose HTTP client names no compression or connection
+    skip = {*CC_HEADERS, "accept-encoding", "connection"}
+    assert {k: v for k, v in on_h.items() if k not in skip} == {k: v for k, v in off_h.items() if k not in skip}
     betas = lambda h: set(h.get("anthropic-beta", "").replace(" ", "").split(","))  # noqa: E731
     assert betas(on_h) == betas(off_h) | {"claude-code-20250219"}
     assert on_h["x-app"] == "cli" and on_h["user-agent"].startswith("claude-cli/") and "x-app" not in off_h

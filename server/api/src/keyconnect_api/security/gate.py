@@ -30,7 +30,7 @@ LITELLM_LOGIN_PATHS = re.compile(
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})  # anything else (incl. unknown verbs) counts as a write
 KEYCONNECT_OWNED_WRITES = re.compile(
     r"^/(key|team|user|budget|model|scim|invitation|access_group|v1/access_group|v1/unified_access_group"
-    r"|management/v1/(users|teams|budgets)"
+    r"|management/v1|lens"  # members, teams, apps and budgets beside KeyConnect's; recorded message content
     r"|update/(ui_settings|sso_settings|internal_user_settings|default_team_settings))(/|$)"
 )
 # Reads sent as POST, and the admin pause (`kc_status: paused` through /model/update, litellm-admin "Admin disables an

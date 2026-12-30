@@ -71,7 +71,9 @@ def test_no_orjson_in_the_lock():
 
 @pytest.mark.skipif(not _have(BUILT), reason="litellm image not built locally")
 def test_no_orjson_and_no_root_in_the_image():
-    code = "import importlib.metadata as m, os; print([d.name for d in m.distributions() if d.name == 'orjson'], os.getuid())"
+    code = (
+        "import importlib.metadata as m, os; print([d for d in m.distributions() if d.name == 'orjson'], os.getuid())"
+    )
     run = ["docker", "run", "--rm", "--network", "none", "--entrypoint", "python", BUILT, "-c", code]
     r = subprocess.run(run, capture_output=True, text=True, check=True)
     assert r.stdout.strip() == "[] 65532"

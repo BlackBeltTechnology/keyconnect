@@ -8,7 +8,8 @@
    several blocks without a position mark (`_kept_on_text_answer`), although Claude writes such pairs (thinking, then
    narration). Its replay asks `text_split_at_thinking_blocks` whether their place is known; the guard says yes. Not
    when the request has a server-side tool: a hidden step may lie between the blocks, and Claude refuses them side by
-   side then. LiteLLM also calls the function to build answers, with a list instead of a tuple: unchanged.
+   side then. The same holds for a text before a client tool call, where LiteLLM keeps only the newest
+   (`_are_side_by_side_thinking_blocks_of_unknown_place`). LiteLLM also calls the function to build answers, with a list instead of a tuple: unchanged.
 3. Native /v1/messages runs in Python: LiteLLM's Rust path strips thinking and re-sends on its own, past guard 1, and
    `LITELLM_RUST` does not turn it off for Claude (`rust_bridge.catalog.RULES`: RUST_REQUIRED). The guard sets that one
    rule to PYTHON_ONLY; LiteLLM keeps the Python handler.
@@ -30,6 +31,7 @@ from litellm.rust_bridge import catalog
 
 ORIGINAL = BaseAnthropicMessagesConfig.should_retry_anthropic_messages_on_http_error
 SPLIT = "text_split_at_thinking_blocks"
+UNKNOWN = "_are_side_by_side_thinking_blocks_of_unknown_place"  # before a text and a tool call: only the newest stays
 CLIENT_TOOLS = frozenset({"function", "custom"})  # run by the client: LiteLLM keeps every block around their calls
 _server_tools: ContextVar[bool] = ContextVar("kc_server_tools", default=False)
 
@@ -40,6 +42,7 @@ def bridge() -> ModuleType:
 
 
 ORIGINAL_SPLIT = getattr(bridge(), SPLIT)
+ORIGINAL_UNKNOWN = getattr(bridge(), UNKNOWN)
 
 
 def _keep_thinking(self: Any, e: Any, *args: Any, **kwargs: Any) -> bool:
@@ -60,6 +63,10 @@ def _placed(content: Any, blocks: Any) -> Any:
     return () if not _server_tools.get() or all(map(is_narration_block, blocks[1:])) else None
 
 
+def _unknown_place(reasoning_messages: Any) -> bool:
+    return _server_tools.get() and ORIGINAL_UNKNOWN(reasoning_messages)
+
+
 def _in_python(rule: catalog.RouteRule) -> catalog.RouteRule:
     if rule.route is not catalog.Route.MESSAGES or rule.rollout is catalog.Rollout.PYTHON_ONLY:
         return rule
@@ -76,9 +83,11 @@ def note_request(data: dict[str, Any]) -> None:
 def install() -> None:
     BaseAnthropicMessagesConfig.should_retry_anthropic_messages_on_http_error = _keep_thinking  # type: ignore[method-assign]
     setattr(bridge(), SPLIT, _placed)
+    setattr(bridge(), UNKNOWN, _unknown_place)
     catalog.RULES = tuple(_in_python(r) for r in catalog.RULES)  # type: ignore[misc]
 
 
 def installed() -> bool:
     kept = BaseAnthropicMessagesConfig.should_retry_anthropic_messages_on_http_error is _keep_thinking
-    return kept and getattr(bridge(), SPLIT) is _placed and all(_in_python(r) is r for r in catalog.RULES)
+    placed = getattr(bridge(), SPLIT) is _placed and getattr(bridge(), UNKNOWN) is _unknown_place
+    return kept and placed and all(_in_python(r) is r for r in catalog.RULES)

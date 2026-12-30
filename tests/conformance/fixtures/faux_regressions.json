@@ -337,6 +337,395 @@
    },
    "reasoning": true,
    "raw_body": null
+  },
+  {
+   "id": "gen-s976786155-2-glm-openai-responses-stream",
+   "family": "glm",
+   "dialect": "openai-responses",
+   "mode": "stream",
+   "scenario": {
+    "name": "gen-s976786155-2",
+    "turns": [
+     {
+      "spec": {
+       "blocks": [
+        [
+         "thinking",
+         "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+         {
+          "signature": "EqQBCkgIBhABGAIiQ4b0wnS9ybNBsIILrM9By3308NyLX9enxzuBEyRt+UFfhvTCdL3Js0Gwggusz0HLffTw3Itf16fHO4ETJG35QV+G9MJ0vcmzQbCCC6zPQct99PDci1/Xp8c7gRMkbflBX/+=="
+         }
+        ],
+        [
+         "thinking",
+         "Step two: compare.",
+         {
+          "signature": "EqQBCkgIBhABGAIiQnWuwfFRnO307A7WYQdp3OIAsn5ck2L5Vou6Qvgbmf1uda7B8VGc7fTsDtZhB2nc4gCyflyTYvlWi7pC+BuZ/W51rsHxUZzt9OwO1mEHadziALJ+XJNi+VaLukL4G5n9b/+=="
+         }
+        ],
+        [
+         "text",
+         "line\nbreak"
+        ]
+       ]
+      },
+      "then": {
+       "user": "Go on ✓"
+      },
+      "fault": null
+     },
+     {
+      "spec": {
+       "blocks": [
+        [
+         "thinking",
+         "",
+         {
+          "signature": "EqQBCkgIBhABGAIiQ8vryqDd5ZrwIvUPbrYwZuiVQa6SBEyr9BX/THLKyCB3y+vKoN3lmvAi9Q9utjBm6JVBrpIETKv0Ff9McsrIIHfL68qg3eWa8CL1D262MGbolUGukgRMq/QV/0xyysggd/+=="
+         }
+        ],
+        [
+         "text",
+         "a b"
+        ],
+        [
+         "text",
+         "emoji 🦀👩‍💻"
+        ]
+       ]
+      },
+      "then": null,
+      "fault": null
+     }
+    ],
+    "expect": "ok",
+    "needs": [],
+    "raw": false
+   },
+   "reasoning": true,
+   "raw_body": null
+  },
+  {
+   "id": "gen-s498842578-148-claude-openai-responses-stream",
+   "family": "claude",
+   "dialect": "openai-responses",
+   "mode": "stream",
+   "scenario": {
+    "name": "gen-s498842578-148",
+    "turns": [
+     {
+      "spec": {
+       "blocks": [
+        [
+         "thinking",
+         "",
+         {
+          "signature": "EqQBCkgIBhABGAIiQrxgWXcUp+1hAbg0NPGnQqHoDW+bKQMZ43HLujASX0tKvGBZdxSn7WEBuDQ08adCoegNb5spAxnjccu6MBJfS0q8YFl3FKftYQG4NDTxp0Kh6A1vmykDGeNxy7owEl9LS/+=="
+         }
+        ],
+        [
+         "thinking",
+         "",
+         {
+          "signature": "EqQBCkgIBhABGAIiQoMnP87XdkQz98lionnKMvXmr9szHWsUKHF+2TYdDtM+gyc/ztd2RDP3yWKiecoy9eav2zMdaxQocX7ZNh0O0z6DJz/O13ZEM/fJYqJ5yjL15q/bMx1rFChxftk2HQ7TP/+=="
+         }
+        ],
+        [
+         "text",
+         "quote \" and \\ back"
+        ],
+        [
+         "text",
+         "a b"
+        ],
+        [
+         "toolCall",
+         "fetch",
+         {
+          "s0": "emoji 🦀👩‍💻",
+          "u1": {
+           "q": "naïve café ✓ 漢字 עברית 🦀👩‍💻",
+           "esc": "line\nbreak\ttab \"quote\" \\ back / slash",
+           "nested": {
+            "list": [
+             1,
+             2.5,
+             -3,
+             null,
+             true,
+             false,
+             {
+              "k": "v"
+             }
+            ],
+            "empty": {},
+            "emptyList": []
+           },
+           "zero_width": "a​b c"
+          },
+          "u2": {
+           "q": "naïve café ✓ 漢字 עברית 🦀👩‍💻",
+           "esc": "line\nbreak\ttab \"quote\" \\ back / slash",
+           "nested": {
+            "list": [
+             1,
+             2.5,
+             -3,
+             null,
+             true,
+             false,
+             {
+              "k": "v"
+             }
+            ],
+            "empty": {},
+            "emptyList": []
+           },
+           "zero_width": "a​b c"
+          },
+          "n3": -1
+         },
+         "call_0"
+        ],
+        [
+         "toolCall",
+         "fetch",
+         {
+          "o0": {},
+          "o1": {
+           "s0": "quote \" and \\ back",
+           "o1": {},
+           "o2": {
+            "l0": [
+             "漢字とかな",
+             6,
+             {}
+            ],
+            "l1": [
+             "a b",
+             5,
+             {}
+            ]
+           }
+          },
+          "s2": "line\nbreak",
+          "n3": -1
+         },
+         "call_1"
+        ],
+        [
+         "toolCall",
+         "fetch",
+         {
+          "s0": "a b"
+         },
+         "call_2"
+        ]
+       ]
+      },
+      "then": {
+       "toolResults": [
+        "quote \" and \\ back",
+        "emoji 🦀👩‍💻",
+        "emoji 🦀👩‍💻"
+       ]
+      },
+      "fault": null
+     },
+     {
+      "spec": {
+       "blocks": [
+        [
+         "thinking",
+         "",
+         {
+          "signature": "EqQBCkgIBhABGAIiQAs0hUltXKW2Q/otlo5/bzs7zOK6sIw3Ug2u0sLrcnFsCzSFSW1cpbZD+i2Wjn9vOzvM4rqwjDdSDa7SwutycWwLNIVJbVyltkP6LZaOf287O8ziurCMN1INrtLC63Jxb/+==",
+          "redacted": true
+         }
+        ],
+        [
+         "text",
+         "漢字とかな"
+        ]
+       ]
+      },
+      "then": null,
+      "fault": null
+     }
+    ],
+    "expect": "unrepresentable",
+    "needs": [
+     "anthropic",
+     "responses"
+    ],
+    "raw": true
+   },
+   "reasoning": true,
+   "raw_body": null
+  },
+  {
+   "id": "gen-s498842578-156-glm-openai-responses-stream",
+   "family": "glm",
+   "dialect": "openai-responses",
+   "mode": "stream",
+   "scenario": {
+    "name": "gen-s498842578-156",
+    "turns": [
+     {
+      "spec": {
+       "blocks": [
+        [
+         "thinking",
+         "Let me think.",
+         {
+          "signature": "EqQBCkgIBhABGAIiQQ9hrbH+gAL0uiNdvniwwXWJnZxVa4A5MMomkKdY/vsND2Gtsf6AAvS6I12+eLDBdYmdnFVrgDkwyiaQp1j++w0PYa2x/oAC9LojXb54sMF1iZ2cVWuAOTDKJpCnWP77D/+=="
+         }
+        ],
+        [
+         "thinking",
+         "Let me think.",
+         {
+          "signature": "EqQBCkgIBhABGAIiQ6cXAexe6+5GFqadx/czwIaXOA4xovr3s1/iJKjP/9s/pxcB7F7r7kYWpp3H9zPAhpc4DjGi+vezX+IkqM//2z+nFwHsXuvuRhamncf3M8CGlzgOMaL697Nf4iSoz//bP/+=="
+         }
+        ],
+        [
+         "text",
+         "漢字とかな"
+        ],
+        [
+         "toolCall",
+         "store",
+         {},
+         "call_0"
+        ],
+        [
+         "toolCall",
+         "fetch",
+         {},
+         "call_1"
+        ],
+        [
+         "toolCall",
+         "lookup",
+         {
+          "o0": {},
+          "l1": [
+           "Zwei Wörter ✓",
+           5,
+           {}
+          ],
+          "n2": 0,
+          "o3": {
+           "u0": {
+            "q": "naïve café ✓ 漢字 עברית 🦀👩‍💻",
+            "esc": "line\nbreak\ttab \"quote\" \\ back / slash",
+            "nested": {
+             "list": [
+              1,
+              2.5,
+              -3,
+              null,
+              true,
+              false,
+              {
+               "k": "v"
+              }
+             ],
+             "empty": {},
+             "emptyList": []
+            },
+            "zero_width": "a​b c"
+           },
+           "s1": "line\nbreak",
+           "l2": [
+            "line\nbreak",
+            1,
+            {}
+           ]
+          }
+         },
+         "call_2"
+        ]
+       ]
+      },
+      "then": {
+       "toolResults": [
+        "line\nbreak",
+        "Hello.",
+        "quote \" and \\ back"
+       ]
+      },
+      "fault": null
+     },
+     {
+      "spec": {
+       "blocks": [
+        [
+         "text",
+         "Hello."
+        ],
+        [
+         "toolCall",
+         "lookup",
+         {},
+         "call_3"
+        ],
+        [
+         "toolCall",
+         "store",
+         {},
+         "call_4"
+        ],
+        [
+         "toolCall",
+         "lookup",
+         {
+          "s0": "quote \" and \\ back",
+          "l1": [
+           "line\nbreak",
+           0,
+           {}
+          ]
+         },
+         "call_5"
+        ]
+       ]
+      },
+      "then": {
+       "toolResults": [
+        "a b",
+        "Zwei Wörter ✓",
+        "Zwei Wörter ✓"
+       ]
+      },
+      "fault": null
+     },
+     {
+      "spec": {
+       "blocks": [
+        [
+         "thinking",
+         "naïve ✓",
+         {
+          "signature": "EqQBCkgIBhABGAIiQFzz9KmceJIuYp/z7kAiSXbDcURjR5WbA0UgasWBFqh4XPP0qZx4ki5in/PuQCJJdsNxRGNHlZsDRSBqxYEWqHhc8/SpnHiSLmKf8+5AIkl2w3FEY0eVmwNFIGrFgRaoe/+=="
+         }
+        ],
+        [
+         "text",
+         "emoji 🦀👩‍💻"
+        ]
+       ]
+      },
+      "then": null,
+      "fault": null
+     }
+    ],
+    "expect": "ok",
+    "needs": [],
+    "raw": false
+   },
+   "reasoning": true,
+   "raw_body": null
   }
  ]
 }

@@ -291,4 +291,4 @@ def test_x115_litellm_serves_nothing_until_it_loads_the_served_map(kc, fake, fau
     assert m.get("kc_map_version", {}).get("kc_version"), list(m)[:5]
     assert send(late.url, "/v1/chat/completions", key, kc.model).status_code == 200
     hosts = {ln.split()[1] for f in (early, late) for ln in f.logs().splitlines() if ln.startswith("KC_NET ")}
-    assert "fake-provider" in hosts and not any("github" in h for h in hosts), hosts
+    assert not any("github" in h for h in hosts), hosts  # Python's lookups; LiteLLM's Rust side fetched our map (above)

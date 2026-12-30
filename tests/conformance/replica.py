@@ -13,7 +13,6 @@ import kc_test_containers as kct
 
 PROJECT = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect")
 SOURCE = f"{PROJECT}-litellm-1"
-LITELLM_PKG = "/app/.venv/lib/python3.13/site-packages/litellm"
 
 
 class Replica:
