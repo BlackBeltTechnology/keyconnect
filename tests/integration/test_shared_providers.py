@@ -8,6 +8,8 @@ as a realm admin (the code `/kc-plugin/api/accounts/shared` runs after its auth 
   it (lane `shared:<group>`, request event source `shared`).
 - A sign-in shared with all groups (D30) serves every group up to its share of the limit windows; another realm admin
   signs in again after the provider ended it.
+- A person's own server (no catalog price) costs what its owner entered: $0 never fills a $1 budget, a price counts
+  tokens x price in LiteLLM, the request events and the weekly spend. A port nobody listens on is refused.
 Accounts overlay (`accounts_compose.yaml`): the deployments point at the fake provider."""
 
 import json
@@ -15,6 +17,7 @@ import uuid
 
 import httpx
 import kcmembership as members
+import pytest
 from kcstack import PROXY, wait_until
 from test_accounts_inactive import _served_by, _turn, keycloak, rkc  # noqa: F401  (fixtures)
 from test_accounts_logins import _approve, _py, admin, ben, fo, group  # noqa: F401  (fixtures)
@@ -95,6 +98,77 @@ def test_shared_key_serves_every_group_and_other_groups_accounts_stay_closed(ben
         assert wait_until(lambda: (json.loads(_py(EVENT, dan)) or [None])[-1] == ["shared", other], timeout=30)
     finally:  # other tests expect no provider shared with all groups
         assert _py(GONE, added["id"], ben.uid) == "ok"
+
+
+OWN = """
+import asyncio, json, sys, types
+from keyconnect_api.accounts import service
+from keyconnect_api.catalog import runtime
+from keyconnect_api.errors import KeyConnectError
+from keyconnect_api.routes.plugin import accounts
+service.get().base_hosts = lambda: ["fake-provider"]  # config.yaml `connect.allowedBaseHosts`; the slot has none
+base, price_in, price_out, admin = sys.argv[1:5]
+async def main():
+    sessions, cfg = runtime._deps()
+    await runtime.ensure_live(sessions, cfg.model_map_dir)
+    fields = {"api_base": base, "input_price_per_1m": price_in, "output_price_per_1m": price_out}
+    body = accounts.SharedIn(
+        provider="custom_openai", api_key=sys.argv[5], fields=fields, weekly_budget_usd=1, group_cap_pct=100
+    )
+    try:
+        r = await accounts.add_shared(body, types.SimpleNamespace(user_id=admin))
+        print(json.dumps({"status": 201, **r}))
+    except KeyConnectError as e:
+        print(json.dumps({"status": e.status, "message": e.message}))
+asyncio.run(main())
+"""
+
+COSTS = """
+import asyncio, json, sys
+from sqlalchemy import select
+from keyconnect_api.db.models import RequestEventRow as E
+from keyconnect_api.identity import store
+async def main():
+    async with store.sessions()() as s:
+        q = select(E.input_tokens, E.output_tokens, E.cost_list_usd, E.cost_estimate).where(E.user_id == sys.argv[1])
+        print(json.dumps([[i, o, float(c), bool(e)] for i, o, c, e in (await s.execute(q)).all()]))
+asyncio.run(main())
+"""
+
+
+def _own(base: str, price_in: str, price_out: str, admin_uid: str) -> dict:
+    return json.loads(_py(OWN, base, price_in, price_out, admin_uid, f"sk-{uuid.uuid4().hex[:12]}"))
+
+
+@pytest.mark.parametrize(("price_in", "price_out", "requests"), [("0", "0", 15), ("10000", "20000", 2)])
+def test_own_server_costs_the_entered_price(ben, user, keys, fake, rkc, price_in, price_out, requests):
+    rkc.set("kc:cfg:base_hosts", '["fake-provider"]')  # the same setting for the strategy's check
+    added = _own(f"{FAKE}/v1", price_in, price_out, ben.uid)
+    assert added["status"] == 201, added
+    try:
+        dan = f"dan-{uuid.uuid4().hex[:6]}"
+        members.user(dan, f"{dan}@test.invalid", "Dan Other")
+        members.join(dan, members.group(f"o-{uuid.uuid4().hex[:6]}"))
+        listed = httpx.get(f"{PROXY}/v1/models", headers={"Authorization": f"Bearer {keys(dan)}"}, timeout=30).json()
+        model = next(m["id"] for m in listed["data"] if m["id"].startswith("custom_openai/"))
+        for i in range(requests):  # at the catalog's highest price 15 of these cost more than the $1 budget
+            body = {"model": model, "max_tokens": 64, "messages": [{"role": "user", "content": f"hi {i}"}]}
+            r = _post(keys(dan), "/v1/chat/completions", body)
+            assert r.status_code == 200, (i, r.text)
+            want = (10 * float(price_in) + 5 * float(price_out)) / 1e6  # the fake's usage: 10 in, 5 out
+            assert float(r.headers.get("x-litellm-response-cost") or 0) == pytest.approx(want), dict(r.headers)
+        assert wait_until(lambda: len(json.loads(_py(COSTS, dan))) == requests, timeout=30)
+        assert json.loads(_py(COSTS, dan)) == [[10, 5, pytest.approx(want), False]] * requests
+        spent = [float(x.split("|")[1]) for x in rkc.zrange(f"kc:spend:{added['id']}", 0, -1)]
+        assert sum(spent) == pytest.approx(want * requests)
+    finally:
+        rkc.delete("kc:cfg:base_hosts")
+        assert _py(GONE, added["id"], ben.uid) == "ok"
+
+
+def test_a_port_nobody_listens_on_is_refused(ben, user):
+    got = _own("http://fake-provider:9999/v1", "0", "0", ben.uid)
+    assert got == {"status": 400, "message": "Nobody answers at this address. Check the API base."}
 
 
 LOGIN = """

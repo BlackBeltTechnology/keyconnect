@@ -117,6 +117,28 @@ async def test_writes_need_the_csrf_token(ws, client, keycloak, db, pl):
     assert (await pc.send("POST", "/groups", {"name": "research"})).status_code == 403
 
 
+async def test_two_tabs_of_one_admin_both_save(ws, client, keycloak, db, pl):
+    """A second tab replaces the plugin cookie of the browser; the first tab's CSRF token must keep working."""
+    await admin(ws, db)
+    one = await pl.login(client, keycloak)
+    r = await client.post(
+        "/kc-plugin/api/plugin-auth", json={"session_claim": pl.claim("u-boss")}, headers=one.headers()
+    )
+    first, one.session = one.session, ws.cookie_of(r, "kc-plugin")["value"]  # one cookie jar, two tabs
+    assert one.session != first
+    assert (await one.send("PUT", "/invite-link-max", {"days": 7})).status_code == 200
+    one.csrf = r.json()["csrf"]
+    assert (await one.send("PUT", "/invite-link-max", {"days": 14})).status_code == 200
+
+
+async def test_csrf_token_of_another_sign_in_is_refused(ws, client, keycloak, db, pl):
+    await admin(ws, db)
+    old = await pl.login(client, keycloak)
+    new = await pl.login(client, keycloak)
+    new.csrf = old.csrf
+    assert (await new.send("PUT", "/invite-link-max", {"days": 7})).status_code == 403
+
+
 async def test_fresh_gate_sign_in_asks_keycloak_for_a_new_sign_in(client, pl):
     """Temporary-password actions send the admin through `fresh=1`: Keycloak `max_age=0` (admin-plugin 8.10)."""
     from urllib.parse import parse_qs, urlparse

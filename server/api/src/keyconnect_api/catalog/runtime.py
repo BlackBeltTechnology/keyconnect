@@ -140,7 +140,7 @@ def load_providers(map_dir: str | Path) -> dict[str, Any] | None:
 async def refresh_generated(sessions: Sessions, map_dir: str | Path) -> int:
     """Generated provider definitions from LiteLLM's list + the last models.dev provider metadata; returns how many
     changed. Runs at startup and after each catalog download."""
-    from ..accounts import generated
+    from ..accounts import allowlist, generated
 
     snap = load_providers(map_dir)
     if snap is None:
@@ -148,7 +148,9 @@ async def refresh_generated(sessions: Sessions, map_dir: str | Path) -> int:
         return 0
     async with sessions() as s, s.begin():
         md = await _last(s, MD_PROVIDERS)
-        defs = generated.generate(snap, dict(md.payload or {}) if md else {}, definitions.shipped())
+        defs = generated.generate(
+            snap, dict(md.payload or {}) if md else {}, definitions.shipped(), allowlist.priced_prefixes() or None
+        )
         changed = await definitions.sync_generated(s, defs)
     log.info("generated provider definitions: %d (%d changed)", len(defs), changed)
     return changed

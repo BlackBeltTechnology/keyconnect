@@ -35,4 +35,6 @@ sharedProviders: []
 #     keyFile: deepseek.key         # a file in this folder that holds only the key
 #     weeklyBudgetUsd: 100          # all groups together stop at this
 #     groupCaps: {platform: 60}     # optional, percent of the budget; "*" = every other group. Without it: an even split
-#     fields: {}                    # other fields the provider needs, for example api_base
+#     fields: {}                    # other fields the provider needs. Your own server (provider: custom_openai):
+#     # fields: {api_base: https://llm.example.com/v1, input_price_per_1m: 0.5, output_price_per_1m: 2}
+#     # prices in $ per 1M tokens, 0 if it costs nothing; the weekly budget is counted with them

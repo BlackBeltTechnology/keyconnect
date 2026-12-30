@@ -302,6 +302,16 @@ Order set by the user: look first, then this spec, then approval, then build; al
 - [x] 13.6 First admin of a seeded server chooses their group and is on People; an admin's drawer has no password or passkey action; a
   double-clicked Create group is a 409. Verify: L1, L3 `plugin.spec.ts`.
 
+- [x] 13.7 The price of an own server is asked, required, 0 allowed (D37), and reaches LiteLLM, `request_events`, reservations and budgets. Verify:
+  L1 `test_accounts_generated.py`, `test_hooks.py`, `test_seed.py`; L2 `test_shared_providers.py` ($0: 15 requests on a $1 budget; priced: spend =
+  tokens x price).
+- [x] 13.8 A port nobody listens on is refused, also for providers with catalog models. Verify: L1 `test_accounts_generated.py`, L2
+  `test_shared_providers.py`.
+- [x] 13.9 The first `deploy.sh up` after a correction works; YAML mistakes say why. Verify: L1 `test_examples.py`, `test_seed.py`, a real run
+  (slot 5: YAML mistake, wrong value, corrected after 75 s: first run exit 0; settings-export round trip with prices identical).
+- [x] 13.10 Two admin tabs of one person both save (D26). Verify: L1 `test_plugin_auth.py`.
+- [x] 13.11 Audit log: names and dates instead of ids and ISO times; Activity says yes/no. Verify: vitest `plugin-audit.test.ts`.
+
 ## 7. Integration
 
 - [x] 7.1 Full L2 and conformance suites on slot 1, plus L3 for both UIs, the admin-mock suite against the built pages (8.11) and the few-click setup (8.12). Verify: green run, and slot 1 down with leftover containers cleaned (`ops/test-containers.sh --clean`).

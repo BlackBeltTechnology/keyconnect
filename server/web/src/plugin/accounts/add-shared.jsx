@@ -68,7 +68,7 @@ function FormField({ field: f, value, onChange }) {
   const id = `sp-${f.name}`, shared = { id, label: f.label, optional: !f.required && f.name !== "api_key" };
   if (f.options) return <Field {...shared}><Select id={id} label={f.label} value={value || null} options={f.options.map((o) => [o, o])} onChange={onChange} /></Field>;
   if (f.kind === "json") return <Field {...shared} hint="Stored encrypted, never shown again."><textarea id={id} rows={4} value={value} onChange={(e) => onChange(e.target.value)} className="tw:rounded-md tw:border tw:border-solid tw:border-input tw:bg-surface tw:p-3 tw:text-sm tw:text-foreground tw:focus-visible:outline-2 tw:focus-visible:outline-ring" /></Field>;
-  return <Field {...shared} type={f.kind === "secret" ? "password" : "text"} hint={f.name === "api_key" ? "Stored encrypted, never shown again." : undefined} placeholder={f.kind === "secret" ? undefined : example(f.hint)} value={value} onChange={(e) => onChange(e.target.value)} />;
+  return <Field {...shared} type={f.kind === "secret" ? "password" : "text"} hint={f.name === "api_key" ? "Stored encrypted, never shown again." : f.name.endsWith("_price_per_1m") ? f.hint : undefined} placeholder={f.kind === "secret" ? undefined : example(f.hint)} value={value} onChange={(e) => onChange(e.target.value)} />;
 }
 
 export function AddShared() {

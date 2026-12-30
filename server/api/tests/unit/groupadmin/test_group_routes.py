@@ -8,6 +8,7 @@ users or invites and 60 other writes per hour."""
 import pytest
 from keyconnect_api.db.models import AuditEvent, InviteLink, Membership, Role, User
 from keyconnect_api.errors import NEED_INVITE
+from keyconnect_api.groupadmin import views
 from keyconnect_api.identity.membership import Actor
 from sqlalchemy import select
 
@@ -246,6 +247,10 @@ async def test_audit_shows_own_group_in_words(client, ga, db):
     assert not any(r["action"] == "Invite link created" for r in rows)  # design's link is not platform's
     text = str(rows)
     assert "headroom" not in text and "reset" not in text
+
+
+def test_audit_words_for_yes_and_no():
+    assert views._words({"status": "active", "admin": True}) == "status active, realm admin yes"
 
 
 async def test_audit_names_changed_rules_like_the_sharing_rules_page(client, ga, svc):

@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Credential checked with one call
-Before an API-key account is created keyconnect-api SHALL check the credential with one LiteLLM `/health/test_connection` call (max 16 output tokens) on the cheapest catalog model of the provider or the SageMaker endpoint. An authentication, permission, bad request or unreachable answer refuses: "This doesn't look like a key for this provider." for one key, else "These details were not accepted by <provider>.". A rate limit, timeout or 5xx connects. No catalog model: no check, but an entered base URL SHALL answer `<base URL>/models`: a 401 or 403 refuses as above, and an address that answers without a model list (404, 405, a web page) refuses with "No model list at this address. Check the API base.". An empty list, a timeout or a 5xx connects. LiteLLM not answering SHALL be a 503 "Try again", nothing created.
+Before an API-key account is created keyconnect-api SHALL check the credential with one LiteLLM `/health/test_connection` call (max 16 output tokens) on the cheapest catalog model of the provider or the SageMaker endpoint. An authentication, permission, bad request or unreachable answer refuses: "This doesn't look like a key for this provider." for one key, else "These details were not accepted by <provider>.". A rate limit, timeout or 5xx connects. No catalog model: no check, but an entered base URL SHALL answer `<base URL>/models`: a 401 or 403 refuses as above, and an address that answers without a model list (404, 405, a web page) refuses with "No model list at this address. Check the API base.". An empty list, a timeout or a 5xx connects. When neither call gives a verdict and nothing accepts a connection at the entered base URL, the connect SHALL be refused with "Nobody answers at this address. Check the API base."; for a provider of `seed.yaml` it is tried again, after the others. LiteLLM not answering SHALL be a 503 "Try again", nothing created.
 
 #### Scenario: Wrong key
 - **WHEN** the check answers an authentication error for a Groq key
@@ -20,6 +20,10 @@ Before an API-key account is created keyconnect-api SHALL check the credential w
 #### Scenario: Address that is no model API
 - **WHEN** Ben connects an OpenAI-compatible endpoint at `https://llm.example.com/nothing`, which answers 404
 - **THEN** the connect is refused with "No model list at this address. Check the API base."
+
+#### Scenario: Nothing listens at the address
+- **WHEN** Ben connects an own server, or a Moonshot key with an own API base, at a port nothing listens on
+- **THEN** the connect is refused with "Nobody answers at this address. Check the API base." and nothing is created
 
 #### Scenario: LiteLLM down
 - **WHEN** Ben connects Groq while LiteLLM does not answer

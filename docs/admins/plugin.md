@@ -277,6 +277,12 @@ uses. Your confirmation is recorded in the audit log.
 
 KeyConnect checks the key with one call, stores it encrypted and shows only its last 4 characters afterwards.
 If you enter your own **API Base**, it must be the address in front of `/models`, for example `https://llm.example.com/v1`.
+KeyConnect refuses an address where nobody answers.
+
+For your own server, also enter the **Input price** and **Output price** in dollars per 1 million tokens, or 0 if it costs
+nothing. KeyConnect counts the weekly budget with them, for every model on that server. To change a price, disconnect the
+account and add it again. An account added before KeyConnect asked for prices is counted at the highest price in the model
+catalog, which uses up a budget quickly: add it again too.
 
 **To share a sign-in:**
 

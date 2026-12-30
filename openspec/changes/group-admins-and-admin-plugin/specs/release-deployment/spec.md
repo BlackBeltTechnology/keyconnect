@@ -47,10 +47,20 @@ The gate SHALL use Keycloak's step-up level mapping: level 1 is one check (passk
 ### Requirement: A failed start says why
 keyconnect-api refusing a wrong settings file SHALL log the mistakes as its last lines, with no traceback, and SHALL NOT
 start its reconcile before the file is read. `deploy.sh` SHALL print the last error lines of a module that does not become healthy.
+`deploy.sh up` SHALL start a container that failed before afresh, so neither its old state nor its old log is judged. A YAML
+mistake SHALL name the line and the reason, without the file's values.
 
 #### Scenario: Mistake in seed.yaml
 - **WHEN** an operator runs `deploy.sh up` with a sharing limit of 500 in `seed.yaml`
 - **THEN** the command fails and its output names the file and the field
+
+#### Scenario: Corrected seed.yaml
+- **WHEN** the operator corrects the file and runs `deploy.sh up` again while the old container still restarts
+- **THEN** this first run succeeds
+
+#### Scenario: YAML mistake
+- **WHEN** line 5 follows a brace that was opened on line 4 and never closed
+- **THEN** the output says "line 5: not valid YAML", why, and "check from line 4 on"
 
 ### Requirement: Settings file seeds a new server
 A new server SHALL take its settings from `seed.yaml` in the setup's config folder (`KEYCONNECT_CONFIG_DIR`), so nobody sets it

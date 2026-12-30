@@ -194,7 +194,7 @@ Right-click the icon for the menu: **People asking you**, **Ask for tokens…**,
 
 === "API key"
 
-    Pick the provider and paste the key. For pay-per-token keys, also enter a weekly budget in whole dollars from $1 to $100,000. If something is missing, what you typed stays. Z.ai GLM also connects with a pasted key.
+    Pick the provider and paste the key. For pay-per-token keys, also enter a weekly budget in whole dollars from $1 to $100,000. For your own server, enter its address and its prices per 1 million tokens (0 if it costs nothing). If something is missing, what you typed stays. Z.ai GLM also connects with a pasted key.
 
 When the connection works, the app shows "Connected as '<name>' (<email>). Not shared until you choose."
 

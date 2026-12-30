@@ -84,6 +84,8 @@ class Decision:
 
 
 def estimate(a: q.Account, snap: Snapshot) -> float:
+    if a.unit == "usd" and a.price is not None:
+        return q.estimate_priced(list(snap.history_weighted), a.price, a.weekly_budget_usd)
     if a.unit == "usd":
         return q.estimate_usd(list(snap.history_usd), a.weekly_budget_usd)
     if a.unit == "slot":

@@ -57,6 +57,7 @@ CODE_EXPIRED = "The code expired, start again"
 DENIED = "Sign-in was denied"
 FAILED = "Sign-in did not finish. Try again."
 CLOSED = "This sign-in is no longer open. Start again."
+NO_ANSWER = "Nobody answers at this address. Check the API base."
 NOT_YOURS = "Someone else started this sign-in. Start your own on the website."
 
 
@@ -853,6 +854,8 @@ async def connect_api_key(
         raise _bad(f"These details were not accepted by {d.name}.") from e
     try:
         await keycheck.check(deps, d, key, extra, initial[0])
+    except keycheck.NoAnswer as e:
+        raise _bad(NO_ANSWER) from e
     except keycheck.Rejected as e:
         one_key = [f.name for f in d.form if f.required] == ["api_key"] and not extra
         raise _bad(

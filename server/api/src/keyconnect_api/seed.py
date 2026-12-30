@@ -24,9 +24,9 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import audit, settings
-from .accounts import definitions, logins, route_settings, shared
+from .accounts import connect_form, definitions, logins, route_settings, shared
 from .accounts import service as accounts_service
-from .accounts.definitions import SECRET_KINDS, Definition
+from .accounts.definitions import PRICE_PARAMS, SECRET_KINDS, Definition
 from .accounts.scope import Actor
 from .db.models import Account, AccountCredential, Group, GroupSharingRules, Setting
 from .errors import KeyConnectError
@@ -78,7 +78,7 @@ class SharedProvider(_Strict):
     keyFile: str
     weeklyBudgetUsd: int | None = None
     groupCaps: dict[str, int] = {}
-    fields: dict[str, str] = {}
+    fields: dict[str, str | int | float] = {}
     termsConfirmed: bool = False
 
 
@@ -103,14 +103,24 @@ def _problem(e: Any) -> str:
     return f"{_where(loc)}: {e['msg']}"  # pydantic's text never holds the value
 
 
+def _yaml_problem(e: yaml.YAMLError) -> str:
+    """The line, YAML's reason, and where the broken part begins (the mistake may be there)."""
+    mark, start = getattr(e, "problem_mark", None), getattr(e, "context_mark", None)
+    if mark is None:
+        return "not valid YAML"
+    # these two name a sign or a token kind, never a value of the file
+    why = f" ({e.problem})" if isinstance(e, yaml.scanner.ScannerError | yaml.parser.ParserError) else ""
+    since = f"; check from line {start.line + 1} on" if start and start.line != mark.line else ""
+    return f"line {mark.line + 1}: not valid YAML{why}{since}"
+
+
 def read(path: Path) -> Seed:
     try:
         data = yaml.safe_load(path.read_text())
     except (OSError, UnicodeDecodeError):
         raise SeedError(path, ["keyconnect-api can't read the file; make it readable (chmod 644)"]) from None
     except yaml.YAMLError as e:
-        mark = getattr(e, "problem_mark", None)
-        raise SeedError(path, [f"line {mark.line + 1}: not valid YAML" if mark else "not valid YAML"]) from None
+        raise SeedError(path, [_yaml_problem(e)]) from None
     if not isinstance(data, dict):
         raise SeedError(path, ["the file must be a list of settings, starting with version: 1"])
     try:
@@ -179,6 +189,13 @@ def _provider_problems(seed: Seed, folder: Path, known: dict[str, Definition]) -
                     out.append(f"{at}.fields.{f}: {d.name} has no such field")
                 elif form[f].kind in SECRET_KINDS:
                     out.append(f"{at}.fields.{f}: {KEY_MESSAGE}")
+                elif f in PRICE_PARAMS and (why := connect_form.price_problem(str(p.fields[f]))):
+                    out.append(f"{at}.fields.{f}: {why}")
+            out += [
+                f"{at}.fields.{f.name}: {f.label} is missing"
+                for f in d.form
+                if f.required and f.kind not in SECRET_KINDS and f.name not in p.fields
+            ]
             if d.needs_weekly_budget and not 1 <= (p.weeklyBudgetUsd or 0) <= 100_000:
                 out.append(f"{at}.weeklyBudgetUsd: whole dollars from 1 to 100000")
             if not d.needs_weekly_budget and not p.termsConfirmed:
@@ -310,6 +327,15 @@ async def _done(sessions: Any, entry: dict[str, Any], error: str | None) -> None
             )
 
 
+async def _last(sessions: Any, entry: dict[str, Any]) -> None:
+    """A provider nobody answers for goes behind the others, so it doesn't hold them up."""
+    async with sessions() as session, session.begin():
+        waiting = await _waiting(session, lock=True)
+        row = await session.get(Setting, PROVIDERS)
+        if row is not None and entry in waiting:
+            row.value = {"waiting": [*(e for e in waiting if e != entry), entry]}
+
+
 async def connect_waiting(deps: Any, folder: Path) -> int:
     """Connects the first waiting provider; returns how many are left. A refusal (wrong key) is logged, audited and
     dropped: an admin adds the provider in the admin site. LiteLLM or the provider not answering keeps it waiting."""
@@ -342,6 +368,9 @@ async def connect_waiting(deps: Any, folder: Path) -> int:
                 await shared.set_caps(deps.sessions, deps.redis, who, a.id, e["groupCaps"])
         except KeyConnectError as x:
             if x.status >= 500 or x.status == 429:
+                raise
+            if x.message == logins.NO_ANSWER:  # its server may still be starting
+                await _last(deps.sessions, e)
                 raise
             if x.status != 409:  # 409: connected before a restart
                 error = x.message

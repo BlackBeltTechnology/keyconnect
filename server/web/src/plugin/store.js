@@ -58,7 +58,7 @@ export function when(iso) {
   const d = new Date(iso), now = new Date();
   const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   if (d.toDateString() === now.toDateString()) return `Today ${hm}`;
-  if (now - d < 6 * 86400000) return `${d.toLocaleDateString("en", { weekday: "short" })} ${hm}`;
+  if (Math.abs(now - d) < 6 * 86400000) return `${d.toLocaleDateString("en", { weekday: "short" })} ${hm}`;
   return d.toLocaleDateString("en", { month: "short", day: "numeric" });
 }
 
@@ -87,7 +87,7 @@ const ACTION_WORDS = {
   "short_name.set": "Short name set", "short_name.remove": "Short name removed",
   "gate.refused": "Edit refused on LiteLLM's pages", "sharing.clamp": "Limit lowered by new bounds",
   "invite_link.create": "Invite link created", "invite_link.revoke": "Invite link revoked",
-  "invite_link.max_days": "Invite link maximum changed",
+  "invite_links.max_days": "Invite link maximum changed",
 };
 export const actionWords = (a) => ACTION_WORDS[a] || (a.charAt(0).toUpperCase() + a.slice(1)).replace(/[._]/g, " ").replace(/ refused$/, "");
 const KEY_WORDS = {
@@ -96,7 +96,11 @@ const KEY_WORDS = {
   sortKeys: "sorting the group admin may use:", spareOrder: "whose tokens are used first:", spareMovable: "members may use shared tokens before their own:",
   timeout: "whole answer", stream_timeout: "first byte", target: "points to", group_admin_of: "group admin of", max_uses: "people at most", home_group: "home group", status: "status", name: "name",
   limit_pct: "limit", admin_disabled: "paused by an admin", role: "role", ask_groups: "can ask in",
+  account_id: "account", giver: "from", receiver: "to", expires_at: "works until", ends_at: "ends",
 };
+/** A stored id as the name we have for it, a stored time as the usual date text. */
+const named = (v) => PEOPLE.find((p) => p.id === v)?.name || gname(v) || ACCOUNTS.find((a) => a.id === v)?.name
+  || (/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? when(v) : String(v));
 const show = (k, v) => {
   if (v == null) return "";
   if (k === "home_group" || k === "group_admin_of") return gname(v) || String(v);
@@ -108,13 +112,13 @@ const show = (k, v) => {
   if (k === "timeout" || k === "stream_timeout") return `${v} s`;
   if (["highestLimit", "defaultLimit", "biggestGift", "leftoverMargin", "limit_pct"].includes(k)) return `${v}%`;
   if (k === "caps") return Object.entries(v).map(([g, pct]) => `${g === "*" ? "every group" : gname(g) || "a deleted group"} ${pct}%`).join(", ") || "an even split";
-  if (typeof v === "object") return Array.isArray(v) ? v.join(", ") : Object.entries(v).map(([a, b]) => `${a} ${b}`).join(", ");
-  return String(v);
+  if (typeof v === "object") return Array.isArray(v) ? v.map(named).join(", ") : Object.entries(v).map(([a, b]) => `${named(a)} ${show(a, b)}`).join(", ");
+  return named(v);
 };
 function change(before, after) {
   if (!before && !after) return ["", ""];
   const keys = [...new Set([...Object.keys(before || {}), ...Object.keys(after || {})])]
-    .filter((k) => JSON.stringify((before || {})[k]) !== JSON.stringify((after || {})[k]) && !["outcome", "email"].includes(k));
+    .filter((k) => JSON.stringify((before || {})[k]) !== JSON.stringify((after || {})[k]) && !["outcome", "email", "gift_id"].includes(k));
   const side = (o) => keys.filter((k) => o && o[k] != null).map((k) => `${KEY_WORDS[k] || k.replaceAll("_", " ")} ${show(k, o[k])}`.trim()).join("; ");
   return [side(before), side(after)];
 }
@@ -126,6 +130,7 @@ function subject(r) {
   if (o.type === "provider") return PROVIDERS[o.id]?.name || o.id;
   if (o.type === "key") return "API key";
   if (o.type === "short_name") return o.id;
+  if (o.type === "gift") { const g = r.after || r.before || {}; return g.giver ? `${named(g.giver)} → ${named(g.receiver)}` : "a gift"; }
   if (o.type === "invite_link") return "Invite link";
   if (r.action === "gate.refused") return `${r.after?.method || ""} ${r.after?.path || ""}`.trim();
   return o.id || "";
@@ -229,7 +234,8 @@ const PAGES = { groups: [loadGroups, loadPeople], people: [loadPeople, loadGroup
 export async function load(tab = null) {
   const parts = tab ? PAGES[tab] || [] : [loadGroups, loadPeople, loadAccounts, loadKeys, loadModels, loadRequests, loadHealth, loadAudit];
   if (!tab) { await loadGroups(); await loadPeople(); }
-  const rest = tab ? parts : parts.slice(2);
+  const rest = tab ? parts : parts.slice(2, -1);
   const out = await Promise.allSettled(rest.map((f) => f()));
+  if (!tab) out.push(...await Promise.allSettled([loadAudit()])); // last: it names the people, groups and accounts loaded above
   return out.filter((r) => r.status === "rejected").map((r) => r.reason);
 }

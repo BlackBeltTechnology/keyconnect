@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 EPS = 1e-9
 DEFAULT_RESERVATION_PCT = 0.5
 DEFAULT_RESERVATION_BUDGET_SHARE = 0.005  # 0.5% of the weekly budget
+FREE_HOLD_USD = 1e-6
 ACTIVE_MS = 15 * 60 * 1000
 STALE_CAP_S = 2 * 3600
 WEEK_MS = 7 * 86400 * 1000
@@ -83,6 +84,7 @@ class Account:
     limit_pct: float | None = None
     leftovers: bool = False
     weekly_budget_usd: float = 0.0
+    price: tuple[float, float] | None = None  # $ per input and output token its owner entered (own server), else None
     parallel_limit: int = 0
     token_expires_ms: int = 0  # 0 = no expiry (API key)
     refresh_failures: int = 0
@@ -131,6 +133,18 @@ def estimate_pct(history_weighted_tokens: list[float], rate: float | None) -> fl
     if m is None or not rate:
         return DEFAULT_RESERVATION_PCT
     return m / rate
+
+
+def estimate_priced(
+    history_weighted_tokens: list[float], price: tuple[float, float], weekly_budget_usd: float
+) -> float:
+    """Reservation on an account with an entered price: the caller's usual tokens at that price, not what the model
+    cost them elsewhere (an unknown price is counted at the catalog's highest). Free still holds a trace, so an
+    account that gives others 0% stays closed to them."""
+    m = median(history_weighted_tokens[:20])
+    if not any(price):
+        return FREE_HOLD_USD
+    return m * (price[0] or price[1]) if m is not None else weekly_budget_usd * DEFAULT_RESERVATION_BUDGET_SHARE
 
 
 def estimate_usd(history_list_usd: list[float], weekly_budget_usd: float) -> float:

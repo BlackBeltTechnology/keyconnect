@@ -551,7 +551,10 @@ need LiteLLM's MCP registry, an internal touchpoint, for a rare tool shape.
 ### D26. Plugin implementation choices (stream B)
 - **Plugin session:** an opaque token in the `kc-plugin` cookie (host-only, `Path=/kc-plugin/`, HttpOnly,
   SameSite=Strict), stored hashed in redis-kc, bound to the gate session id and living no longer than it; the CSRF token
-  is an HMAC of it, returned once in the `plugin-auth` body. Writes are limited to 60 per admin per minute (bucket
+  is an HMAC of the gate session id with the server's session secret, returned in the `plugin-auth` body (first an HMAC
+  of the plugin token: a second tab replaced the cookie and the first tab's saves failed). As strong as before: another
+  site can neither read the body nor send the custom header, the token needs the claim exchange, and a new sign-in, another
+  person or another browser has another token; the website's token is derived from its session the same way. Writes are limited to 60 per admin per minute (bucket
   `plugin`).
 - **Rules compare token:** a hash of the stored rules (D6); a save or order reset over someone else's change gets 409.
   The clamp preview and the save use `sharing.clamp.plan_clamps` (D10).
@@ -826,6 +829,17 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
   with a full copy: the existing encrypted backup plus `.env`, the backup key and the setup folder. That already works and is only undocumented as a move.
 - **Not done:** attaching a database file to the image (it would carry secrets and a schema version), and re-applying the file to a running
   server (it would silently undo admins' changes).
+
+### D37. The price of an own server
+- **Why:** a model without a catalog price is counted at the catalog's highest price, so two requests to an own server used up a $100 budget. The
+  safety net stays; the person who connects the server says what it costs.
+- **Where asked:** generated providers with a required API base and no priced chat model of their prefix in the served catalog. Two form fields, so
+  every page, the app and `seed.yaml` have them. Stored with the credentials like the API base; `deployments.litellm_params` turns them into
+  LiteLLM's `input_cost_per_token` / `output_cost_per_token`, also when reconcile rebuilds a deployment.
+- **Counting:** the plugin reads the price from the chosen deployment. It wins over the catalog and over a cost the server reports, for every model
+  of the account. Cached tokens cost the input price. A reservation is the caller's usual tokens at this price, because their dollar history may
+  still hold estimates. LiteLLM keeps the price under the deployment's id; the plugin ignores those entries when it looks for the highest price.
+- **Not built:** changing the price later. No page edits an account's fields; disconnect and connect again.
 
 ### D35. People compares people, and "Who answers" shows a list
 - **User reports:** "Me" on People only led to "Switch to your group"; the spare order preview looked dead.
