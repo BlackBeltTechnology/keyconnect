@@ -167,8 +167,14 @@ test("a failed change keeps the row and says why", async () => {
 // moved from the old Sharing page: what members share, the gifts between them, the asks waiting
 test("members' accounts, gifts and asks are listed, without provider emails", async () => {
   await open("/group/accounts", GA);
-  expect(text()).toContain("Each owner decides in the desktop app how much others can use.");
+  expect(text()).toContain("Members set their limit in the desktop app.");
   expect(text()).toContain("Ben Okafor → Mei Tanaka");
   expect(text()).toContain("Bob Meyer → Ben Okafor");
   expect(text()).not.toMatch(/@northwind\.dev/); // no provider emails or credentials
+});
+
+test("accounts without an owner: a provider shared with all groups is listed, a group account only once", async () => {
+  await open("/group/accounts", GA); // the server lists both without an owner
+  expect(row("Company DeepSeek")?.textContent).toContain("shared with all groups");
+  expect(rows().filter((r) => r.textContent?.includes("Team Claude"))).toHaveLength(1);
 });

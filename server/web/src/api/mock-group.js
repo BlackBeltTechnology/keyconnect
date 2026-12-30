@@ -38,6 +38,8 @@ export function groupState(overrides = {}) {
       accounts: [
         { id: "a-1", label: "Claude Max 20x", provider: "claude", provider_name: "Claude", family: "anthropic", plan: "subscription_window", status: "active", sharing_enabled: true, limit_pct: 60,
           windows: [{ window: "5h", used_pct: 40, reset_at: at(90), known: true }, { window: "7d", used_pct: 32, reset_at: at(3000), known: true }], owner: person("u-ben", "Ben Okafor") },
+        { id: "a-3", label: "Company DeepSeek", provider: "deepseek", provider_name: "DeepSeek", family: "deepseek", plan: "metered", status: "active", sharing_enabled: true, limit_pct: null, windows: [], owner: null, managed_by: null, shared_all: true },
+        { id: "ga-1", label: "Team Claude", provider: "claude", provider_name: "Claude", family: "anthropic", plan: "subscription_window", status: "active", sharing_enabled: true, limit_pct: 100, windows: [], owner: null, managed_by: { user_id: "u-ana", name: "Ana Kovacs" }, shared_all: false },
         { id: "a-2", label: "Team OpenAI key", provider: "openai", provider_name: "OpenAI", family: "openai", plan: "metered", status: "paused", sharing_enabled: true, limit_pct: null, windows: [], owner: person("u-mei", "Mei Tanaka") },
       ],
       gifts: [{ giver: "Ben Okafor", receiver: "Mei Tanaka", account_label: "Claude Max 20x", amount: 20, unit: "pct", status: "active", ends_at: null }],

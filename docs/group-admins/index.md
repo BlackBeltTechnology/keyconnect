@@ -305,7 +305,7 @@ The page also lists the sort keys you may use.
 
 These are on **My group > Accounts**, below the group accounts. They are read-only.
 
-- **Members' accounts**: each owner decides in the desktop app how much others can use. Credentials and provider emails are never shown.
+- **Members' and shared accounts**: members set their limit in the desktop app. Accounts marked "shared with all groups" come from your realm admin. Credentials and provider emails are never shown.
 - **Gifts**: who gives whom how much, and how much is used.
 - **Asks**: who asked whom, and the status.
 

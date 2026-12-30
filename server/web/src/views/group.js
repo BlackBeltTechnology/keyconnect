@@ -119,12 +119,12 @@ export const accountsView = page(() => {
       ${rowMenu(a.label, [button({ label: "Rename", action: "ga-acct-rename", attrs }), button({ label: a.status === "paused" ? "Resume" : "Pause", action: "ga-acct-pause", attrs }), button({ label: "Disconnect", variant: "ghost-danger", action: "ga-acct-disconnect", attrs })])}</div>`; } },
   ], rows: g().accounts, empty: emptyState({ icon: "plug", title: "No group accounts", body: `Connect an API key or a subscription login that all of ${group} can use.` }) }) })}
   ${state.ui.gaError ? html`<p class="field-error mt-2" role="alert">${state.ui.gaError}</p>` : ""}
-  <div class="mt-4">${panel({ title: "Members' accounts", sub: "Each owner decides in the desktop app how much others can use.", flush: true, body: table({ caption: "Members' accounts", columns: [
-    { label: "Account", render: (a) => html`<div class="row">${providerMark(a.provider, a.provider_name)}<div class="cell-main"><span>${a.label}</span><small>${a.provider_name} · ${a.owner.name}</small></div></div>` },
+  <div class="mt-4">${panel({ title: "Members' and shared accounts", sub: "Members set their limit in the desktop app. Accounts shared with all groups come from your realm admin.", flush: true, body: table({ caption: "Members' accounts", columns: [
+    { label: "Account", render: (a) => html`<div class="row">${providerMark(a.provider, a.provider_name)}<div class="cell-main"><span>${a.label}</span><small>${a.provider_name} · ${a.owner ? a.owner.name : "shared with all groups"}</small></div></div>` },
     { label: "Status", filter: "choice", render: statusCell },
     { label: "Others stop at", filter: "number", value: (a) => a.limit_pct, render: (a) => (a.limit_pct == null ? html`<span class="muted">on / off</span>` : html`<span class="num">${a.limit_pct}%</span>`) },
     { label: "Limit windows", render: windowsCell },
-  ], rows: sharing.accounts, empty: emptyState({ title: "No accounts", body: `Nobody in ${group} has connected an account yet.` }) }) })}</div>
+  ], rows: sharing.accounts.filter((a) => a.owner || a.shared_all), empty: emptyState({ title: "No accounts", body: `Nobody in ${group} has connected an account yet.` }) }) })}</div>
   <div class="grid grid-2 mt-4">
     ${panel({ title: "Gifts", flush: true, body: sharing.gifts.length ? table({ caption: "Gifts", columns: [
       { label: "Gift", render: (x) => html`<div class="cell-main"><span>${x.giver} → ${x.receiver}</span><small>${x.account_label} · ${amount(x)} every week</small></div>` },
