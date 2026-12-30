@@ -154,12 +154,12 @@ async def refresh_generated(sessions: Sessions, map_dir: str | Path) -> int:
     return changed
 
 
-def accept_next_flag(config_file: str | Path) -> bool:
-    """`catalog.acceptNext: true` in the git-managed config file (missing file = false)."""
+def accept_next_flag(config_file: str | Path) -> bool | None:
+    """`catalog.acceptNext: true` in the git-managed config file; None without a file (another server may have it)."""
     try:
         data = yaml.safe_load(Path(config_file).read_text()) or {}
     except FileNotFoundError:
-        return False
+        return None
     return (data.get("catalog") or {}).get("acceptNext") is True
 
 
@@ -241,7 +241,7 @@ async def run_once(
         prev = from_json(last.payload) if last else None
         flag = accept_next_flag(config_file)
         used = (await s.get(Setting, ACCEPT_NEXT_USED)) is not None
-        if used and not flag:
+        if used and flag is False:
             await s.execute(delete(Setting).where(Setting.key == ACCEPT_NEXT_USED))
             used = False
         meta: dict[str, dict[str, Any]] = {}
@@ -252,7 +252,7 @@ async def run_once(
 
         try:
             sha, new = await download(MODELS_DEV_URL, MD_POLICY, normalise, fetch)
-            verdict = rules.validate(new, prev, accept_next=flag and not used)
+            verdict = rules.validate(new, prev, accept_next=flag is True and not used)
             if not verdict.accepted:
                 raise Rejected(verdict.reason, sha)
         except Rejected as e:
@@ -418,10 +418,10 @@ async def _hourly() -> None:
     while True:
         try:
             r = ledger_client.connect(cfg.redis_url)
+            await connect_form.mirror_base_hosts(r, cfg.config_file)  # not only the lock holder: it may have no file
             if await r.set(LOCK, me, nx=True, ex=int(INTERVAL_S) - 60):
                 new = await run_once(sessions, cfg.model_map_dir, cfg.config_file)
                 await refresh_generated(sessions, cfg.model_map_dir)
-                await connect_form.mirror_base_hosts(r, connect_form.allowed_base_hosts(cfg.config_file))
                 live = await sync_live(sessions)
                 if new:
                     await r.publish(Channel.MAP_VERSION, json.dumps({"kc_map_version": new}))
@@ -460,7 +460,7 @@ async def start() -> None:
     try:
         await refresh_generated(sessions, cfg.model_map_dir)
         r = ledger_client.connect(cfg.redis_url)
-        await connect_form.mirror_base_hosts(r, connect_form.allowed_base_hosts(cfg.config_file))
+        await connect_form.mirror_base_hosts(r, cfg.config_file)
         await r.aclose()
     except Exception:  # the hand-written providers stay connectable; the hourly run retries
         log.exception("generated provider definitions or base-host mirror failed at startup")

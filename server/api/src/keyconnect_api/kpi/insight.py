@@ -34,11 +34,12 @@ STATE_KEY = "kpi.model_insight"
 Fetch = Callable[..., Awaitable[httpx.Response]]
 
 
-def load_map(config_file: str | Path) -> dict[str, str]:
+def load_map(config_file: str | Path) -> dict[str, str] | None:
+    """`modelInsight.map` of the config file; None without a file (another server may have it: the stored map stays)."""
     try:
         data = yaml.safe_load(Path(config_file).read_text()) or {}
     except FileNotFoundError:
-        return {}
+        return None
     raw = (data.get("modelInsight") or {}).get("map") or {}
     return {str(k): str(v) for k, v in raw.items() if v}
 
@@ -108,7 +109,7 @@ async def run_once(
     sessions: async_sessionmaker[AsyncSession],
     now_ms: int,
     api_key: str | None,
-    mapping: dict[str, str],
+    mapping: dict[str, str] | None,
     fetch: Fetch = outbound.fetch,
 ) -> bool:
     """One daily-fetch check; True when a new copy replaced the cache."""
@@ -128,6 +129,10 @@ async def run_once(
     except (outbound.OutboundRefused, outbound.OutboundFailed, ValueError) as e:
         log.warning("model insight fetch failed, keeping the cached copy: %s", e)
         return False
+    if mapping is None:
+        async with sessions() as s:
+            q = select(ModelInsightMap.aa_id, ModelInsightMap.model_id).where(ModelInsightMap.model_id.is_not(None))
+            mapping = {a: str(m) for a, m in (await s.execute(q)).all()}
     ids = build_map([m["aa_id"] for m in models], mapping)
     at = datetime.fromtimestamp(now_ms / 1000, UTC)
     async with sessions() as s, s.begin():

@@ -156,6 +156,8 @@ def test_openrouter_rows_become_entries():
 
 def test_accept_next_flag(tmp_path):
     p = tmp_path / "c.yaml"
+    assert runtime.accept_next_flag(p) is None  # no file here: another server may have it
+    p.write_text("catalog: {}\n")
     assert runtime.accept_next_flag(p) is False
     p.write_text("catalog:\n  acceptNext: true\n")
     assert runtime.accept_next_flag(p) is True
@@ -212,6 +214,15 @@ async def test_accept_next_used_once_and_logged(sessions, map_dir, config, caplo
     config.write_text("catalog:\n  acceptNext: false\n")
     await runtime.run_once(sessions, map_dir, config, Upstream(models_dev(1000)))
     assert not await rows(sessions, Setting)
+
+
+async def test_accept_next_stays_spent_on_a_server_without_the_file(sessions, map_dir, config, tmp_path):
+    """A keyconnect-api without the config folder must not give the flag back to the one that has it."""
+    await runtime.run_once(sessions, map_dir, config, Upstream(models_dev(1000)))
+    config.write_text("catalog:\n  acceptNext: true\n")
+    assert await runtime.run_once(sessions, map_dir, config, Upstream(models_dev(800)))  # spends the flag
+    await runtime.run_once(sessions, map_dir, tmp_path / "none.yaml", Upstream(models_dev(800)))
+    assert await runtime.run_once(sessions, map_dir, config, Upstream(models_dev(600))) is None
 
 
 async def test_big_change_and_unchanged_download(sessions, map_dir, config):

@@ -3,7 +3,8 @@
 writes it to redis-kc `kc:cfg:compat`, where the LiteLLM plugin re-reads it every few seconds: a change applies
 without reconnecting accounts or restarting LiteLLM. Checked at start and every `INTERVAL_S` (file change or a
 flushed redis-kc). An invalid section is refused with an error log; the last mirrored settings stay in force
-(none mirrored yet: the plugin's defaults, compat on).
+(none mirrored yet: the plugin's defaults, compat on). A server without the config file never writes: another one may
+have it.
 """
 
 import asyncio
@@ -22,11 +23,8 @@ _state: dict[str, Any] = {}
 
 
 def load(config_file: str | Path) -> claude_code.Settings:
-    """`compat.claudeCode` of the config file; missing file or section = the defaults. ValueError when invalid."""
-    try:
-        data = yaml.safe_load(Path(config_file).read_text()) or {}
-    except FileNotFoundError:
-        return claude_code.Settings()
+    """`compat.claudeCode` of the config file; missing section = the defaults. ValueError when invalid."""
+    data = yaml.safe_load(Path(config_file).read_text()) or {}
     if not isinstance(data, dict):
         raise ValueError("config file is not a mapping")
     compat = data.get("compat") or {}
@@ -39,6 +37,8 @@ async def mirror(redis: Any, config_file: str | Path) -> bool:
     """Write the validated settings when they differ from redis-kc's copy. False when the section is invalid."""
     try:
         s = load(config_file)
+    except FileNotFoundError:
+        return True
     except (ValueError, yaml.YAMLError) as e:
         log.error("compat.claudeCode in %s refused, the last mirrored settings stay: %s", config_file, e)
         return False
