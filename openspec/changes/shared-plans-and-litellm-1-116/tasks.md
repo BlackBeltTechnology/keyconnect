@@ -25,6 +25,7 @@ Tests first in every group: seen red, then green. Tests of `test-plan.md` are fo
 
 - [x] 3.1 "Z.ai API" next to "Z.ai GLM Coding Plan", key without a plan refused (D3). Verify: test-plan 13, 14.
   Ran: 13 at L1 with a fake `read_usage`/`no_plan`. NOT run: 13 at L2 and 14, which need the usage code of group 2 merged.
+  At the merge: `connect_api_key` passes `usage` to `quota.first_reading`, else a plan connect asks the endpoint twice.
 - [x] 3.2 No-credit message (D4). Verify: test-plan 15.
   Ran: L1 `test_accounts_connect_refusals.py`; error texts taken from LiteLLM 1.109.1 against a local fake.
 - [x] 3.3 Unusable providers not offered, Heroku address required, sweep rule (D12). Verify: test-plan 25.

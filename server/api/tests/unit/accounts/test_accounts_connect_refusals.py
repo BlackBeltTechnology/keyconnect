@@ -2,6 +2,8 @@
 types"). Test-plan 13 (plan entry) and 15 (no credit). The error texts are what LiteLLM 1.109.1 answers: its OpenAI
 client keeps the provider's message and drops the code (OpenAI, Z.ai)."""
 
+import asyncio
+
 import pytest
 from keyconnect_api.accounts import logins, quota
 from keyconnect_api.db.models import Account
@@ -124,6 +126,16 @@ async def test_a_key_without_a_plan_is_pointed_to_zai_api(deps, fake_litellm, us
 async def test_any_other_usage_answer_leaves_it_to_the_key_check(deps, fake_litellm, usage, body):
     usage.body = body
     a = await _plan(deps)
+    assert a.deployment_id in fake_litellm.deployments
+
+
+async def test_a_slow_usage_endpoint_does_not_hold_up_the_connect(deps, fake_litellm, usage, monkeypatch):
+    async def slow(deps, definition, credential):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(quota, "read_usage", slow)
+    monkeypatch.setattr(logins, "PLAN_CHECK_S", 0.01)
+    a = await asyncio.wait_for(_plan(deps), 3)
     assert a.deployment_id in fake_litellm.deployments
 
 

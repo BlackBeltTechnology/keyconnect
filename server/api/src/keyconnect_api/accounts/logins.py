@@ -45,6 +45,7 @@ from . import (
 from .definitions import Definition
 from .service import Deps
 
+PLAN_CHECK_S = 10  # a slow usage endpoint does not hold up the connect
 GROUP_LIMIT_PCT = 100  # a group account's limit for its group (D24), settable down to 10%
 SHARED_PLANS = DOLLAR_PLANS | PERCENT_PLANS  # a per-group cap is a share of the weekly budget or of the limit windows
 log = logging.getLogger("keyconnect.accounts")
@@ -847,9 +848,13 @@ async def connect_api_key(
         raise _bad(str(e)) from e
     key = c.params.get("api_key", "")
     extra = {k: v for k, v in c.params.items() if k != "api_key"}
-    if not d.needs_weekly_budget:  # a plan's key (Z.ai): does it have a plan? A pay-per-use key would answer too
-        usage = await quota.read_usage(deps, d, key)
-        if usage is not None and quota.no_plan(d, usage):
+    usage: dict[str, Any] | None = None  # asked already: the first reading needs no second request ({}: no answer)
+    if not d.needs_weekly_budget:  # a plan's key (Z.ai): does it have a plan? A pay-per-use key would answer chats too
+        try:
+            usage = await asyncio.wait_for(quota.read_usage(deps, d, key), PLAN_CHECK_S) or {}
+        except TimeoutError:
+            usage = {}
+        if quota.no_plan(d, usage):
             raise _bad("This key has no GLM Coding Plan. Connect it as Z.ai API instead.")
     try:
         initial = await allowlist.initial(deps, d, key, c.endpoint, extra.get("api_base"))  # what the account allows

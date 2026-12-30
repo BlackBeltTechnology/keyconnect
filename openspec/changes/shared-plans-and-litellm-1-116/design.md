@@ -56,7 +56,7 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
   Anthropic's format, the API its own, and thinking would not survive. The plan is renamed "Z.ai GLM Coding Plan".
   The plan entry asks the usage endpoint first. Only an answer that names the missing "coding plan" (Z.ai: code 500 in
   the body) refuses with the pointer; anything else goes on to the normal key check, so a mistyped key keeps its message.
-  The first reading after the connect (D2) asks again. Connected accounts keep working for their owner. The same key may
+  The same call is the first reading. Connected accounts keep working for their owner. The same key may
   be connected in both entries; the release notes tell people with a pay-per-use key to add it as Z.ai API.
 - **D4 No credit.** Ordinary rate limits also speak of quota and billing (Google, Groq), and a busy provider must still
   connect. So: a 402; a 429 only with the code `insufficient_quota` or Z.ai's 1113; another 4xx whose text says
