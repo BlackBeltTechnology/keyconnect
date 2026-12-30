@@ -283,6 +283,18 @@ Order set by the user: look first, then this spec, then approval, then build; al
   (`ledger.client.publish` retries once); a second server without the settings folder gave the shared providers up (`seed.start`); 30-day pages with one
   busy person took 3.3 s, now 0.35 s (`queries.source` reads raw rows once); "System" and "Size" headings overlapped on Desktop app.
 
+## 13. Findings of the acceptance test
+
+- [x] 13.1 A keyconnect-api without the config file never overwrites `kc:cfg:base_hosts`, `kc:cfg:compat`, the used `catalog.acceptNext` or the
+  model insight map. Verify: L1 (four tests, each with a second instance without the file).
+- [x] 13.2 An entered address without a model list (404, a web page) or refusing the key is refused; LiteLLM down answers 503. Verify: L1.
+- [x] 13.3 "Last used" of API keys from the request events, one write per key and minute. Verify: L1 `test_kpi_consumer.py`, L2 on the stack.
+- [x] 13.4 Sign-up without a Username field, "Fill in every field."; older usernames keep working. Verify: L2 `test_sync_realm.py`, L3
+  `membership.spec.ts`, `signup-passkey.spec.ts`.
+- [x] 13.5 A wrong `seed.yaml` is the last log line and is shown by `deploy.sh`. Verify: L1 `test_seed.py`, `test_lifecycle.py`, a real failed `up`.
+- [x] 13.6 First admin of a seeded server chooses their group and is on People; an admin's drawer has no password or passkey action; a
+  double-clicked Create group is a 409. Verify: L1, L3 `plugin.spec.ts`.
+
 ## 7. Integration
 
 - [x] 7.1 Full L2 and conformance suites on slot 1, plus L3 for both UIs, the admin-mock suite against the built pages (8.11) and the few-click setup (8.12). Verify: green run, and slot 1 down with leftover containers cleaned (`ops/test-containers.sh --clean`).

@@ -578,7 +578,11 @@ Every setting the images and the edge read. The full keyconnect-api list is `doc
 Both live in the folder `KEYCONNECT_CONFIG_DIR` names (`config` in the examples). `seed.yaml` holds the settings of a
 new server and is read until the server has its first group ([Install](get-started/install.md#4-write-your-settings-optional)).
 `config.yaml` holds realm default sharing rules and model catalog settings that you keep in git; keyconnect-api reads
-it as long as the server runs.
+it as long as the server runs. To remove a setting, delete its line and keep the file. With several keyconnect-api
+servers, give each the folder; one without the file leaves the values of the others alone.
+
+A mistake in `seed.yaml` stops keyconnect-api before anything is set up. `deploy.sh up` then prints the file, the field
+and what is wrong; correct it and run `deploy.sh up` again.
 
 ### Mail and first admin
 
@@ -800,7 +804,7 @@ the command line.
 |---|---|---|---|
 | `check` | every module | a module or setup is invalid, a slot or setting fails, a `preflight` hook fails | nothing |
 | `plan` | start order | the setup is invalid | nothing |
-| `up` | 1. for each module: published ports free (unless the module's `status` says it already runs), then its `preflight` · 2. `up` hooks in start order · 3. every `status` healthy within `KEYCONNECT_DEPLOY_HEALTH_TIMEOUT` (600 s) · 4. `verify` | a preflight, an `up` hook (named), the health wait (each unhealthy module and its detail) or `verify` fails | before step 2: nothing. `verify` failing stops every module that provides `route-contract`. |
+| `up` | 1. for each module: published ports free (unless the module's `status` says it already runs), then its `preflight` · 2. `up` hooks in start order · 3. every `status` healthy within `KEYCONNECT_DEPLOY_HEALTH_TIMEOUT` (600 s) · 4. `verify` | a preflight, an `up` hook (named), the health wait (each unhealthy module, its detail and its last error lines) or `verify` fails | before step 2: nothing. `verify` failing stops every module that provides `route-contract`. |
 | `upgrade` | 1. cosign-verify every `signed_images` entry (`KEYCONNECT_COSIGN_IDENTITY`, `KEYCONNECT_COSIGN` or `cosign` on `PATH`, else the cosign container) · 2. every `backup` hook · 3. as `up` | a signature or a backup fails; no module has a `backup` hook and `--no-backup` was not given | before step 3: nothing |
 | `down` | reverse start order | a `down` hook fails | the modules before it are stopped |
 | `status` | start order | any module is unhealthy | nothing |

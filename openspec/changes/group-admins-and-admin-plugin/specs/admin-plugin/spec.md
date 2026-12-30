@@ -318,7 +318,8 @@ transport header or is set by KeyConnect or LiteLLM. A name SHALL be a header to
 
 ### Requirement: People page
 The People page SHALL list every KeyConnect member with name, email, home group, groups they can ask in, role, status,
-and key and account counts, searchable by name, email or group. It SHALL NOT list signed-up people without a group.
+and key and account counts, searchable by name, email or group. It SHALL list a realm admin without a group too, and
+SHALL NOT list other signed-up people without a group.
 
 #### Scenario: Someone without a group
 - **WHEN** a person signed up but was never placed in a group
@@ -326,7 +327,7 @@ and key and account counts, searchable by name, email or group. It SHALL NOT lis
 
 ### Requirement: Person drawer
 Opening a person SHALL show a drawer with their keys, accounts and gifts and the actions "Revoke all keys", "Pause all
-accounts", "Set a temporary password" and, for anyone but a realm admin, "Remove passkeys". After the first sign-in, names, emails and passwords SHALL be the person's own.
+accounts" and, for anyone but a realm admin, "Set a temporary password" and "Remove passkeys" (the API says who: `can_reset_sign_in`). After the first sign-in, names, emails and passwords SHALL be the person's own.
 
 #### Scenario: Stolen laptop
 - **WHEN** an admin opens Bob and selects "Revoke all keys"
@@ -389,7 +390,12 @@ account" when mail is configured, and the action SHALL be audited.
 
 ### Requirement: First run creates the first group
 When no group exists, the plugin's Groups page SHALL show only "Welcome to KeyConnect" with a group name and "Create
-group". Creating it SHALL make it the realm admin's home group and open People with "Add people" focused.
+group". Creating it SHALL make it the realm admin's home group and open People with "Add people" focused. When groups
+exist (a settings file) but nobody has a home group, it SHALL show the same page with "Your group" and "Join group".
+
+#### Scenario: Server set up from a settings file
+- **WHEN** the first realm admin opens the plugin, groups "design" and "platform" exist and nobody is in one, and they choose "platform"
+- **THEN** their home group is "platform", and People opens with them listed and "Add people" focused
 
 #### Scenario: Fresh install
 - **WHEN** the first realm admin opens the plugin on a fresh install and creates the group "team"

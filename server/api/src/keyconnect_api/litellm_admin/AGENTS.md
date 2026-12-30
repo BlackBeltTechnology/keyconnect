@@ -6,7 +6,7 @@ Only public management endpoints, never LiteLLM's database (spike 2.12).
 | File | Purpose |
 |---|---|
 | `__init__.py` | Package marker. |
-| `client.py` | `LiteLLM(base_url, master_key)`: reads (`key_info`, `list_keys`, `list_teams`, `list_models`, `list_users`) and logged writes (`delete_key` 600 s timeout; `write` -> one `litellm_write_log` row, field hashes incl. `model_info.kc_*`, no secrets); `key_hash`, `LiteLLMError`. |
+| `client.py` | `LiteLLM(base_url, master_key)`: reads (`key_info`, `list_keys`, `list_teams`, `list_models`, `list_users`) and logged writes (`delete_key` 600 s timeout; `write` -> one `litellm_write_log` row, field hashes incl. `model_info.kc_*`, no secrets); `key_hash`, `LiteLLMError`. Transport failure = `LiteLLMError` 503. |
 | `teams.py` | `ensure_team(session, ll, group, teams=None)`: one team per group id (`metadata.kc_group_id`, alias = name), found again before creating. |
 | `keys.py` | `create` (`sk-kc-` value checked free, verified after, rpm 120, parallel 8, `kc_user`), `revoke` (`/key/block` then Revoked; idempotent, unchanged on LiteLLM failure), `delete_revoked` (background `/key/delete`; 404 + deleted-key record = done), `suspend_user`, `move_user` (team move + unblock), `revoke_user`, `bust` (`kc:chan:keycache`). |
 | `seats.py` | Admin seats: `pick` (first 5 enabled admins by grant time), `sync_seats` (deletes before creates, never > 5, `proxy_admin`, logs refusals), `seated(session, user_id)` for the gate. |

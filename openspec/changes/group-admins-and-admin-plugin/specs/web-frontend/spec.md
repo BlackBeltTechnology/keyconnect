@@ -92,6 +92,14 @@ use short-lived signed URLs from this server under `/downloads/<version>/`.
 
 ## ADDED Requirements
 
+### Requirement: Last use of an API key
+"Last used" of an API key SHALL be the start of its latest request, at most one minute behind, taken from the recorded
+request events with at most one write per key and minute. A key without requests SHALL read "Never".
+
+#### Scenario: Key used
+- **WHEN** Ana sends a request with her key "laptop"
+- **THEN** API access shows today's time as "Last used" for "laptop"
+
 ### Requirement: Every table sorts and filters by column
 Every table in the web client and the plugin SHALL use one table component. A click on a heading SHALL sort by it; a funnel beside
 it SHALL filter that column by the kind of its values: text, a list to pick from, a number range or a time. Action columns have

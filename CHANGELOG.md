@@ -15,6 +15,13 @@
   `deploy.sh up` gives existing servers the new sign-up flow. A passkey sign-in no longer asks for the passkey twice.
   The offer comes at most once every 30 days, and passkeys get their name by themselves ("Chrome on macOS, ...").
 - feat(web): someone who signs up through an invite link lands on the **Desktop app** page.
+- feat(sign-in): signing up no longer asks for a username; people sign in with their email. Older usernames keep working
+  until the person's Keycloak profile is edited. `deploy.sh up` brings this to existing servers.
+- fix(api): a second keyconnect-api without the config folder no longer clears the allowed base hosts and other values
+  of `config.yaml`; an API base without a model list is refused; adding a provider while LiteLLM is down says "Try
+  again"; API keys show when they were last used; a double-clicked **Create group** no longer logs an error.
+- fix(deploy): a mistake in `seed.yaml` is the last log line, and `deploy.sh` prints the error of an unhealthy module.
+- fix(plugin): on a server set up from `seed.yaml`, the first admin chooses their group and is listed on People.
 - feat(seed): a new server can start from `config/seed.yaml`; `jobs settings-export` writes that file from a running
   server. New docs page "Move to a new server".
 - feat(web): metrics are Usage, Performance, Accounts and People; every table sorts and filters from its headings.

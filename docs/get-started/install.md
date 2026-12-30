@@ -97,7 +97,7 @@ A new server can start with your groups, their sharing limits, model short names
 2. For each shared provider, put only the API key in the file named by `keyFile`, in the same folder.
 3. Make the key files readable for the container user id 10001 (`sudo chown 10001 deepseek.key && chmod 400 deepseek.key`).
 
-The file is read at each start until the server has its first group. After that the admin site owns the values and changes to the file do nothing. A mistake stops the start. The keyconnect-api log names it (`docker compose -p keyconnect logs keyconnect-api`).
+The file is read at each start until the server has its first group. After that the admin site owns the values and changes to the file do nothing. A mistake stops the start: `deploy.sh up` prints the file and the wrong field. Correct it and run the command again.
 
 Coming from another server? See [Move to a new server](../operate/move-server.md).
 

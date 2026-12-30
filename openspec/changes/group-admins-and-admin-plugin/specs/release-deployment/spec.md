@@ -44,6 +44,14 @@ The gate SHALL use Keycloak's step-up level mapping: level 1 is one check (passk
 
 ## ADDED Requirements
 
+### Requirement: A failed start says why
+keyconnect-api refusing a wrong settings file SHALL log the mistakes as its last lines, with no traceback, and SHALL NOT
+start its reconcile before the file is read. `deploy.sh` SHALL print the last error lines of a module that does not become healthy.
+
+#### Scenario: Mistake in seed.yaml
+- **WHEN** an operator runs `deploy.sh up` with a sharing limit of 500 in `seed.yaml`
+- **THEN** the command fails and its output names the file and the field
+
 ### Requirement: Settings file seeds a new server
 A new server SHALL take its settings from `seed.yaml` in the setup's config folder (`KEYCONNECT_CONFIG_DIR`), so nobody sets it
 up by hand in the admin site. Without that file it SHALL use the default file in the image. The admin site and web client
@@ -51,7 +59,7 @@ SHALL have no page or button for it.
 
 #### Scenario: New server with a file
 - **WHEN** an operator writes groups "platform" and "design" with their rules in `seed.yaml` and runs `deploy.sh up` on a new server
-- **THEN** both groups exist with these rules before the first sign-in, and "Welcome to KeyConnect" is not shown
+- **THEN** both groups exist with these rules before the first sign-in, and "Welcome to KeyConnect" only asks the first admin which group is theirs
 
 #### Scenario: No file
 - **WHEN** an operator starts a new server without a `seed.yaml`

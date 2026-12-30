@@ -2,6 +2,19 @@
 
 ## ADDED Requirements
 
+### Requirement: Only the server with the config file writes its values
+A keyconnect-api without the config file (`KEYCONNECT_CONFIG_FILE`) SHALL NOT write any value the file holds
+(`connect.allowedBaseHosts`, `compat.claudeCode`, the used `catalog.acceptNext`, `modelInsight.map`): another replica may
+have the file. Where the file exists, a removed key SHALL take effect as its default.
+
+#### Scenario: Second server without the config folder
+- **WHEN** one keyconnect-api allows `fake-provider` as a base host and a second one starts without the file
+- **THEN** requests to that provider keep working
+
+#### Scenario: Setting removed
+- **WHEN** `connect.allowedBaseHosts` is removed from the file and that server restarts
+- **THEN** requests to that host are refused
+
 ### Requirement: Admin timeouts applied per request
 The gateway's pre-call hook SHALL drop a client-sent `timeout`, `stream_timeout` or `request_timeout` and set the
 request's timeouts from the model's connection settings in redis-kc `kc:cfg:model_settings` (re-read at most every
