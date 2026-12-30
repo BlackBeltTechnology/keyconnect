@@ -23,6 +23,7 @@ from typing import Any
 from keyconnect_plugin.events import AppEventType, Channel, publish_payload
 from keyconnect_plugin.ledger import client as ledger_client
 from sqlalchemy import delete, func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .. import audit
@@ -347,6 +348,12 @@ class MembershipService:
         if (await session.execute(q)).first() is not None:
             raise _conflict(f"A group named {name} already exists")
 
+    async def _commit_name(self, session: AsyncSession, name: str) -> None:
+        try:
+            await session.commit()
+        except IntegrityError:  # `uq_groups_live_name`: the same name at the same moment (a double click)
+            raise _conflict(f"A group named {name} already exists") from None
+
     async def _group_effects(self, group_id: str) -> None:
         try:
             async with self.sync.lock, self.sessions() as session:
@@ -372,7 +379,7 @@ class MembershipService:
                 group_id=gid,
                 after={"name": name},
             )
-            await session.commit()
+            await self._commit_name(session, name)
         await self._group_effects(gid)
         return gid
 
@@ -395,7 +402,7 @@ class MembershipService:
                 before={"name": before},
                 after={"name": name},
             )
-            await session.commit()
+            await self._commit_name(session, name)
         await self._group_effects(group_id)
 
     async def delete_group(self, actor: Actor, group_id: str) -> list[str]:

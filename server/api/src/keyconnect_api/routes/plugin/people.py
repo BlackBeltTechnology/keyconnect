@@ -80,13 +80,15 @@ def _person(u: User, ms: list[Membership], roles: list[str], names: dict[str, st
             key=lambda g: g["name"],
         ),
         "roles": sorted(ROLE_NAMES[r] for r in roles if r in ROLE_NAMES),
+        "can_reset_sign_in": store.ADMIN not in roles,  # temporary password, remove passkeys (theirs: on the server)
         "status": u.status,
     }
 
 
 @router.get("/people")
 async def list_people(who: pauth.Admin) -> list[dict]:
-    """Every KeyConnect member (a home or ask-only group); signed-up people without a group are not listed."""
+    """Every KeyConnect member (a home or ask-only group) and every realm admin, also one without a group yet (the
+    first admin of a seeded server); other signed-up people without a group are not listed."""
     async with runtime.get().db() as session:
         names = await _group_names(session)
         ms: dict[str, list[Membership]] = {}
@@ -111,10 +113,11 @@ async def list_people(who: pauth.Admin) -> list[dict]:
                 )
             ).all()
         )
-        users = (await session.execute(select(User).where(User.id.in_(list(ms))).order_by(User.display_name))).scalars()
+        listed = {*ms, *(uid for uid, rs in roles.items() if store.ADMIN in rs)}
+        users = (await session.execute(select(User).where(User.id.in_(listed)).order_by(User.display_name))).scalars()
         return [
             {
-                **_person(u, ms[u.id], roles.get(u.id, []), names),
+                **_person(u, ms.get(u.id, []), roles.get(u.id, []), names),
                 "keys": keys.get(u.id, 0),
                 "accounts": accts.get(u.id, 0),
             }

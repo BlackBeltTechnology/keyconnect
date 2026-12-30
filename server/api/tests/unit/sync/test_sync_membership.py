@@ -115,6 +115,20 @@ async def test_duplicate_group_name_refused(svc):
     assert e.value.status == 409
 
 
+async def test_double_clicked_create_group_is_one_group_and_a_409(svc, monkeypatch):
+    """Both clicks pass the name check before either is stored: the unique index answers, as the same 409."""
+
+    async def free(*_: object) -> None: ...
+
+    await svc.create_group(BEN, "data")
+    other = await svc.create_group(BEN, "research")
+    monkeypatch.setattr(svc, "_name_free", free)
+    for second in (svc.create_group(BEN, "data"), svc.rename_group(BEN, other, "data")):
+        with pytest.raises(KeyConnectError, match="A group named data already exists") as e:
+            await second
+        assert e.value.status == 409
+
+
 async def test_rename_keeps_the_team_members_and_keys(svc, people, fake_litellm, sessions):
     """Group renamed (membership): same members, keys and LiteLLM team."""
     await people.group("G1", "platform")

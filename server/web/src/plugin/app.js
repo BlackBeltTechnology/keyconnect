@@ -58,6 +58,14 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 const draft = () => S.grp.draft || (S.grp.draft = clone(RULES[S.grp.sel]));
 const forSave = (d) => ({ ...d, spareOrder: d.spareOrder || REALM_DEFAULT_ORDER });
 
+// A server set up from a file has groups but no people: the admin picks theirs instead of creating one.
+const pickFirst = () => GROUPS.length > 0 && PEOPLE.some((p) => p.id === ME.id) && !PEOPLE.some((p) => p.home);
+function firstPick() {
+  return html`<div class="first-run">${panel({ body: html`<div class="stack">
+    <div><h1>Welcome to KeyConnect</h1><p class="muted">One step before anyone can use it: choose your group. Then add people.</p></div>
+    ${field({ id: "fr-group", label: "Your group", hint: "You can change it later on the People page.", error: S.first?.err, control: html`<select class="select" id="fr-group">${GROUPS.map((g) => html`<option value="${g.id}">${g.name}</option>`)}</select>` })}
+    <div class="row">${button({ label: "Join group", variant: "primary", action: "firstJoin" })}</div></div>` })}</div>`;
+}
 function firstRun() {
   const f = S.first;
   return html`<div class="first-run">${panel({ body: html`<div class="stack">
@@ -69,6 +77,7 @@ function firstRun() {
 const DAY_CHOICES = [1, 7, 14, 30];
 function groupsPage() {
   if (!GROUPS.length) return firstRun();
+  if (pickFirst()) return firstPick();
   const name = S.grp.sel, d = draft(), saved = RULES[name];
   const dirty = JSON.stringify(d) !== JSON.stringify(saved);
   const members = PEOPLE.filter((p) => p.home === name);
@@ -157,6 +166,10 @@ const reloadAudit = () => { clearTimeout(auditTimer); auditTimer = setTimeout(as
 // ---------------------------------------------------------------- actions
 const NAME_RX = /^[a-z0-9][a-z0-9 -]{1,30}$/;
 onRender(mountAccounts());
+const firstDone = (group) => {
+  S.grp.sel = group; S.grp.draft = null; S.first = null; S.tab = "people"; history.replaceState(null, "", `${location.search}#people`); render();
+  document.querySelector('[data-action="addOpen"]')?.focus();
+};
 mount(view, {
   tab: (el) => { S.tab = el.dataset.value; if (el.dataset.group) { S.grp.sel = el.dataset.group; S.grp.draft = null; }
     history.replaceState(null, "", `${location.search}#${S.tab}`); render(); reload(S.tab).then(render);
@@ -169,9 +182,12 @@ mount(view, {
   firstCreate: async () => { const n = (document.getElementById("fr-name")?.value || S.first.name).trim().toLowerCase();
     if (!NAME_RX.test(n)) { S.first.err = "Use 2 to 31 letters, digits, spaces or dashes."; S.first.name = n; render(); document.getElementById("fr-name")?.focus(); return; }
     const r = await act(() => api.createGroup(n, true), null);
-    if (r?.error) { S.first.err = r.error; render(); return; }
-    S.grp.sel = n; S.grp.draft = null; S.first = null; S.tab = "people"; history.replaceState(null, "", `${location.search}#people`); render();
-    document.querySelector('[data-action="addOpen"]')?.focus(); },
+    if (r?.error) { S.first = { name: n, err: r.error }; render(); return; }
+    firstDone(n); },
+  firstJoin: async () => { const g = GROUPS.find((x) => x.id === document.getElementById("fr-group").value);
+    const r = await act(() => api.setHome(ME.id, g.id), null);
+    if (r?.error) { S.first = { name: "", err: r.error }; render(); return; }
+    firstDone(g.name); },
   grpNew: () => { S.grp.form = { mode: "new", name: "", err: "" }; openOverlay(grpForm); },
   grpRename: () => { S.grp.form = { mode: "rename", name: S.grp.sel, err: "" }; openOverlay(grpForm); },
   grpName: (el) => { S.grp.form.name = el.value.trim(); },
