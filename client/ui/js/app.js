@@ -761,7 +761,7 @@ const actions = {
       if (state.signin !== "waiting") return;
       state.signin = "idle"; state.signinAccount = null; state.other = null;
       state.screen = "accounts"; state.step = 0; await load();
-      if (first) return "Setup done. KeyConnect is in the menu bar.";
+      if (first) return `Setup done. KeyConnect is in the ${doc.dataset.look === "mac" ? "menu bar" : "system tray"}.`;
     }
     catch (e) { if (state.signin === "waiting") { state.signin = "idle"; state.signinAccount = null; state.setupError = String(e?.message || e); } }
   },

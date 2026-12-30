@@ -64,7 +64,7 @@ On the first start the app shows "Sign in to KeyConnect" with your server's name
 2. Click **Sign in**.
 3. Sign in in the browser that opens. A passkey works. See [Signing in with a passkey](../passkeys.md). If you are still signed in to the web workspace, the browser may not ask again.
 
-The app then shows "Setup done. KeyConnect is in the menu bar." and "Connected". While you sign in, it shows "Finish in your browser". Click **Cancel** to stop.
+The app then shows "Setup done. KeyConnect is in the menu bar." and "Connected" (on Windows and Linux: "in the system tray"). While you sign in, it shows "Finish in your browser". Click **Cancel** to stop.
 
 ### If the app asks for the address
 

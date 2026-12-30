@@ -1258,6 +1258,15 @@ const signsIn = (page: Page) => page.addInitScript((connected) => { (globalThis 
   return null;
 } }; }, CONNECTED);
 
+for (const [look, place] of [["mac", "menu bar"], ["win", "system tray"], ["gnome", "system tray"], ["plain", "system tray"]]) {
+  test(`first sign-in, ${look} look: setup done says ${place}`, async ({ page }) => {
+    await signsIn(page);
+    await open(page, fixtures(), { ...OFFER, placed: { look, translucent: false } });
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page.getByText(`Setup done. KeyConnect is in the ${place}.`)).toBeVisible();
+  });
+}
+
 test("first sign-in: the installer's server, one click to Connected", async ({ page }) => {
   await signsIn(page);
   await open(page, fixtures(), OFFER);
@@ -1271,7 +1280,7 @@ test("first sign-in: the installer's server, one click to Connected", async ({ p
   await expect(page.getByRole("heading", { name: "Finish in your browser" })).toBeVisible();
   await axeClean(page, "first sign-in, waiting");
   await expect(page.getByTestId("footer")).toHaveText("Connected · kc.example.com");
-  await expect(page.getByText("Setup done. KeyConnect is in the menu bar.")).toBeVisible();
+  await expect(page.getByText("Setup done. KeyConnect is in the system tray.")).toBeVisible();
   expect(await shell(page, "sign_in")).toEqual([{ fresh: false, address: "https://kc.example.com:8443" }]);
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByText("Someone asks you for tokens")).toBeVisible();

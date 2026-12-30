@@ -1,6 +1,8 @@
 # NSIS installer smoke (release-deployment "Installers per platform"): silent per-user install, Add/Remove Programs
 # entry branded "KeyConnect" with this version, the installed app passes the startup smoke (`--smoke`), silent
-# uninstall removes files and entry. With -Previous: the previous release's Setup.exe is installed first and this
+# uninstall removes files and entry. The installer runs from Downloads under the website's name
+# (`…@kc.example.com.exe`): the installed app finds that server on first start, and none with the plain release name
+# there instead; keyconnect:// opens the installed app. With -Previous: the previous release's Setup.exe is installed first and this
 # build upgrades it in place (one entry, new version). Usage:
 #   windows-nsis-smoke.ps1 -Setup <KeyConnect-Setup-<v>-<arch>.exe> -Version <v> [-Previous <older Setup.exe> -PreviousVersion <pv>]
 param(
@@ -37,12 +39,42 @@ function Smoke([string] $exe) {
   Write-Host "installed app startup smoke: OK"
 }
 
+# First start: the app says which server the installer's name carried. Nothing is clicked, so nothing is contacted.
+function Suggests([string] $exe, [string] $want) {
+  $out = Join-Path $env:TEMP "kc-suggests.log"
+  $prefix = "server address from the installer's name: "
+  $p = Start-Process $exe -PassThru -RedirectStandardOutput $out
+  $line = $null
+  for ($i = 0; $i -lt 90 -and -not $line; $i++) {
+    Start-Sleep 1
+    $line = Select-String -Path $out -Pattern "^$prefix" | Select-Object -First 1 -ExpandProperty Line
+    if ($p.HasExited) { break }
+  }
+  if (-not $p.HasExited) { $p.Kill($true); $p.WaitForExit() }
+  Get-Content $out
+  if ($line -ne "$prefix$want") { throw "first start: expected '$prefix$want', got '$line'" }
+  Write-Host "installer name check: OK ($want)"
+}
+
 if ($Previous) {
   $null = Install $Previous $PreviousVersion
   Write-Host "previous release $PreviousVersion installed; upgrading"
 }
-$app = Install $Setup $Version
+$downloads = Join-Path $env:USERPROFILE "Downloads"
+$null = New-Item -ItemType Directory -Force $downloads
+$named = Join-Path $downloads "$([IO.Path]::GetFileNameWithoutExtension($Setup))@kc.example.com.exe"
+Copy-Item $Setup $named
+$app = Install $named $Version
+$scheme = (Get-Item "HKCU:\Software\Classes\keyconnect\shell\open\command").GetValue("")
+if ($scheme -ne "`"$app`" `"%1`"") { throw "keyconnect:// runs '$scheme', not the installed app $app" }
+Write-Host "keyconnect:// -> $scheme"
 Smoke $app
+Suggests $app "kc.example.com"
+Remove-Item $named
+$plain = Join-Path $downloads (Split-Path $Setup -Leaf)
+Copy-Item $Setup $plain
+Suggests $app "none"
+Remove-Item $plain
 
 $e = (Entries)[0]
 $un = if ($e.QuietUninstallString) { $e.QuietUninstallString } else { "$($e.UninstallString) /S" }
