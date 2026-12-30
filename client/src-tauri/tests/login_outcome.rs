@@ -190,7 +190,7 @@ fn pages_escape_text_and_keep_the_keycloak_sign_in_page() {
     assert!(!p.contains("<script"));
     let signed_in = loopback::page(&Page::SignedIn);
     assert!(signed_in.contains("<title>Signed in · KeyConnect</title>"));
-    assert!(signed_in.contains("KeyConnect comes back on its own"));
+    assert!(signed_in.contains("Go back to KeyConnect"));
     let c = loopback::page(&Page::Connected {
         name: "Work",
         email: None,

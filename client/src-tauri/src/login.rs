@@ -153,18 +153,7 @@ async fn catch_redirect(
         redirect_url: redirect,
     };
     let finish = api.finish_login(&started.login_id, &body);
-    tokio::pin!(finish);
-    // The browser keeps waiting for the real outcome; past `page_wait` it is told the app shows it.
-    let result = match tokio::time::timeout(page_wait, &mut finish).await {
-        Ok(r) => {
-            held.answer(&outcome_page(&r)).await;
-            r
-        }
-        Err(_) => {
-            held.answer(&Page::Finishing).await;
-            finish.await
-        }
-    };
+    let result = held.answer_after(page_wait, finish, outcome_page).await;
     let status = result.map_err(ProviderLoginError::Api)?;
     serde_json::to_value(status)
         .map_err(|e| ProviderLoginError::Api(ApiError::Decode(e.to_string())))

@@ -53,6 +53,18 @@ pub fn http_client(timeout: Option<Duration>) -> reqwest::Client {
     b.build().expect("http client")
 }
 
+/// A failed request with all its causes (DNS, certificate, refused); without the address, which may hold those words.
+fn causes(e: reqwest::Error) -> ApiError {
+    let e = e.without_url();
+    let mut text = e.to_string();
+    let mut source = std::error::Error::source(&e);
+    while let Some(s) = source {
+        text.push_str(&format!(": {s}"));
+        source = s.source();
+    }
+    ApiError::Network(text)
+}
+
 pub struct Api {
     base: String,
     http: reqwest::Client,
@@ -158,15 +170,9 @@ impl Api {
             if let Some(b) = body {
                 req = req.json(b);
             }
-            let resp = req
-                .send()
-                .await
-                .map_err(|e| ApiError::Network(e.to_string()))?;
+            let resp = req.send().await.map_err(causes)?;
             let status = resp.status().as_u16();
-            let bytes = resp
-                .bytes()
-                .await
-                .map_err(|e| ApiError::Network(e.to_string()))?;
+            let bytes = resp.bytes().await.map_err(causes)?;
             match (status, &token) {
                 (401, Some(t)) if !renewed => {
                     // A 401 is not a sign-out: Keycloak decides (`SignedOut` only on `invalid_grant`), then the

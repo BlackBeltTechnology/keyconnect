@@ -95,22 +95,10 @@ fn other_desktops_keep_their_behaviour() {
 // while setup is not finished.
 #[test]
 fn popover_at_start() {
-    for (first_run, needs_setup) in [(true, true), (false, true), (false, false)] {
-        assert!(!open_at_start(
-            &["KeyConnect", "--background"],
-            first_run,
-            needs_setup
-        ));
-    }
-    assert!(open_at_start(&["KeyConnect"], true, true));
-    assert!(open_at_start(&["KeyConnect"], false, true));
-    assert!(!open_at_start(&["KeyConnect"], false, false));
+    assert!(open_at_start(&["KeyConnect"]));
+    assert!(!open_at_start(&["KeyConnect", "--background"]));
     // Only the exact flag counts.
-    assert!(open_at_start(
-        &["KeyConnect", "--background-x"],
-        false,
-        true
-    ));
+    assert!(open_at_start(&["KeyConnect", "--background-x"]));
 }
 
 // desktop-keep-login: the menu-bar icon counts as placed only with a size and away from the screen origin (the
