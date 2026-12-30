@@ -106,7 +106,7 @@ async def test_conversation_key_order(redis_kc, seed):
         await seed.account(redis_kc, a, "ben", "platform", [CLAUDE])
     P = {"prompt_cache_key": "P"}
     S = {"proxy_server_request": {"headers": {"X-Session-Id": "S"}}}
-    U = {"metadata": {"user_id": "U"}}
+    U = {"metadata": {"user_id": "U_session_1"}}
     for data, acct in ((P, "B"), (S, "C"), (U, "D")):
         await redis_kc.hset(keys.pin(key_hash="kh", conv_hash=convkey.conv_hash(data, "kh")), "account_id", acct)
     for data, want in (({**P, **S, **U}, "B"), ({**S, **U}, "C"), (U, "D")):

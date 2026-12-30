@@ -64,8 +64,8 @@ A generated definition's form SHALL be LiteLLM's own credential fields for the p
 - **WHEN** Ben connects SageMaker with an endpoint name and AWS keys
 - **THEN** the account allows exactly `sagemaker_chat/<endpoint>`
 
-### Requirement: Credential checked with one call
-Before an API-key account is created keyconnect-api SHALL check the credential with one LiteLLM `/health/test_connection` call (max 16 output tokens) on the cheapest catalog model of the provider or the SageMaker endpoint. An authentication, permission, bad request or unreachable answer refuses: "This doesn't look like a key for this provider." for one key, else "These details were not accepted by <provider>.". A rate limit, timeout or 5xx connects. No catalog model: no check, but an entered base URL SHALL answer `<base URL>/models`: a 401 or 403 refuses as above, and an address that answers without a model list (404, 405, a web page) refuses with "No model list at this address. Check the API base.". An empty list, a timeout or a 5xx connects. When neither call gives a verdict and nothing accepts a connection at the entered base URL, the connect SHALL be refused with "Nobody answers at this address. Check the API base."; for a provider of `seed.yaml` it is tried again, after the others. LiteLLM not answering SHALL be a 503 "Try again", nothing created.
+### Requirement: Credential checked before an account is created
+Before an API-key account is created keyconnect-api SHALL check the credential with a LiteLLM `/health/test_connection` call (max 16 output tokens) on the cheapest catalog chat model of the provider or the SageMaker endpoint. An authentication error or missing credit (402) SHALL end the check. After any other refusal up to 3 more chat models, spread over the price range, SHALL be asked, within 60 seconds in all, before the credential counts as refused. Each call SHALL carry a fresh `litellm_session_id`, which is not stored with the account. An authentication, permission, bad request or unreachable answer refuses: "This doesn't look like a key for this provider." for one key, else "These details were not accepted by <provider>.". A rate limit, timeout or 5xx as the first answer connects. No catalog model: no check, but an entered base URL SHALL answer `<base URL>/models`: a 401 or 403 refuses as above, and an address that answers without a model list (404, 405, a web page) refuses with "No model list at this address. Check the API base.". An empty list, a timeout or a 5xx connects. When neither call gives a verdict and nothing accepts a connection at the entered base URL, the connect SHALL be refused with "Nobody answers at this address. Check the API base."; for a provider of `seed.yaml` it is tried again, after the others. LiteLLM not answering SHALL be a 503 "Try again", nothing created.
 
 #### Scenario: Wrong key
 - **WHEN** the check answers an authentication error for a Groq key
@@ -90,6 +90,18 @@ Before an API-key account is created keyconnect-api SHALL check the credential w
 #### Scenario: LiteLLM down
 - **WHEN** Ben connects Groq while LiteLLM does not answer
 - **THEN** the answer is 503 "The gateway did not accept the account. Try again."
+
+#### Scenario: Provider that requires a session id
+- **WHEN** Ben connects a valid OpenCode Go key and OpenCode refuses requests without a session id
+- **THEN** the check is answered and the account connects
+
+#### Scenario: Cheapest model not in the plan
+- **WHEN** OpenCode answers "Model isn't included" for the first model and answers the second one
+- **THEN** the account connects
+
+#### Scenario: Own server with an embedding model
+- **WHEN** the cheapest model of the catalog is an embedding model
+- **THEN** it is not asked
 
 ### Requirement: User-entered provider endpoints
 An entered base URL SHALL be https with every resolved address public. http, loopback, link-local, RFC 1918 and single-label (compose service) hosts SHALL be refused unless the host, a `.suffix` or a CIDR is in `connect.allowedBaseHosts` of the git-managed config file. keyconnect-api checks at connect; the routing strategy SHALL re-resolve and re-check before each request to such a deployment (DNS rebinding) and refuse with 502.

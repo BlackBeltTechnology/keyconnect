@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.1 (2026-12-30)
+
+- fix(gateway): **OpenCode Go works.** KeyConnect and LiteLLM each worked out the conversation of a request and never
+  told each other, so providers that need one id per conversation refused every request. KeyConnect now settles it once
+  and hands it to LiteLLM, which sends it to OpenCode, Fireworks and ChatGPT by itself. People sharing an account never
+  share a session, and a client's own id stays on the server.
+- fix(gateway): the thinking level reaches providers whose LiteLLM parameter list lacks it, for example GLM and Kimi on
+  OpenCode Go. Such requests were refused, also with thinking off.
+- fix(accounts): the check of a pasted key asks a chat model, never an embedding model, and tries others before it
+  calls the key wrong. Good keys for OpenCode Go and own servers were refused.
+- fix(security): a request body can no longer set headers of the provider request (`extra_headers`,
+  `organization`, `provider_affinity_header`, `provider_specific_header`): on a shared account a member could pick the owner's
+  organization. HTTP headers of clients are forwarded as before.
+- fix(gateway): a follow-up by `previous_response_id` keeps its account and conversation on providers without a
+  Responses API; token counting looks at the same conversation as the request.
+- fix(pi): the pi package names pi's session on every request. Over Chat Completions pi sent none, so conversations that
+  start the same way counted as one. Update the package: `pi update`.
+- test: every provider that can be connected is checked in the built LiteLLM image before a release.
+- Known: Claude, MiniMax and Qwen models on OpenCode Go do not stream except in Claude Code's format, and Gemini 4 Argon
+  refuses pi's request for thinking summaries (both in LiteLLM). Models newer than LiteLLM's list are not offered.
+
 ## 0.5.0 (2026-12-30)
 
 - fix(desktop): a panel whose web process ended comes back by itself, at the latest when it is opened. The remembered

@@ -1287,3 +1287,29 @@ async def test_shared_sign_in_attributes_the_window_percent_to_the_group(gw, see
     reset = await gw.r.hget(keys.window(account_id="SL", window="5h"), "reset_ms")
     attr = await gw.r.hgetall(keys.attribution(account_id="SL", window="5h", reset_ms=reset))
     assert set(attr) == {"shared:platform"} and float(attr["shared:platform"]) > 0
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"extra_headers": {"openai-organization": "org-x"}},
+        {"provider_affinity_header": "openai-organization"},
+        {"organization": "org-x"},
+    ],
+)
+async def test_a_body_cannot_set_provider_headers(gw, body):
+    # on a shared account a member could otherwise pick the owner's organization
+    with pytest.raises(Exception) as e:
+        await gw.h.async_pre_call_hook(key(), None, {**request(), **body}, "aresponses")
+    assert e.value.code == "400" and next(iter(body)) in e.value.message
+
+
+async def test_only_a_client_sent_provider_specific_header_is_refused(gw):
+    field = {"custom_llm_provider": "anthropic", "extra_headers": {"anthropic-beta": "x"}}
+    data = {**request(), "provider_specific_header": field}  # LiteLLM's own, from Claude Code's headers
+    await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    data = {**request("req-2"), "provider_specific_header": field}
+    data["proxy_server_request"]["credential_fields"] = ("provider_specific_header",)
+    with pytest.raises(Exception) as e:
+        await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert e.value.code == "400"

@@ -58,7 +58,7 @@ class FakeLiteLLM:
         self.deployments: dict[str, dict[str, Any]] = {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.fail: dict[str, list[int]] = {}
-        self.health: dict[str, Any] = {"status": "success", "result": {}}  # `/health/test_connection` answer
+        self.health: Any = {"status": "success", "result": {}}  # `/health/test_connection` answer, or f(body)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -75,7 +75,7 @@ class FakeLiteLLM:
         elif path == "/model/delete":
             self.deployments.pop(body["id"], None)
         elif path == "/health/test_connection":
-            return httpx.Response(200, json=self.health)
+            return httpx.Response(200, json=self.health(body) if callable(self.health) else self.health)
         return httpx.Response(200, json={"ok": True})
 
     def paths(self) -> list[str]:

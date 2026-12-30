@@ -29,3 +29,4 @@
 - [ ] 5.1 Whole path by an agent on a fresh stack: register, download, install, sign in, passkey, pi package. Verify: report without open findings.
   Progress: two walks done (last on `3fb0c99e`): every step passes, all findings fixed and covered by tests. Open: one more walk
   on the released version.
+  At archive (2026-12-30): not done. The third walk, on the released version, never ran; the two walks above stand.

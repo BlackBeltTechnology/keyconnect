@@ -167,6 +167,18 @@ describe("behaves like the built-in clients", () => {
     assert.equal(posts()[0].body.prompt_cache_key, "sess-123");
   }));
 
+  it("every request names pi's session, in both dialects and with caching off", () => withEnv({}, async () => {
+    const m = await listed(fake.url);
+    for (const id of ["anthropic/claude-sonnet-4-5", "moonshotai/kimi-k2"]) {
+      for (const cacheRetention of ["short", "none"]) {
+        await drain(run(m[id], { sessionId: "0199-abc", cacheRetention }));
+        assert.equal(posts().at(-1)?.headers["session-id"], "0199-abc", `${id} ${cacheRetention}`);
+      }
+      await drain(run(m[id]));
+      assert.equal(posts().at(-1)?.headers["session-id"], undefined, id);
+    }
+  }));
+
   it("exactly one terminal event on success", () => withEnv({}, async () => {
     const m = await listed(fake.url);
     for (const id of ["anthropic/claude-sonnet-4-5", "moonshotai/kimi-k2"]) {

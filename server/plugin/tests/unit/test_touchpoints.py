@@ -17,6 +17,8 @@ from litellm.llms.anthropic.messages.adapters.transformation import LiteLLMAnthr
 from litellm.llms.base_llm.anthropic_messages.transformation import BaseAnthropicMessagesConfig
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import VertexGeminiConfig
+from litellm.proxy.hooks import responses_id_security
+from litellm.responses.utils import ResponsesAPIRequestUtils
 from litellm.router import CustomRoutingStrategyBase, Router
 
 TOUCHPOINTS = [
@@ -27,6 +29,8 @@ TOUCHPOINTS = [
     (CustomLogger, "log_post_api_call"),
     (AnthropicStreamParser, "chunk_parser"),
     (VertexGeminiConfig, "translate_developer_role_to_system_role"),
+    (responses_id_security, "decrypted_response_id"),
+    (ResponsesAPIRequestUtils, "decode_previous_response_id_to_original_previous_response_id"),
     (LiteLLMAnthropicMessagesAdapter, "translate_streaming_openai_chunk_to_anthropic_content_block"),
 ]
 

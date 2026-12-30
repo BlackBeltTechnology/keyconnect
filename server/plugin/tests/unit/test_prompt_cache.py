@@ -173,7 +173,7 @@ def test_no_cache_key_to_restore(kw):
 )
 def test_automatic_or_no_cache_providers_get_nothing(model):
     # Mistral has no prompt caching; DeepSeek, Kimi and OpenAI cache a stable prefix by themselves
-    assert pc.apply({"model": model, "messages": CHAT}, "acompletion", "conv-1") is None
+    assert pc.apply({"model": model, "messages": CHAT}, "acompletion") is None
 
 
 @pytest.mark.parametrize("clock", ["1", ""])

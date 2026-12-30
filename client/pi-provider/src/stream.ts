@@ -71,6 +71,9 @@ export function createStreamSimple(load: LoadCompat = loadCompat) {
       const inner = {
         ...options,
         apiKey: key,
+        // the conversation: pi's clients name it only sometimes (Chat Completions: never); without it KeyConnect goes by
+        // the first message, and providers such as OpenCode need one id per conversation
+        headers: options?.sessionId ? { "session-id": options.sessionId, ...options.headers } : options?.headers,
         onResponse: async (response: { status: number; headers?: Record<string, string> }, m: unknown) => {
           await options?.onResponse?.(response as any, m as any);
           last = { status: response.status, origin: response.headers?.[ORIGIN_HEADER] };

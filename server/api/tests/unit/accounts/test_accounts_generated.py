@@ -6,10 +6,11 @@ written by `keyconnect_plugin.providers.snapshot` with the network blocked) and 
 
 import ast
 import json
+import uuid
 from pathlib import Path
 
 import pytest
-from keyconnect_api.accounts import connect_form, definitions, generated, logins
+from keyconnect_api.accounts import connect_form, definitions, generated, keycheck, logins
 from keyconnect_api.catalog import served
 from keyconnect_api.db.models import Account, AccountCredential
 from keyconnect_api.errors import KeyConnectError
@@ -181,6 +182,11 @@ async def test_connect_generated_one_key_provider(stored, fake_litellm, catalog)
     probe = next(b for p, b in fake_litellm.calls if p == "/health/test_connection")
     assert probe["litellm_params"]["model"] == "groq/llama-3.1-8b-instant"  # the cheapest catalog model
     assert probe["litellm_params"]["max_tokens"] == 16 and probe["mode"] == "chat"
+    # OpenCode refuses a request without a conversation; the id is the check's own and not stored
+    assert uuid.UUID(probe["litellm_params"]["litellm_session_id"]).version is not None
+    await logins.connect_api_key(stored, "ben", "g-platform", "groq", {"api_key": "gsk-2"}, 20, None)
+    sessions = {b["litellm_params"]["litellm_session_id"] for p, b in fake_litellm.calls if p.endswith("connection")}
+    assert len(sessions) == 2
     body = fake_litellm.deployments[a.deployment_id]
     assert body["model_name"] == "groq/*" and body["litellm_params"] == {"model": "groq/*", "api_key": "gsk-1"}
     _, secret = await _cred(stored, a.id)
@@ -193,6 +199,67 @@ async def test_rejected_key_gets_the_existing_message(stored, fake_litellm, cata
         await logins.connect_api_key(stored, "ben", "g-platform", "groq", {"api_key": "gsk-bad"}, 20, None)
     assert e.value.status == 400 and "gsk-bad" not in str(e.value)
     assert not fake_litellm.deployments
+
+
+def _priced(fake_litellm, answers, rows):
+    """Catalog `rows` ({model: (mode, price)}); the check of model `m` answers `answers[m]` (an error; none: works)."""
+    install = {
+        f"groq/{m}": {"litellm_provider": "groq", "mode": mode, "input_cost_per_token": p}
+        for m, (mode, p) in rows.items()
+    }
+    served.install(install)
+    tried = []
+
+    def health(body):
+        m = body["litellm_params"]["model"].split("/", 1)[1]
+        tried.append(m)
+        err = answers.get(m, answers.get("*"))
+        return {"status": "error", "result": {"error": err}} if err else {"status": "success"}
+
+    fake_litellm.health = health
+    return tried
+
+
+GONE = "litellm.BadRequestError: GroqException - Model m isn't included in your plan"
+ROWS = {
+    "embed": ("embedding", 1e-9),
+    "a": ("chat", 1e-8),
+    "b": ("chat", 2e-8),
+    "c": ("chat", 3e-8),
+    "d": ("chat", 4e-8),
+    "e": ("responses", 5e-8),
+    "f": ("chat", 6e-8),
+    "g": ("chat", 7e-8),
+}
+
+
+@pytest.mark.parametrize(
+    ("answers", "tried", "connects"),
+    [
+        ({}, ["a"], True),  # never an embedding model
+        ({"a": GONE}, ["a", "c"], True),  # a model the plan lacks says nothing about the key
+        ({"*": GONE}, ["a", "c", "e", "g"], False),
+        ({"*": "litellm.AuthenticationError: GroqException 401"}, ["a"], False),
+        ({"*": "litellm.APIError: GroqException - Error code: 402 - no credit"}, ["a"], False),
+        ({"*": "litellm.RateLimitError: 429"}, ["a"], True),
+        # refused once: busy answers after it don't make the key good
+        ({"a": "litellm.APIError: 403", "*": "litellm.RateLimitError: 429"}, ["a", "c", "e", "g"], False),
+    ],
+)
+async def test_the_check_tries_other_chat_models(stored, fake_litellm, catalog, answers, tried, connects):
+    got = _priced(fake_litellm, answers, ROWS)
+    connect = logins.connect_api_key(stored, "ben", "g-platform", "groq", {"api_key": "gsk-1"}, 20, None)
+    if connects:
+        await connect
+    else:
+        with pytest.raises(KeyConnectError, match="doesn't look like a key"):
+            await connect
+    assert got == tried
+
+
+def test_without_a_chat_model_the_key_is_still_checked(catalog):
+    served.install({"groq/embed": {"litellm_provider": "groq", "mode": "embedding", "input_cost_per_token": 1e-9}})
+    assert keycheck.probe_models(GEN["groq"], ["groq/embed"]) == ["groq/embed"]
 
 
 async def test_busy_provider_does_not_block_the_connect(stored, fake_litellm, catalog):

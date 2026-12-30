@@ -17,6 +17,7 @@ Request context is process-local, keyed by `litellm_call_id` (one worker per con
 
 import asyncio
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -263,7 +264,9 @@ class KeyConnectHandler(CustomLogger):
         conv = await self._conversation(data, key_hash)
         # LiteLLM's response cache cannot be turned off at runtime: no cached answer served or stored (5.4)
         data["cache"] = {**(data.get("cache") or {}), "no-cache": True, "no-store": True}
+        _check_client_headers(data)
         _check_input(data)
+        _set_session(data, conv, key_hash)
         _drop_proxy_hops(data)
         _allow_code_assist_params(data)
         if "client_metadata" in data:  # LiteLLM's Responses path drops it; extra_body reaches the provider as is
@@ -314,7 +317,7 @@ class KeyConnectHandler(CustomLogger):
         if not prev:
             return
         try:
-            was = await self.r.get(keys.pin_response_group(response_id=str(prev)))
+            was = await self.r.get(keys.pin_response_group(response_id=_answer_id(prev)))
             caller = await state.load_caller(self.r, user_id) if was else None
         except Exception:
             return  # redis-kc down: LiteLLM's own check still applies
@@ -326,7 +329,7 @@ class KeyConnectHandler(CustomLogger):
         prev = data.get("previous_response_id")
         if prev:
             with contextlib.suppress(Exception):
-                known = await self.r.get(keys.pin_response(response_id=str(prev)))
+                known = await self.r.get(keys.pin_response(response_id=_answer_id(prev)))
                 if known:
                     return str(known)
         return convkey.conv_hash(data, key_hash)
@@ -633,8 +636,7 @@ class KeyConnectHandler(CustomLogger):
     # ------------------------------------------------------------------ Claude Code compat
     async def async_pre_call_deployment_hook(self, kwargs, call_type):
         """After the strategy chose a deployment, before the call: Claude Code compat, then prompt caching
-        (gateway-runtime "Prompt caching on every provider"; cache routing by the conversation key). Neither ever
-        blocks a request."""
+        (gateway-runtime "Prompt caching on every provider"). Neither ever blocks a request."""
         out, ctx = None, None
         try:
             ctx = self.ctx.get(_call_id_of(kwargs))
@@ -643,8 +645,7 @@ class KeyConnectHandler(CustomLogger):
         except Exception:
             log.warning("keyconnect: Claude Code compat skipped", exc_info=True)
         try:
-            conv = ctx.conv if ctx is not None else convkey.conv_hash(kwargs, "")
-            return prompt_cache.apply(out or kwargs, call_type, conv) or out
+            return prompt_cache.apply(out or kwargs, call_type) or out
         except Exception:
             log.warning("keyconnect: prompt caching skipped", exc_info=True)
             return out
@@ -1001,8 +1002,9 @@ class KeyConnectHandler(CustomLogger):
         if ctx.dialect is Dialect.RESPONSES and rid:
             ttl = keys.SPECS["pin_response"].ttl_s
             p = self.r.pipeline(transaction=False)
-            p.set(keys.pin_response(response_id=str(rid)), ctx.conv, ex=ttl)
-            p.set(keys.pin_response_group(response_id=str(rid)), ctx.group_id, ex=ttl)
+            answer = _answer_id(rid)
+            p.set(keys.pin_response(response_id=answer), ctx.conv, ex=ttl)
+            p.set(keys.pin_response_group(response_id=answer), ctx.group_id, ex=ttl)
             await p.execute()
         return ev
 
@@ -1138,12 +1140,91 @@ def estimate_cost(model: str, usage: dict[str, int]) -> float | None:
 PROXY_HOP_HEADERS = frozenset({"x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-real-ip"})
 
 
+def _answer_id(response_id: Any) -> str:
+    """The provider's own id of an answer, under which it is recorded and looked up. LiteLLM wraps ids once or twice,
+    and the hooks see an answer wrapped or not, by provider."""
+    from litellm.proxy.hooks.responses_id_security import decrypted_response_id
+    from litellm.responses.utils import ResponsesAPIRequestUtils
+
+    decode = ResponsesAPIRequestUtils.decode_previous_response_id_to_original_previous_response_id
+    return str(decode(decrypted_response_id(str(response_id))))
+
+
+def _set_session(data: dict[str, Any], conv: str, key_hash: str) -> None:
+    """gateway-runtime "LiteLLM gets the conversation id": LiteLLM hands `litellm_session_id` to the providers that
+    want one (`litellm_core_utils/provider_affinity.py`). It ignores an id marked as its own invention, so the mark
+    goes; the rest of the metadata is the client's on Chat Completions and stays."""
+    data["litellm_session_id"] = convkey.session_id(conv, key_hash)
+    for name in convkey.METADATA:
+        if isinstance(data.get(name), dict):
+            data[name].pop(convkey.GENERATED, None)
+
+
+# LiteLLM turns these body fields into headers of the provider request: on a shared account a member could pick the
+# owner's organization or account. A client's real headers are the way (D1: `x-*` and `anthropic-beta` are forwarded).
+HEADER_FIELDS = ("extra_headers", "provider_affinity_header", "organization")
+
+
+def _check_client_headers(data: dict[str, Any]) -> None:
+    sent = [name for name in HEADER_FIELDS if data.get(name)]
+    # LiteLLM fills `provider_specific_header` itself (Claude Code's headers) and notes whether the client had sent it
+    if "provider_specific_header" in ((data.get("proxy_server_request") or {}).get("credential_fields") or ()):
+        sent.append("provider_specific_header")
+    if sent:
+        msg = f"{sent[0]} is not allowed in a request body. Send the header with the request."
+        raise failure.refusal(400, "keyconnect_bad_request", msg)
+
+
 def _drop_proxy_hops(data: dict[str, Any]) -> None:
     """D1: the client's own headers reach the provider (LiteLLM `forward_client_headers_to_llm_api` forwards x-* and
     anthropic-beta); the X-Forwarded-* headers Caddy adds are KeyConnect's, not the client's: never forwarded."""
     h = data.get("headers")
     if isinstance(h, dict):
         data["headers"] = {k: v for k, v in h.items() if str(k).lower() not in PROXY_HOP_HEADERS}
+
+
+@functools.lru_cache(maxsize=4096)
+def _litellm_params_of(provider: str, model: str, responses: bool) -> frozenset[str] | None:
+    """The OpenAI params LiteLLM takes for a model, None when it can't say; `responses`: also over the provider's own
+    Responses API, which some have (xAI)."""
+    import litellm
+    from litellm.utils import ProviderConfigManager
+
+    try:
+        params = set(litellm.get_supported_openai_params(model, provider) or ())
+        if responses:
+            native = ProviderConfigManager.get_provider_responses_api_config(litellm.LlmProviders(provider), model)
+            params |= set(native.get_supported_openai_params(model) if native else ())
+    except Exception:
+        return None
+    return frozenset(params) or None
+
+
+def _asks_for_thinking(data: dict[str, Any]) -> bool:
+    """In any dialect; LiteLLM's bridges turn each of them into `reasoning_effort`."""
+    return any(data.get(k) for k in ("reasoning_effort", "reasoning", "thinking", "output_config"))
+
+
+def _fit_params(data: dict[str, Any]) -> None:
+    """Two fields every pi request has, for the providers outside the capability table. LiteLLM refuses the request
+    when its list for the model lacks one, although its own model map says the model thinks. The thinking level goes to
+    the provider, which knows; a cache key it has no use for is only a hint (the conversation id is sent anyway)."""
+    model, router = str(data.get("model") or ""), _router()
+    if router is None or "/" not in model:
+        return
+    responses = dialect_of(data) is Dialect.RESPONSES
+    for d in router.registry().deployments(model) or []:
+        params = d.get("litellm_params") or {}
+        provider, _, name = str(params.get("model") or "").partition("/")
+        name = name.replace("*", model.split("/", 1)[1])
+        known = _litellm_params_of(str(params.get("custom_llm_provider") or provider), name, responses)
+        if known is None:
+            continue
+        if "prompt_cache_key" not in known:
+            data.pop("prompt_cache_key", None)
+        allowed = list(data.get("allowed_openai_params") or [])
+        if "reasoning_effort" not in known and "reasoning_effort" not in allowed and _asks_for_thinking(data):
+            data["allowed_openai_params"] = [*allowed, "reasoning_effort"]
 
 
 def _allow_code_assist_params(data: dict[str, Any]) -> None:
@@ -1180,6 +1261,7 @@ def _check_input(data: dict[str, Any]) -> None:
     _check_gateway_mcp(data)
     family, dialect = _family_of(str(data.get("model") or "")), dialect_of(data)
     if family is None:
+        _fit_params(data)
         return
     try:
         capabilities.check(data, dialect, family)

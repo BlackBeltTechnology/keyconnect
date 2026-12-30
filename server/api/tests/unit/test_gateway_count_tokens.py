@@ -223,3 +223,18 @@ def test_provider_redirect_is_not_followed(client, world, monkeypatch):
     monkeypatch.setattr(ct, "transport", httpx.MockTransport(redirect))
     r = post(client)
     assert r.status_code == 503 and len(calls) == 1
+
+
+def test_tokens_are_counted_for_the_conversation_of_the_request(client, world, monkeypatch):
+    """Claude Code names its session in a header: the count looks at the account the conversation is pinned to."""
+    seen = []
+    real = ct.state.load
+
+    async def load(r, caller, model, deployments, kh, conv, now):
+        seen.append(conv)
+        return await real(r, caller, model, deployments, kh, conv, now)
+
+    monkeypatch.setattr(ct.state, "load", load)
+    session = {"x-claude-code-session-id": "5f0c1b9e-0000-4000-8000-000000000001"}
+    post(client, **session)
+    assert seen[0] == "74eaa5e6eb33380283e728b045d9a1e9"  # the pin of test_conversation_id.py

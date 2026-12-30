@@ -10,6 +10,8 @@ per entry in order; the last entry stays.
 `claude_code_only: true` reproduces Anthropic's live answer for a model served on a Claude subscription only to Claude
 Code: a `/v1/messages` request whose first system block (after a billing-header block) is not Claude Code's identity
 line gets 429 `rate_limit_error` "Error" with no `anthropic-ratelimit-unified-*` headers.
+`require_header: "x-opencode-session"` refuses a request without that header as OpenCode does (400 `MissingSessionID`);
+no other session header will do.
 GET /_requests returns every request received (path, headers, body), also to unknown paths (answered 404); POST
 /_reset clears rules and log.
 """
@@ -101,6 +103,9 @@ async def _apply(request: Request, dialect: str):
     if rule.get("claude_code_only") and dialect == "anthropic" and not _claude_code_first(body):
         error = {"type": "error", "error": {"type": "rate_limit_error", "message": "Error"}}
         return JSONResponse(error, 429, {"request-id": f"req_{uuid.uuid4().hex[:12]}"})
+    if rule.get("require_header") and not request.headers.get(rule["require_header"]):
+        error = {"type": "MissingSessionID", "message": f"{rule['require_header']} header is required"}
+        return JSONResponse({"type": "error", "error": error}, 400)
     if rule.get("fail_every"):  # every n-th request of the rule fails with 500 (perf mixes, e.g. 20 = 5%)
         rule["_n"] = rule.get("_n", 0) + 1
         if rule["_n"] % rule["fail_every"] == 0:

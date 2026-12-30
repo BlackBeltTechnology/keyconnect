@@ -1,15 +1,20 @@
-"""One cheap call to check a pasted credential (subscription-accounts "Every LiteLLM provider is connectable").
+"""Check of a pasted credential before the account is created (subscription-accounts "Credential checked before an
+account is created").
 
 LiteLLM's own `/health/test_connection` runs one completion (`max_tokens` 16) with the account's params on the
-cheapest model the account will allow (catalog, the endpoint's `/models` or the SageMaker endpoint); LiteLLM signs
-AWS / Vertex / Azure requests itself. An account with no model is not probed. An authentication, permission, bad
-request or unreachable-endpoint answer refuses the account; a rate limit, timeout or provider 5xx (and a gateway
-that can't run the test) lets it connect: the provider is busy, not the credential wrong. The answer text is
-never logged (it may echo the request). Without a verdict an entered `api_base` must at least answer (`NoAnswer`).
+cheapest chat model the account will allow (catalog, the endpoint's `/models` or the SageMaker endpoint); LiteLLM signs
+AWS / Vertex / Azure requests itself. An account with no model is not probed. An authentication error or missing credit
+refuses the account at once. Any other refusal may be about the model (not in the plan, no chat model): up to `TRIES`
+models over the price range are asked, in `TIMEOUT_S` together, before the account is refused. A rate limit, timeout or
+provider 5xx as the first answer (and a gateway that can't run the test) lets it connect: the provider is busy, not the
+credential wrong. The answer text is never logged (it may echo the request). Without a verdict an entered `api_base`
+must at least answer (`NoAnswer`).
 """
 
 import logging
 import re
+import time
+import uuid
 
 import httpx
 
@@ -21,10 +26,13 @@ from .service import Deps
 
 log = logging.getLogger("keyconnect.accounts")
 MAX_TOKENS = 16
+TRIES = 4
 TIMEOUT_S = 60.0
 TRANSIENT = re.compile(
     r"RateLimit|Timeout|ServiceUnavailable|InternalServerError|BadGateway|\b(429|500|502|503|504|529)\b", re.I
 )
+
+NOT_THE_MODEL = re.compile(r"AuthenticationError|\b(401|402)\b")  # the key or its credit: no other model helps
 
 
 class Rejected(Exception):
@@ -41,12 +49,16 @@ def _price(model_id: str) -> float:
     return float(v) if isinstance(v, int | float) else float("inf")
 
 
-def probe_model(d: Definition, models: list[str]) -> str | None:
-    """The LiteLLM model the check calls: the cheapest allowed model (None: no check)."""
-    if not models:
-        return None
-    bare = min(models, key=lambda i: (_price(i), i)).split("/", 1)[1]
-    return d.deployment.litellm_model.replace("*", bare)
+def _can_chat(model_id: str) -> bool:
+    return (served.lookup(model_id) or {}).get("mode") in (None, "chat", "responses")  # None: an own server's model
+
+
+def probe_models(d: Definition, models: list[str]) -> list[str]:
+    """The LiteLLM models the check may call: the cheapest allowed chat model, then others up to the dearest."""
+    ranked = sorted([m for m in models if _can_chat(m)] or models, key=lambda i: (_price(i), i))
+    last = len(ranked) - 1
+    picks = dict.fromkeys(n * last // (TRIES - 1) for n in range(TRIES)) if ranked else {}
+    return [d.deployment.litellm_model.replace("*", ranked[n].split("/", 1)[1]) for n in picks]
 
 
 async def check(deps: Deps, d: Definition, api_key: str, extra: dict[str, str], models: list[str]) -> None:
@@ -59,26 +71,41 @@ async def check(deps: Deps, d: Definition, api_key: str, extra: dict[str, str], 
 
 async def _accepted(deps: Deps, d: Definition, api_key: str, extra: dict[str, str], models: list[str]) -> bool:
     """True: the call worked; False: no verdict."""
-    model = probe_model(d, models)
-    if model is None:
+    probes = probe_models(d, models)
+    if not probes:
         log.info("credential check skipped for %s: no model", d.id)
         return False
     # without the price: outside a deployment LiteLLM would keep it for every account's model of this name
     extra = {k: v for k, v in extra.items() if k not in PRICE_PARAMS}
-    params = {**deployments.litellm_params(d, api_key, None, extra), "model": model, "max_tokens": MAX_TOKENS}
-    try:
-        r = await deps.litellm.call(
-            "POST", "/health/test_connection", {"litellm_params": params, "mode": "chat"}, timeout=TIMEOUT_S
-        )
-    except (LiteLLMError, httpx.HTTPError) as e:
-        log.warning("credential check for %s could not run (%s); connecting unchecked", d.id, type(e).__name__)
-        return False
-    if not isinstance(r, dict) or r.get("status") != "error":
-        return True
-    result = r.get("result")
-    err = str((result or {}).get("error") if isinstance(result, dict) else result)
-    if TRANSIENT.search(err):
-        log.warning("credential check for %s: provider busy; connecting unchecked", d.id)
-        return False
-    log.info("credential check for %s refused", d.id)
+    params = {**deployments.litellm_params(d, api_key, None, extra), "max_tokens": MAX_TOKENS}
+    deadline = time.monotonic() + TIMEOUT_S
+    refused = False  # once refused, a busy answer no longer means the key is fine
+    for model in probes:
+        left = deadline - time.monotonic()
+        if left < 1:
+            break
+        # some providers refuse a request without a conversation
+        probe = {**params, "model": model, "litellm_session_id": str(uuid.uuid4())}
+        try:
+            r = await deps.litellm.call(
+                "POST", "/health/test_connection", {"litellm_params": probe, "mode": "chat"}, timeout=left
+            )
+        except (LiteLLMError, httpx.HTTPError) as e:
+            if refused:
+                continue
+            log.warning("credential check for %s could not run (%s); connecting unchecked", d.id, type(e).__name__)
+            return False
+        if not isinstance(r, dict) or r.get("status") != "error":
+            return True
+        result = r.get("result")
+        err = str((result or {}).get("error") if isinstance(result, dict) else result)
+        if TRANSIENT.search(err) and refused:
+            continue
+        if TRANSIENT.search(err):
+            log.warning("credential check for %s: provider busy; connecting unchecked", d.id)
+            return False
+        log.info("credential check for %s refused on %s", d.id, model)
+        refused = True
+        if NOT_THE_MODEL.search(err):
+            break
     raise Rejected(d.name)
