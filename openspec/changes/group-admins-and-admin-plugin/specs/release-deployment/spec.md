@@ -131,7 +131,12 @@ key files to provide and without people, accounts, keys or usage.
 ### Requirement: Moving to new hardware is documented
 The docs site SHALL have a page "Move to a new server", linked from the README, with two ways: a full copy (backup, `.env`, backup key and
 setup folder; people keep their sign-in, keys and accounts) and settings only (`seed.yaml`), and a table of what each keeps.
+It SHALL also say what a new server on the operator's own Postgres needs: all three databases, the same `.env`, public URL and release or newer.
 
 #### Scenario: Full copy
 - **WHEN** an operator follows the full copy steps on new hardware with the same public URL
 - **THEN** people sign in with their existing passkeys and passwords, and API keys and connected accounts work unchanged
+
+#### Scenario: Own databases
+- **WHEN** an operator reads how to start a new server on databases that already hold a server's data
+- **THEN** the page says that the same `.env` is needed, that `seed.yaml` is ignored, and to stop the old server first

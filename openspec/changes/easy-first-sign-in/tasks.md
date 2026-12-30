@@ -6,13 +6,11 @@
 - [x] 2.2 App: first screen (D3). Verify: client UI tests in every theme.
 - [x] 2.3 The real Linux app in a container: installer from the site to "Connected", `.deb` and AppImage
   (`client/scripts/linux-first-run.sh <slot>`; also issue #3: token in gnome-keyring, and issue #4: panel top right).
-- [ ] 2.4 The real macOS app from a DMG with the address in its name finds the server. Done: the lookup itself on macOS, with a
-  real disk image and a quarantine record (`tests/origin.rs`); the package check with a stub app around that lookup. Open until
-  CI runs `_desktop-build.yml` (tick then): the package checks on the built apps of all six legs. Each puts the installer in
-  Downloads under the website's name and expects `server address from the installer's name: kc.example.com`, then `none`
-  under the plain name (`macos-dmg-checks.sh`: mount, copy the app out, start; `linux-package-smoke.sh`: AppImage and `.deb`,
-  proven locally on arm64; `windows-nsis-smoke.ps1`). `.deb` and NSIS also: `keyconnect://` opens the installed app. Not
-  covered by CI: a browser's quarantine record with the built app (only `tests/origin.rs`).
+- [x] 2.4 The real macOS app from a DMG with the address in its name finds the server. Verify: `tests/origin.rs` (real disk image and
+  quarantine record) and the package checks on the built apps of all six legs, green in release rehearsal 52684747828 (`2d710b1b`):
+  the installer in Downloads under the website's name gives `server address from the installer's name: kc.example.com`, the plain
+  name `none` (`macos-dmg-checks.sh`, `linux-package-smoke.sh`, `windows-nsis-smoke.ps1`). `.deb` and NSIS also: `keyconnect://`
+  opens the installed app. Not covered by CI: a browser's quarantine record with the built app (only `tests/origin.rs`).
 - [x] 2.5 `keyconnect://` reaches the AppImage (issue #3, packaging). Verify: `tests/appimage_links.rs`, `linux-package-smoke.sh`
   (`client/scripts/appimage-links.sh`) in a container.
 - [x] 3.1 Passkey offer after sign-up (D4). Verify: L3 on a real Keycloak with a virtual authenticator.
@@ -29,3 +27,5 @@
   `group-admin`, `plugin-built`, `linux-first-run.sh` (kills and stops the web process, locks the keychain) with .deb and AppImage. Windows
   is type-checked only, macOS compiled and not tried with a killed web process.
 - [ ] 5.1 Whole path by an agent on a fresh stack: register, download, install, sign in, passkey, pi package. Verify: report without open findings.
+  Progress: two walks done (last on `3fb0c99e`): every step passes, all findings fixed and covered by tests. Open: one more walk
+  on the released version.

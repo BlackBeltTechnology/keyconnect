@@ -12,31 +12,31 @@ const ALL: &[&str] = &["dmg", "exe", "zip", "AppImage", "deb"];
 fn every_installer_name_gives_the_address() {
     for (name, server) in [
         (
-            "KeyConnect-0.5.0-arm64@kc.example.com.dmg",
+            "KeyConnect-0.9.0-arm64@kc.example.com.dmg",
             "https://kc.example.com",
         ),
         (
-            "KeyConnect-Setup-0.5.0-x64@kc.example.com_8443.exe",
+            "KeyConnect-Setup-0.9.0-x64@kc.example.com_8443.exe",
             "https://kc.example.com:8443",
         ),
         (
-            "KeyConnect-0.5.0-x64-portable@kc.example.com.zip",
+            "KeyConnect-0.9.0-x64-portable@kc.example.com.zip",
             "https://kc.example.com",
         ),
         (
-            "KeyConnect-0.5.0-rc.1-arm64@KC.Example.com.AppImage",
+            "KeyConnect-0.9.0-rc.1-arm64@KC.Example.com.AppImage",
             "https://kc.example.com",
         ),
         (
-            "keyconnect_0.5.0_amd64@kc.example.com_8443.deb",
+            "keyconnect_0.9.0_amd64@kc.example.com_8443.deb",
             "https://kc.example.com:8443",
         ),
         (
-            "KeyConnect-0.5.0-x64@xn--bcher-kva.example.dmg",
+            "KeyConnect-0.9.0-x64@xn--bcher-kva.example.dmg",
             "https://xn--bcher-kva.example",
         ),
-        ("KeyConnect-0.5.0-x64@10.0.0.7.dmg", "https://10.0.0.7"),
-        ("KeyConnect-0.5.0-x64@kc_443.dmg", "https://kc"),
+        ("KeyConnect-0.9.0-x64@10.0.0.7.dmg", "https://10.0.0.7"),
+        ("KeyConnect-0.9.0-x64@kc_443.dmg", "https://kc"),
     ] {
         assert_eq!(from_name(name, ALL).as_deref(), Some(server), "{name}");
     }
@@ -49,13 +49,13 @@ fn a_numbered_browser_copy_counts() {
             ("kc.example.com", "https://kc.example.com"),
             ("kc.example.com_8443", "https://kc.example.com:8443"),
         ] {
-            let name = format!("KeyConnect-0.5.0-arm64@{address}{copy}.dmg");
+            let name = format!("KeyConnect-0.9.0-arm64@{address}{copy}.dmg");
             assert_eq!(from_name(&name, ALL).as_deref(), Some(server), "{name}");
         }
     }
     // A one-word host may end in a number itself.
     assert_eq!(
-        from_name("KeyConnect-0.5.0-arm64@kc-2.dmg", ALL).as_deref(),
+        from_name("KeyConnect-0.9.0-arm64@kc-2.dmg", ALL).as_deref(),
         Some("https://kc-2")
     );
 }
@@ -66,45 +66,45 @@ fn unusual_names_give_nothing() {
         "KeyConnect-9.9.9-x64@http,evil.exe",
         "KeyConnect-Setup-9.9.9-x64@http,evil.exe",
         "KeyConnect-Setup-9.9.9-x64@http_evil.exe",
-        "KeyConnect-0.5.0-arm64@kc.example.com,8443.dmg",
-        "KeyConnect-0.5.0-arm64.dmg",
-        "KeyConnect-0.5.0-arm64@.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com",
-        "KeyConnect-0.5.0-arm64@kc.example.com.pdf",
-        "KeyConnect-0.5.0-arm64@http:__kc.example.com.dmg",
-        "KeyConnect-0.5.0-arm64@http://kc.example.com.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com/login.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com\\login.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com:8443.dmg",
-        "KeyConnect-0.5.0-arm64@ana:pw@evil.example.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com@evil.example.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com%2eevil.example.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com?x=1.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com#x.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com_.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com_0.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com_+443.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com_99999.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com_84_43.dmg",
-        "KeyConnect-0.5.0-arm64@kc..example.com.dmg",
-        "KeyConnect-0.5.0-arm64@-kc.example.com.dmg",
-        "KeyConnect-0.5.0-arm64@kc example.com.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com (x).dmg",
-        "KeyConnect-0.5.0-arm64@kc.ex\u{430}mple.com.dmg", // Cyrillic a
-        "KeyConnect-0.5.0-arm64@kc.example.com\u{202e}moc.dmg",
-        "KeyConnect-0.5.0-arm64@0x7f.1.dmg",
-        "KeyConnect-0.5.0-arm64@2130706433.dmg",
-        "KeyConnect-0.5.0-arm64@[::1].dmg",
-        "KeyConnect-0.5.0-mips@kc.example.com.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com,8443.dmg",
+        "KeyConnect-0.9.0-arm64.dmg",
+        "KeyConnect-0.9.0-arm64@.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com",
+        "KeyConnect-0.9.0-arm64@kc.example.com.pdf",
+        "KeyConnect-0.9.0-arm64@http:__kc.example.com.dmg",
+        "KeyConnect-0.9.0-arm64@http://kc.example.com.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com/login.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com\\login.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com:8443.dmg",
+        "KeyConnect-0.9.0-arm64@ana:pw@evil.example.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com@evil.example.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com%2eevil.example.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com?x=1.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com#x.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com_.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com_0.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com_+443.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com_99999.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com_84_43.dmg",
+        "KeyConnect-0.9.0-arm64@kc..example.com.dmg",
+        "KeyConnect-0.9.0-arm64@-kc.example.com.dmg",
+        "KeyConnect-0.9.0-arm64@kc example.com.dmg",
+        "KeyConnect-0.9.0-arm64@kc.example.com (x).dmg",
+        "KeyConnect-0.9.0-arm64@kc.ex\u{430}mple.com.dmg", // Cyrillic a
+        "KeyConnect-0.9.0-arm64@kc.example.com\u{202e}moc.dmg",
+        "KeyConnect-0.9.0-arm64@0x7f.1.dmg",
+        "KeyConnect-0.9.0-arm64@2130706433.dmg",
+        "KeyConnect-0.9.0-arm64@[::1].dmg",
+        "KeyConnect-0.9.0-mips@kc.example.com.dmg",
         "KeyConnect--arm64@kc.example.com.dmg",
-        "KeyConnect-Setup-0.5.0-x64@kc.example.com.dmg",
-        "Invoice-0.5.0-arm64@kc.example.com.dmg",
+        "KeyConnect-Setup-0.9.0-x64@kc.example.com.dmg",
+        "Invoice-0.9.0-arm64@kc.example.com.dmg",
         "@",
         "",
     ] {
         assert_eq!(from_name(name, ALL), None, "{name}");
     }
-    let long = format!("KeyConnect-0.5.0-arm64@{}example.com.dmg", "a.".repeat(130));
+    let long = format!("KeyConnect-0.9.0-arm64@{}example.com.dmg", "a.".repeat(130));
     assert_eq!(from_name(&long, ALL), None);
 }
 
@@ -112,9 +112,9 @@ fn unusual_names_give_nothing() {
 #[test]
 fn other_platforms_installers_give_nothing() {
     let names = [
-        "KeyConnect-0.5.0-arm64@kc.example.com.dmg",
-        "KeyConnect-Setup-0.5.0-x64@kc.example.com.exe",
-        "KeyConnect-0.5.0-x64@kc.example.com.AppImage",
+        "KeyConnect-0.9.0-arm64@kc.example.com.dmg",
+        "KeyConnect-Setup-0.9.0-x64@kc.example.com.exe",
+        "KeyConnect-0.9.0-x64@kc.example.com.AppImage",
     ];
     let hits: Vec<_> = names
         .iter()
@@ -125,9 +125,9 @@ fn other_platforms_installers_give_nothing() {
 
 fn mine(host: &str) -> String {
     match FORMATS[0] {
-        "dmg" => format!("KeyConnect-0.5.0-arm64@{host}.dmg"),
-        "exe" => format!("KeyConnect-Setup-0.5.0-x64@{host}.exe"),
-        _ => format!("keyconnect_0.5.0_amd64@{host}.deb"),
+        "dmg" => format!("KeyConnect-0.9.0-arm64@{host}.dmg"),
+        "exe" => format!("KeyConnect-Setup-0.9.0-x64@{host}.exe"),
+        _ => format!("keyconnect_0.9.0_amd64@{host}.deb"),
     }
 }
 
@@ -175,11 +175,11 @@ fn hdiutil(images: &[String]) -> Vec<u8> {
 #[test]
 fn macos_disk_image_the_app_came_from() {
     let a = image(
-        "/tmp/downloads/KeyConnect-0.5.0-arm64@a.example.com.dmg",
+        "/tmp/downloads/KeyConnect-0.9.0-arm64@a.example.com.dmg",
         "/Volumes/KeyConnect",
     );
     let b = image(
-        "/tmp/downloads/KeyConnect-0.5.0-arm64@b.example.com_8443 (1).dmg",
+        "/tmp/downloads/KeyConnect-0.9.0-arm64@b.example.com_8443 (1).dmg",
         "/Volumes/KeyConnect 1",
     );
     let other = image("/tmp/Xcode.dmg", "/Volumes/Xcode");
@@ -218,17 +218,17 @@ fn macos_recorded_download() {
     }
     assert_eq!(
         from_download_url(
-            "https://kc.example.com:8443/downloads/0.5.0/KeyConnect-0.5.0-arm64.dmg?expires=1&sig=x\n"
+            "https://kc.example.com:8443/downloads/0.9.0/KeyConnect-0.9.0-arm64.dmg?expires=1&sig=x\n"
         )
         .as_deref(),
         Some("https://kc.example.com:8443")
     );
     for other in [
-        "https://github.com/acme/keyconnect/releases/download/v0.5.0/KeyConnect-0.5.0-arm64.dmg",
-        "https://files.example.com/downloads/KeyConnect-0.5.0-arm64.dmg",
-        "https://files.example.com/downloads/0.5.0/Other.dmg",
-        "http://kc.example.com/downloads/0.5.0/KeyConnect-0.5.0-arm64.dmg",
-        "https://ana:pw@kc.example.com/downloads/0.5.0/KeyConnect-0.5.0-arm64.dmg",
+        "https://github.com/acme/keyconnect/releases/download/v0.9.0/KeyConnect-0.9.0-arm64.dmg",
+        "https://files.example.com/downloads/KeyConnect-0.9.0-arm64.dmg",
+        "https://files.example.com/downloads/0.9.0/Other.dmg",
+        "http://kc.example.com/downloads/0.9.0/KeyConnect-0.9.0-arm64.dmg",
+        "https://ana:pw@kc.example.com/downloads/0.9.0/KeyConnect-0.9.0-arm64.dmg",
         "",
     ] {
         assert_eq!(from_download_url(other), None, "{other}");
@@ -299,7 +299,7 @@ fn macos_real_disk_image() {
     };
     run("/usr/bin/sqlite3", &[db.to_str().unwrap(), &format!(
         "create table LSQuarantineEvent (LSQuarantineEventIdentifier text, LSQuarantineDataURLString text); \
-         insert into LSQuarantineEvent values ('{id}', 'https://dl.example.com:8443/downloads/0.5.0/KeyConnect-0.5.0-arm64.dmg?expires=1&sig=x')"
+         insert into LSQuarantineEvent values ('{id}', 'https://dl.example.com:8443/downloads/0.9.0/KeyConnect-0.9.0-arm64.dmg?expires=1&sig=x')"
     )]);
     // Marked only once it runs ("ready"): macOS would ask the person before starting a quarantined program.
     let mut child = Command::new(&exe)

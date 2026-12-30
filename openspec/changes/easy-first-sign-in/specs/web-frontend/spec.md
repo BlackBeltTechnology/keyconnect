@@ -54,15 +54,16 @@ focus SHALL return to the menu button. While it is closed, Tab SHALL NOT reach i
 ## MODIFIED Requirements
 
 ### Requirement: Desktop app download page
-The Desktop app page SHALL preselect the visitor's operating system, offer a macOS, Windows and Linux switch, a "Download for <OS>" button with system requirements, and an "All downloads" table listing every installer of the current version (set in release-deployment) with file name, size and Download. The button SHALL offer the installer for the visitor's processor when the browser tells it; otherwise Apple silicon on macOS and x64 on Windows and Linux; and any file for that system when the server has no other. On Linux the other format SHALL be a second button, the `.deb` comes first when the browser names Debian or Ubuntu, and the Install step SHALL say in one line how to start the AppImage. Installer downloads on this page MUST use short-lived signed URLs from this server under `/downloads/<version>/`.
+The Desktop app page SHALL preselect the visitor's operating system, offer a macOS, Windows and Linux switch, a "Download for <OS>" button with system requirements. Every installer of the current version (set in release-deployment) and the server files SHALL sit below it in two closed sections, "All downloads" and "Server", with file name, size and Download, and no commands. The button SHALL offer the installer for the visitor's processor when the browser tells it; otherwise Apple silicon on macOS and x64 on Windows and Linux; and any file for that system when the server has no other. On Linux the other format SHALL be a second button, the `.deb` comes first when the browser names Debian or Ubuntu, and the Install step SHALL say in one line how to start the AppImage. Installer downloads on this page MUST use short-lived signed URLs from this server under `/downloads/<version>/`.
 
 #### Scenario: Windows visitor
 - **WHEN** a user on Windows x64 opens the Desktop app page
 - **THEN** Windows is preselected, "Download for Windows" downloads the x64 Setup.exe and a link offers the ARM64 Setup.exe
+- **AND** "All downloads" and "Server" are closed
 
 #### Scenario: Linux visitor
-- **WHEN** a user on x86_64 Linux opens the Desktop app page
-- **THEN** "Download for Linux" downloads the x86_64 AppImage and the page lists the .deb and arm64 files
+- **WHEN** a user on x86_64 Linux opens the Desktop app page and selects "See all Linux downloads"
+- **THEN** "Download for Linux" downloads the x86_64 AppImage, a second button downloads the .deb, and "All downloads" opens with the arm64 files too
 
 #### Scenario: Mac visitor
 - **WHEN** a user on macOS opens the Desktop app page (browsers report "Intel" on Apple silicon too)
@@ -73,8 +74,12 @@ The Desktop app page SHALL preselect the visitor's operating system, offer a mac
 - **THEN** the button downloads the ARM64 Setup.exe or the arm64 AppImage
 
 #### Scenario: Every installer listed
-- **WHEN** the user views "All downloads"
+- **WHEN** the user opens "All downloads"
 - **THEN** the table lists the macOS .dmg for arm64 and x64, the Windows Setup.exe and portable .zip for x64 and ARM64, and the AppImage and .deb for both x86_64 and arm64 (10 files)
+
+#### Scenario: System not recognized
+- **WHEN** no system can be preselected (a phone or ChromeOS)
+- **THEN** "All downloads" is open from the start
 
 #### Scenario: Signed download link
 - **WHEN** a signed-in user clicks Download for the 0.9.0 macOS .dmg

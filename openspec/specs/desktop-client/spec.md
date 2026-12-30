@@ -17,7 +17,7 @@ The app SHALL live in the menu bar (system tray on Windows and Linux) with no do
 - **THEN** the popover footer reads "Connected · keyconnect.example.com"
 
 ### Requirement: Popover look per platform
-The popover SHALL look native per platform. macOS: a native NSPopover (arrow at the menu-bar icon, system material, shadow, animation). Windows 11: a flyout at the tray icon, off the taskbar on any edge, rounded, Mica (Acrylic fallback), opaque on Windows 10, short slide. Ubuntu GNOME: a rounded panel with shadow top right under the top bar, closed by Escape and focus loss. The tray icon is the KeyConnect key. All themes MUST keep WCAG 2.2 AA.
+The popover SHALL look native per platform. macOS: a native NSPopover (arrow at the menu-bar icon, system material, shadow, animation). Windows 11: a flyout at the tray icon, off the taskbar on any edge, rounded, Mica (Acrylic fallback), opaque on Windows 10, short slide. Ubuntu GNOME: a rounded panel with shadow under the tray icon (centred on the pointer where the tray was clicked, on that pointer's monitor, just below the top bar and inside the work area; top right under the top bar when the pointer position is unknown), closed by Escape and focus loss. The tray icon is the KeyConnect key. All themes MUST keep WCAG 2.2 AA.
 
 #### Scenario: Arrow under the menu-bar icon
 - **WHEN** the user clicks the KeyConnect key icon in the macOS menu bar
@@ -32,24 +32,32 @@ The popover SHALL look native per platform. macOS: a native NSPopover (arrow at 
 - **THEN** the flyout opens at the tray icon just below the taskbar, inside the work area
 
 #### Scenario: GNOME panel from the tray menu
-- **WHEN** the user chooses Open KeyConnect in the tray menu on Ubuntu GNOME
-- **THEN** the panel opens at the top right under the top bar
+- **WHEN** the user chooses Open KeyConnect in the tray menu on Ubuntu GNOME with the KeyConnect icon in the middle of the top bar's right side
+- **THEN** the panel opens under the icon, just below the top bar, not at the opposite side of the screen
 - **AND** pressing Escape or clicking another window closes it
+
+#### Scenario: Icon near the screen edge
+- **WHEN** the KeyConnect icon is the rightmost tray icon and the panel is wider than the space to its right
+- **THEN** the panel is moved left so it stays fully inside the work area
+
+#### Scenario: Two monitors
+- **WHEN** the top bar with the tray is on the left of two monitors and the user opens the panel from it
+- **THEN** the panel opens on the left monitor under the icon, not on the other monitor
 
 #### Scenario: Wayland without XWayland
 - **WHEN** the GNOME session runs Wayland without XWayland
 - **THEN** the panel opens centred on the screen
 
 ### Requirement: Connection state in the footer
-The popover footer SHALL read "Connected · <host>" while the event stream is up, "Reconnecting · <host>" while the stream is down and the app polls, "Offline · <host>" when the server cannot be reached and "Signed out" when the app has no session.
+The popover footer SHALL read "Connected · <host>" while the app reached the server in the last 60 seconds, by the event stream or by a poll, "Reconnecting… · <host>" when neither worked for 60 seconds, and "Signed out" when the app has no session.
 
 #### Scenario: Stream down, polling works
 - **WHEN** the SSE stream to keyconnect.example.com is down and polling succeeds
-- **THEN** the footer reads "Reconnecting · keyconnect.example.com"
+- **THEN** the footer reads "Connected · keyconnect.example.com"
 
 #### Scenario: Server unreachable
-- **WHEN** neither the stream nor polling reaches keyconnect.example.com
-- **THEN** the footer reads "Offline · keyconnect.example.com"
+- **WHEN** neither the stream nor polling has reached keyconnect.example.com for 60 seconds
+- **THEN** the footer reads "Reconnecting… · keyconnect.example.com"
 
 ### Requirement: Tray menu
 Right-clicking the tray icon SHALL show a menu with: People asking you (with count), Ask for tokens…, Connect an account…, Open metrics, API access, Settings… and Quit KeyConnect. Open metrics and API access MUST open those pages of the web client in the browser. While the setup wizard or the sign-in screen shows, People asking you, Ask for tokens…, Connect an account… and Settings… MUST be disabled and MUST NOT leave it. Open metrics and API access MUST be enabled only when a server is stored.
@@ -87,26 +95,53 @@ Right-clicking the tray icon SHALL show a menu with: People asking you (with cou
 - **THEN** the popover opens on the setup wizard
 
 ### Requirement: Setup wizard
-On first run the app SHALL show a setup wizard with four steps: Server, Sign in, Notifications, Background. The server step accepts the server address from the website's "Open in app" link or a typed server address. Once the wizard was finished on this computer (Done on the Background step), the app MUST NOT show the Notifications and Background steps again, also after Sign out or a new sign-in; they stay in Settings. "Run setup again" in Settings MUST restart the wizard at step 1 with the stored server address filled in.
+On first run without an address from the installer's name the app SHALL show a setup wizard with two steps: Server, Sign in. The server step accepts the server address from the website's "Open in app" link or a typed server address; Connect on "Connect to <host>?" MUST start the sign-in without another click. A completed sign-in SHALL finish setup: the app opens on Accounts and asks nothing more. Notifications and Open at login keep their defaults and MUST stay reachable in Settings. "Run setup again" in Settings MUST restart the wizard at step 1 with the stored server address filled in. A typed address SHALL survive quitting the app before the first sign-in finishes; it only fills the field again. The Sign in step SHALL show the server.
 
 #### Scenario: Sign in step
 - **WHEN** the user clicks Sign in on step 2
 - **THEN** the company sign-in opens in the browser and the app shows "Finish in your browser" with a Cancel button
 
 #### Scenario: Finish setup
-- **WHEN** the user clicks Done on the Background step
-- **THEN** the popover opens on Accounts and the message "Setup done. KeyConnect is in the menu bar." appears
+- **WHEN** the first sign-in on this computer is complete
+- **THEN** the popover opens on Accounts with "Connected" in the footer and the message "Setup done. KeyConnect is in the menu bar." appears
+
+#### Scenario: Quit before the first sign-in
+- **WHEN** a user types `keyconnect.example.com`, clicks Continue, quits the app and starts it again
+- **THEN** the Server step shows the address
 
 #### Scenario: Run setup again
 - **WHEN** a user signed in to `https://keyconnect.example.com` clicks "Run setup again"
 - **THEN** the wizard opens on the Server step with `https://keyconnect.example.com` in the address field
 
 ### Requirement: Generic installer, server from the user
-The app SHALL contain no compiled server address, domain or group. It MUST get the server address from the website's "Open in app" link or from the address the user types once, and get group, accounts, models and rules from the server API.
+The app SHALL contain no compiled server address, domain or group. It MUST get the server address from the name of the installer the
+website offered, from the website's "Open in app" link or from the address the user types once, and get group, accounts, models and
+rules from the server API. An address from an installer's name SHALL only be a suggestion: https only, used only while the app knows no
+server, shown to the user before the browser opens, and never opening the browser by itself.
+
+#### Scenario: Installer from the website
+- **WHEN** Ana installs `KeyConnect-0.5.0-arm64@kc.example.com.dmg` and starts the app for the first time
+- **THEN** the app shows kc.example.com with "Sign in", and after the browser sign-in it is connected without an address being typed
+
+#### Scenario: Installer from GitHub
+- **WHEN** the installer's name carries no address
+- **THEN** the app asks for the server address
+
+#### Scenario: Hostile name
+- **WHEN** a file in Downloads is named `KeyConnect-9.9.9-x64@http,evil.exe` or names an address with a path or credentials
+- **THEN** the app ignores it and asks for the server address
 
 #### Scenario: Typed server address
 - **WHEN** the user types `keyconnect.example.com` on the Server step
 - **THEN** the app uses `https://keyconnect.example.com` for every server call
+
+#### Scenario: Another server than the installer's
+- **WHEN** the first screen shows kc.example.com and the user clicks "Other server"
+- **THEN** the app asks for the server address, and Back returns to kc.example.com
+
+#### Scenario: Nothing before the click
+- **WHEN** the app starts for the first time and finds an address in an installer's name
+- **THEN** it opens no browser and makes no request to that address until the user clicks Sign in
 
 ### Requirement: Typed server address rules
 A typed server address without a scheme SHALL get `https://`. An `http://` address MUST be refused. The port SHALL be kept, any path and trailing slash dropped and the host lowercased.
@@ -120,7 +155,7 @@ A typed server address without a scheme SHALL get `https://`. An `http://` addre
 - **THEN** the app refuses the address and does not contact it
 
 ### Requirement: Server discovery before sign-in
-Before sign-in the app SHALL read the public `/api/public/config` of the server (Keycloak issuer, client ids, `minAppVersion`, API version and feature flags) and use that issuer and the desktop client id for sign-in. The app MUST accept the config only if the issuer is `https://<same host>/auth/...`, the same origin as the server address, and MUST use only the features the server lists.
+Before sign-in the app SHALL read the public `/api/public/config` of the server (Keycloak issuer, client ids, `minAppVersion`, API version and feature flags) and use that issuer and the desktop client id for sign-in. The app MUST accept the config only if the issuer is `https://<same host>/auth/...`, the same origin as the server address, and MUST use only the features the server lists. When a server cannot be used, the app SHALL say why: address not found, no answer, certificate not trusted, no KeyConnect server there, another address, or the server's error.
 
 #### Scenario: Config read on connect
 - **WHEN** the user confirms `https://keyconnect.example.com`
@@ -132,10 +167,14 @@ Before sign-in the app SHALL read the public `/api/public/config` of the server 
 
 #### Scenario: Issuer on another host
 - **WHEN** `https://keyconnect.example.com/api/public/config` returns the issuer `https://login.other.example/auth/realms/keyconnect`
-- **THEN** the app refuses the config, starts no sign-in and shows that the server could not be used
+- **THEN** the app refuses the config, starts no sign-in and says that the server uses another address
+
+#### Scenario: Wrong address
+- **WHEN** the user types an address that does not exist, one of another website, or one with an untrusted certificate
+- **THEN** the app says "Address not found…", "There is no KeyConnect server at this address." or "This computer does not trust the server's certificate…"
 
 ### Requirement: Open in app link needs confirmation
-The app SHALL accept `keyconnect://open?server=<https address>` links and read only the server address from them. On the first use of a server the app MUST show that server's host name and ask the user to confirm before connecting; while an account is active this is the "Switch to <host>?" prompt ("Switching to another server"), not a second prompt. A server the app has signed in to SHALL be remembered as used, so a later link to it while no account is active connects without asking again. A link to a non-HTTPS address MUST be refused.
+The app SHALL accept `keyconnect://open?server=<https address>` links and read only the server address and the optional `who` code from them. On the first use of a server the app MUST show that server's host name and ask the user to confirm before connecting; while an account is active this is the "Switch to <host>?" prompt ("Switching to another server"), not a second prompt. A server the app has signed in to SHALL be remembered as used, so a later link to it while no account is active connects without asking again. A link to a non-HTTPS address MUST be refused. When the code belongs to another person than the active account on that server, the app SHALL say whose account is open and offer to switch to the other person's account, or to add it; it MUST NOT switch by itself.
 
 #### Scenario: First Open in app
 - **WHEN** the app receives `keyconnect://open?server=https://keyconnect.example.com` for a server it has never used
@@ -152,6 +191,14 @@ The app SHALL accept `keyconnect://open?server=<https address>` links and read o
 #### Scenario: Link while signed out with a remembered account
 - **WHEN** no account is active and the app receives a link to a server where "Ben Miller" is remembered with a valid sign-in
 - **THEN** the app switches to that account without a prompt; with several accounts there it lists them instead
+
+#### Scenario: The website is open for somebody else
+- **WHEN** Ben clicks "Open in app" on the website while the app is open for Nora on the same server and Ben has an account in the app
+- **THEN** the app shows "You're signed in as Nora Park here", "The website is open for Ben Miller.", "Stay as Nora" and "Switch to Ben"
+
+#### Scenario: Somebody without an account in the app
+- **WHEN** the link's person has no account in the app
+- **THEN** the app says "The website is open for someone else." and offers "Add account", which signs in on that server
 
 ### Requirement: Switching to another server
 The app SHALL use one account at a time. An "Open in app" link for another server while an account is active MUST ask "Switch to <host>?" with No and Switch and no setup step list. When one account on that server is remembered, the prompt shows it (name, server as small text) and Switch switches to it ("Switch between accounts"); with several, it lists them and tapping one switches; with none, Switch starts sign-in there as in "Add account". The current account stays active until that completes. On No nothing changes. A link for the active account's server changes nothing and opens the popover.
@@ -192,7 +239,15 @@ The app SHALL sign in as a public Keycloak client using authorization code with 
 - **THEN** the app sends exactly 1 refresh request and all 3 calls use the new access token
 
 ### Requirement: Device label at sign-in
-At sign-in the app SHALL send a device label, by default the computer name the OS shows to the user, which the user can edit in Settings. The server shows it in the web client's devices list. The label has 1 to 64 characters; an empty label falls back to the OS computer name. A Settings edit applies at the next sign-in. The Settings field is not in the mockup (exception to the mockup).
+At sign-in the app SHALL send a device label, by default the computer name the OS shows to the user, which the user can
+edit in Settings. The Settings field SHALL show the current label as its text (not as a greyed placeholder) on the normal
+field background, and SHALL save it 1 second after the user stops typing or when they leave the field. The server shows
+it in the web client's devices list. The label has 1 to 64 characters; an empty label falls back to the OS computer name.
+An edit applies at the next sign-in.
+
+#### Scenario: Default label shown as text
+- **WHEN** the user opens Settings on a computer named "Botond's MacBook Pro" and never changed the label
+- **THEN** the Device name field holds "Botond's MacBook Pro" as editable text, not as a placeholder
 
 #### Scenario: Default label
 - **WHEN** the app signs in on a computer named "work-laptop"
@@ -204,10 +259,10 @@ At sign-in the app SHALL send a device label, by default the computer name the O
 
 #### Scenario: Edit applies at next sign-in
 - **WHEN** the user renames the label to "desk" while signed in
-- **THEN** the devices list keeps the old label until the app signs in again, then shows "desk"
+- **THEN** "Saved" shows next to the field, and the devices list keeps the old label until the app signs in again, then shows "desk"
 
 ### Requirement: Token storage
-The app SHALL keep one refresh token per remembered account in the OS keychain and in no file. A token MUST only ever be sent to the server and issuer of its own account: The app's screens call the API with the active account's token only; a notification action ("Only the active account is live") uses its own account's token on that account's server; a revoke uses only the revoked account's own issuer. On Linux without a secret service, the app MUST keep tokens in memory only, ask the user to sign in at each start and show a notice that sign-in cannot be remembered on this computer; remembered accounts stay listed, each showing "Sign in".
+The app SHALL keep one refresh token per remembered account in the OS keychain and in no file. A token MUST only ever be sent to the server and issuer of its own account: The app's screens call the API with the active account's token only; a notification action ("Only the active account is live") uses its own account's token on that account's server; a revoke uses only the revoked account's own issuer. On Linux without a secret service, the app MUST keep tokens in memory only, ask the user to sign in at each start and show a notice that sign-in cannot be remembered on this computer; remembered accounts stay listed, each showing "Sign in". Keychain access MUST NOT be able to crash or stall a sign-in: on Linux it SHALL run outside the app's async workers, and a keychain write that fails SHALL end the sign-in signed in with the token kept in memory only and the same notice.
 
 #### Scenario: Linux without secret service
 - **WHEN** the AppImage starts on a Linux desktop with no secret service
@@ -220,6 +275,18 @@ The app SHALL keep one refresh token per remembered account in the OS keychain a
 #### Scenario: Linux accounts without secret service
 - **WHEN** the AppImage starts with two remembered accounts and no secret service
 - **THEN** both accounts are listed showing "Sign in" and no token is read from or written to disk
+
+#### Scenario: Sign-in on Ubuntu GNOME with gnome-keyring
+- **WHEN** a user of the `.deb` on Ubuntu 24.04 GNOME signs in through Firefox
+- **THEN** the app finishes signing in, the refresh token is stored in gnome-keyring, and `pending_revokes` holds no entry for this sign-in
+
+#### Scenario: Keychain write fails
+- **WHEN** the keychain refuses to store the token after a successful browser sign-in
+- **THEN** the app leaves "Finish in your browser", is signed in, and shows "Sign-in cannot be remembered on this computer. You will sign in at each start."
+
+#### Scenario: Keychain does not answer
+- **WHEN** the Linux keyring does not answer a write after a successful browser sign-in (an unlock prompt left open, a stalled secret service)
+- **THEN** within a minute the app leaves "Finish in your browser", is signed in with the token in memory only, and shows the same notice
 
 ### Requirement: Live notifications from the server
 The app SHALL receive server events over SSE at `/api/app/events` with its bearer token, resume with `Last-Event-ID` after a reconnect and receive undelivered events kept up to 14 days. While SSE is down the app MUST poll `/api/app/events?since=<last id>` every 60 seconds. When the server closes the stream because the session was revoked, the app MUST show the sign-in step.
@@ -237,18 +304,26 @@ The app SHALL receive server events over SSE at `/api/app/events` with its beare
 - **THEN** within 5 minutes the server closes the stream and the app shows the sign-in step
 
 ### Requirement: Stream heartbeat and resync
-The server SHALL send a heartbeat comment on `/api/app/events` every 30 seconds. After 90 seconds without any data the app MUST treat the stream as down, poll every 60 seconds and keep trying to reconnect. When the resume id is older than the kept events, the server SHALL send a `resync` event and the app MUST reload all its state.
+The server SHALL send a heartbeat comment on `/api/app/events` every 30 seconds. After 90 seconds without any data the app MUST treat the stream as down, poll every 60 seconds and keep trying to reconnect quietly, waiting 1 second after a drop and doubling the wait for each stream that ended within 60 seconds of opening, up to 60 seconds. The app MUST log each stream drop with its reason and duration, without tokens or payloads. When the resume id is older than the kept events, the server SHALL send a `resync` event and the app MUST reload all its state.
 
 #### Scenario: Silent stream
 - **WHEN** the stream stays open but no data arrives for 90 seconds
 - **THEN** the app starts polling `/api/app/events?since=<last id>` every 60 seconds and retries the stream
 
+#### Scenario: Stream closed at once
+- **WHEN** a proxy closes every stream right after it opens
+- **THEN** the app retries after 1, 2, 4 … seconds, at most every 60 seconds, and the footer stays "Connected" while polls succeed
+
 #### Scenario: Resume past retention
 - **WHEN** the app reconnects with `Last-Event-ID: 41` and event 41 is older than 14 days
 - **THEN** the server sends a `resync` event and the app reloads accounts, gifts, queue and asks
 
+#### Scenario: Stream behind a correctly configured edge
+- **WHEN** the app is signed in to a server whose edge passes the stream unbuffered and stays idle for 10 minutes
+- **THEN** the footer reads "Connected · <host>" the whole time
+
 ### Requirement: Your accounts
-Accounts SHALL list the user's own accounts, each with name, how it is shared in one line ("Only you", "Group 60%", "Ana 10%"), the percent left, a usage bar labelled You, Your gifts and Group with "Others stop at N%", and "New tokens in <time>". When the group can use it and gifts exist, the line joins both, for example "Group 60% · Ana 10%". An account whose login expired MUST show a "Sign in again" badge.
+Accounts SHALL list the user's own accounts, each with name, how it is shared in one line ("Only you", "Group 60%", "Ana 10%"), the percent left, a usage bar labelled You, Your gifts and Group with "Others stop at N%", and "New tokens in <time>". When the group can use it and gifts exist, the line joins both, for example "Group 60% · Ana 10%". An account whose login expired MUST show a "Signed out" badge and a "Sign in again" button (desktop-client "Sign in again from the account row") and MUST keep its last known percent left and window bars with their reset lines, dimmed, with "Last known <time> ago".
 
 #### Scenario: Shared account row
 - **WHEN** the user owns a Claude account shared with the group up to 60% that is 35% used
@@ -256,11 +331,21 @@ Accounts SHALL list the user's own accounts, each with name, how it is shared in
 
 #### Scenario: Expired login
 - **WHEN** an own account's login can no longer be refreshed
-- **THEN** its row shows the "Sign in again" badge instead of the sharing line
+- **THEN** its row shows the "Signed out" badge instead of the sharing line and a "Sign in again" button
+- **AND** the percent left and the window bars keep their last known values, dimmed, with "Last known 2 h ago" when the last usage was seen 2 hours ago
 
 #### Scenario: Usage unknown
 - **WHEN** an own shared account's usage snapshot is older than the freshness limit (quota)
 - **THEN** its row shows "Usage unknown, shared use paused"
+- **AND** the percent left and the bars keep the last known values (quota "Last known usage in the account views"), dimmed, with "Last known <time> ago"
+
+#### Scenario: Refresh failing keeps usage
+- **WHEN** an own account is in "refresh failing" and its weekly snapshot of 30% is 3 hours old
+- **THEN** its row shows "70% left" and the weekly bar, dimmed, with "Last known 3 h ago"
+
+#### Scenario: Reset passed since last seen
+- **WHEN** the last known 5-hour window's reset time has passed
+- **THEN** its line reads "5-hour · New tokens arrived" instead of a time
 
 #### Scenario: Shared and gifted
 - **WHEN** an own account is shared with the group up to 60% and gives Ana 10%
@@ -289,15 +374,18 @@ With no own accounts and no gifts received, Accounts SHALL show "Your queue" wit
 - **THEN** Accounts shows "No accounts yet." with "Ask for tokens" and "Connect"
 
 ### Requirement: Sharing controls per account
-Expanding an own account SHALL show "Let my group use it", a "Don't let others go over" slider in 5% steps with the live sentence "Others can use your tokens until N% are used. The other M% stay yours unless you give away what you won't use.", "Give away what I won't use", the gifts given with Stop, Disconnect and Save. Changes apply only on Save.
+Expanding an own account SHALL show "Let my group use it", a "Don't let others go over" slider in 5% steps with the live
+sentence "Others can use your tokens until N% are used. The other M% stay yours unless you give away what you won't
+use.", "Give away what I won't use", the gifts given with Stop, and Disconnect. Each change SHALL be saved on its own,
+with no Save button (desktop-client "Settings save as you change them").
 
 #### Scenario: Move the slider
 - **WHEN** the user moves the slider to 70%
 - **THEN** the sentence reads "Others can use your tokens until 70% are used. The other 30% stay yours unless you give away what you won't use."
 
 #### Scenario: Save
-- **WHEN** the user turns on "Let my group use it" at 60% and clicks Save
-- **THEN** the message "Saved. Others stop at 60% of <account>." appears
+- **WHEN** the user turns on "Let my group use it" with the slider at 60%
+- **THEN** the setting is saved without a Save button and "Saved" shows next to the switch
 
 #### Scenario: Stop a gift
 - **WHEN** the user clicks Stop next to "Ana · 10% every week"
@@ -330,19 +418,36 @@ The "Don't let others go over" slider SHALL range from the larger of 10% and the
 - **THEN** the row reads "Kenji gives you 10% every week"
 
 ### Requirement: Your queue
-"Your queue" SHALL show the order KeyConnect uses as numbered items: own accounts first, then gifts in approval order, with "Group's spare tokens" always last and not movable. The user MUST be able to move any other item up or down. A newly connected own account MUST be placed right after the last own account in the current order; a newly approved gift at the end of the gifts, marked New.
+"Your queue" SHALL show the order KeyConnect uses as numbered items: own accounts first, then gifts in approval order,
+then "Group's spare tokens". The user MUST be able to move any item up or down, including "Group's spare tokens" when the
+group allows it (share-requests "Members may move the spare tokens"); when it does not, "Group's spare tokens" stays last
+with no move buttons. Every move SHALL be saved at once, with no Save button. A newly connected own account MUST be
+placed right after the last own account in the current order; a newly approved gift just before "Group's spare tokens"
+when they are last, else at the end (share-requests "Your queue"), marked New.
 
 #### Scenario: Reorder
 - **WHEN** the user moves item 3 up
-- **THEN** it becomes number 2 and the server uses the new order for the next request
+- **THEN** it becomes number 2, the order is saved without a Save button, and the server uses it for the next request
+
+#### Scenario: Spare tokens moved first
+- **WHEN** the queue is "Own A, Gift from Ana, Group's spare tokens" in a group that allows moving them, and the user moves "Group's spare tokens" up twice
+- **THEN** the queue is "Group's spare tokens, Own A, Gift from Ana", and after the app is closed and opened again it is still in that order
+
+#### Scenario: Group does not allow moving the spare tokens
+- **WHEN** the realm admin turned off moving the spare tokens for the user's group
+- **THEN** "Group's spare tokens" is last and has no move buttons, and an order the user saved with it elsewhere is shown with it last
 
 #### Scenario: New gift placement
-- **WHEN** the queue is "Own A, Gift from Ana, Group's spare tokens" and a gift from Kenji is approved
-- **THEN** the queue becomes "Own A, Gift from Ana, Gift from Kenji (New), Group's spare tokens"
+- **WHEN** the queue is "Group's spare tokens, Own A, Gift from Ana" and a gift from Kenji is approved
+- **THEN** the queue becomes "Group's spare tokens, Own A, Gift from Ana, Gift from Kenji (New)"
 
 #### Scenario: New own account after a reorder
 - **WHEN** the queue is "Gift from Ana, Own A, Gift from Kenji, Group's spare tokens" and own account B is connected
 - **THEN** the queue becomes "Gift from Ana, Own A, Own B, Gift from Kenji, Group's spare tokens"
+
+#### Scenario: Move refused
+- **WHEN** the server refuses a move (for example the queue changed on another device)
+- **THEN** the app shows the server's order again and says "Your queue changed elsewhere. This is the current order."
 
 ### Requirement: Short queue text
 The queue SHALL carry no explanatory line; its numbers show the order (the old "When one runs out, KeyConnect moves to the next" text stays only as the card's tooltip). Each item SHALL be titled with the account name and carry a short subtitle: "Your account", "Gift from <first name>" plus " · until <weekday>" (or " · until <month day>" a week or more away) when the gift ends, and "<N> accounts" for the spare tokens. No usage text and no em-dashes.
@@ -360,11 +465,21 @@ An ended gift SHALL leave the queue by itself and the app MUST tell the user.
 - **THEN** it is removed from the queue and the message "<name>'s gift on <account> ended. It left your queue." appears
 
 ### Requirement: Ask someone for tokens
-The Asks tab SHALL start with "Ask someone in <group>": other people's accounts in the user's group that are shared or can take gifts, each titled with the account name, subtitled with the owner's first name, with an "Ask" button, or a badge with the reason it cannot be asked ("Signed out" while the owner needs to sign in again, "Asked for N%" while an ask is open). The section head SHALL carry "+ Ask", which opens the ask picker. With no such account the section shows "Nobody in <group> is sharing yet." and "+ Ask" is hidden. The list is not on the Accounts tab.
+The Asks tab SHALL start with "Ask someone in <group>": other people's accounts in the user's group that are shared or
+can take gifts, each titled with the account name, subtitled with the owner's first name, with an "Ask" button, or a
+badge with the reason it cannot be asked ("Signed out" while the owner needs to sign in again, "Asked for N%" while an
+ask is open). Accounts the user asked most recently SHALL come first, newest ask first; accounts never asked follow,
+most room left first. The ask picker SHALL use the same order. The section head SHALL carry "+ Ask", which opens the ask
+picker. With no such account the section shows "Nobody in <group> is sharing yet." and "+ Ask" is hidden. The list is
+not on the Accounts tab.
 
 #### Scenario: Send an ask
 - **WHEN** the user clicks Ask on Kenji's account, sets 20% for 1 week and clicks Send
-- **THEN** the message "Sent. Kenji gets a notification." appears and the row shows "Asked for 20%"
+- **THEN** the message "Sent. Kenji gets a notification." appears, the row shows "Asked for 20%" and moves to the top
+
+#### Scenario: Last asked first
+- **WHEN** the user asked Gabor's "Anthropic" yesterday and Robert's "Rob Claude Ceges" an hour ago, and never asked "Rob Claude Private", which has the most room left
+- **THEN** the list shows "Rob Claude Ceges", "Anthropic", then "Rob Claude Private"
 
 #### Scenario: Owner needs sign-in
 - **WHEN** the account owner's login has expired
@@ -481,7 +596,7 @@ When the room left under the account's limit is below 5%, the ask card SHALL dis
 - **THEN** the message "Connected as '<name>' (<email>). Not shared until you choose." appears (without the parenthesis when the provider returned no email or login)
 
 ### Requirement: Sign-in outcome in the browser
-The loopback listener SHALL hold the browser's redirect request open until `keyconnect-api` answered the redirect post, then answer with the real outcome: "Connected as '<name>'" with the account email, or "Not connected" with the server's message (same identity, denied, expired, refused, unreachable). The page SHALL use the KeyConnect card layout, follow the system theme and be self-contained (CSP, no script), with server text escaped. The Keycloak sign-in keeps "You're signed in".
+The loopback listener SHALL hold the browser's redirect request open until `keyconnect-api` answered the redirect post, then answer with the real outcome: "Connected as '<name>'" with the account email, or "Not connected" with the server's message (same identity, denied, expired, refused, unreachable). The page SHALL use the KeyConnect card layout, follow the system theme and be self-contained (CSP, no script), with server text escaped. The Keycloak sign-in SHALL say "You're signed in" and "Go back to KeyConnect" only once the app is signed in, else "Not signed in" with the reason.
 
 #### Scenario: Same identity in the browser
 - **WHEN** Ben signs in to the claude.ai account already connected as "Claude1"
@@ -494,6 +609,10 @@ The loopback listener SHALL hold the browser's redirect request open until `keyc
 #### Scenario: Slow server
 - **WHEN** the redirect post takes longer than 20 s
 - **THEN** the page says "Finishing in KeyConnect…" and the app shows the result when it arrives
+
+#### Scenario: Keycloak sign-in fails in the app
+- **WHEN** Keycloak returns to the app and the server then answers `/api/app/me` with an error
+- **THEN** the browser page says "Not signed in" with the text the app shows, never "You're signed in"
 
 ### Requirement: Sign-in outcome in the app
 The connect sheet SHALL show the outcome of every provider login (browser and device code): a refused or failed login shows "Not connected" with the server's message in the sheet until the user dismisses it (Back or Close), with a "Try again" action that starts the same login again; it MUST NOT close silently. A busy loopback port and a refused API key keep the form with the error.
@@ -555,18 +674,29 @@ The sheet SHALL always list every provider. When the user already has an account
 - **AND** a login that returns the same identity shows "This Claude account (<email>) is already connected as 'Claude'."
 
 ### Requirement: Account card name
-Each own account card SHALL show the account name as its title, under it the provider with its plan and the provider email ("Claude · Max · ben@example.com") with the provider's initial as logo, and a rename button ("Rename <name>") that turns the title into a text box: Enter or Save saves, Escape cancels without hiding the popover, a refusal keeps the box open with the server's message. Other people's accounts SHALL show the provider under the name, never the email.
+Each own account card SHALL show the account name as its title, under it the provider with its plan and the provider
+email ("Claude · Max · ben@example.com") with the provider's initial as logo, and a rename button ("Rename <name>") that
+turns the title into a text box: Enter or leaving the box saves, Escape cancels without hiding the popover, a refusal
+keeps the box open with the server's message. There is no Save button. Other people's accounts SHALL show the provider
+under the name, never the email.
 
 #### Scenario: Inline rename
 - **WHEN** Ben clicks "Rename Work", types " Home " and presses Enter
-- **THEN** the account is renamed "Home" and the app shows "Renamed to Home"
+- **THEN** the account is renamed "Home" and "Saved" shows next to the name
+
+#### Scenario: Rename saved on leaving the box
+- **WHEN** Ben types "Home" in the rename box and clicks elsewhere in the popover
+- **THEN** the account is renamed "Home"
 
 ### Requirement: Plan fee in the account settings
-The expanded card of a subscription account SHALL offer "Plan fee per month (optional)". When the fee comes from the plan the field is empty, its placeholder is the detected price and its hint "From your <plan> plan. Enter what you pay if it differs."; an owner's fee shows with "Set by you. Clear it to use the plan's price.". Save sends it; clearing it returns to the plan's price.
+The expanded card of a subscription account SHALL offer "Plan fee per month (optional)". When the fee comes from the plan
+the field is empty, its placeholder is the detected price and its hint "From your <plan> plan. Enter what you pay if it
+differs."; an owner's fee shows with "Set by you. Clear it to use the plan's price.". The fee SHALL be saved when the user
+leaves the field or presses Enter; clearing it returns to the plan's price.
 
 #### Scenario: Plan fee
-- **WHEN** Ben's Claude Max card shows the plan fee placeholder 100.00 and he saves 80
-- **THEN** the fee is $80 and Metrics show "for $80.00 fee"
+- **WHEN** Ben's Claude Max card shows the plan fee placeholder 100.00, he types 80 and leaves the field
+- **THEN** the fee is $80, "Saved" shows next to the field, and Metrics show "for $80.00 fee"
 
 ### Requirement: Weekly budget and fee values
 The weekly budget SHALL be whole dollars from $1 to $100,000; an empty, 0, negative, fractional or larger value MUST be refused. The plan fee (account settings only) SHALL be $0 to $100,000 with cents allowed, or empty for the plan's price.
@@ -727,22 +857,27 @@ After a successful sign-in the app SHALL remember the account's server, Keycloak
 - **THEN** it shows no setup or sign-in step; the footer shows the connection state and the app reconnects when the server returns
 
 #### Scenario: Setup not finished before quitting
-- **WHEN** a user signed in on step 2 of the setup wizard and quit before Done
-- **THEN** at the next start the app is signed in and the wizard continues at the Notifications step, not at Sign in
+- **WHEN** a user of an older version signed in, quit before Done on the Background step, and starts this version
+- **THEN** the app is signed in and shows Accounts, without a setup step
 
 ### Requirement: When the app asks to sign in again
-At start, or later for the active account, the app SHALL ask to sign in again only when no session is stored for that account, its stored session cannot be read from the keychain, the server refuses the session's refresh, or the server ends the session (signed out elsewhere or revoked); a refusal during a switch follows "A failed switch keeps the current account". In each case it keeps the account in the list showing "Sign in", keeps its server, issuer and client id, and shows the "Signed-out screen", where that account comes first as the most recently used.
+At start, or later for any remembered account, the app SHALL ask to sign in again only when no session is stored for that account or Keycloak refuses the session's refresh with `invalid_grant` (the session was signed out, revoked on the website, ended by an admin, or expired). A server 401, any other Keycloak error, a network error, a timeout, a 5xx, a keychain that cannot be read, a version mismatch or a must-update answer MUST NOT forget the stored session. A refusal during a switch follows "A failed switch keeps the current account". When it asks, it keeps the account in the list showing "Sign in", keeps its server, issuer and client id, and shows the "Signed-out screen", where that account comes first as the most recently used.
 
 #### Scenario: Session ended at the server
-- **WHEN** the app starts and the server refuses the stored session's refresh
+- **WHEN** the app starts and Keycloak refuses the stored session's refresh with `invalid_grant`
 - **THEN** the app forgets the stored token and shows "Sign in to KeyConnect" with that account first, showing "Sign in"
 
 #### Scenario: Keychain cannot be read
 - **WHEN** the app starts and the OS keychain refuses to return the stored session
-- **THEN** it shows "Sign in to KeyConnect" with that account first and a notice that sign-in could not be read from the keychain
+- **THEN** it shows "Sign in to KeyConnect" with that account first and the notice "Sign-in could not be read from the keychain yet. KeyConnect keeps trying; unlock the keychain or sign in."
+- **AND** it keeps retrying in the background and resumes the session without a sign-in once the keychain answers
+
+#### Scenario: Other Keycloak error
+- **WHEN** a refresh gets HTTP 400 `invalid_client` or HTTP 401 with a page that is not JSON
+- **THEN** the stored session is kept, the footer shows "Reconnecting… · <host>" and the refresh is retried
 
 ### Requirement: Remembered sign-in values are checked at start
-At start and at each switch the app SHALL use an account's remembered issuer only if it passes the same checks as at sign-in (same origin as that account's server, `https`, path under `/auth/`). An account with no valid remembered issuer or client id SHALL take them from its server's public config, with the same checks, remember them on that account only and resume its stored session. When that config cannot be read, the app SHALL keep the stored token and show the sign-in for that account; version outcomes follow "Server API compatibility".
+At start and at each switch the app SHALL use an account's remembered issuer only if it passes the same checks as at sign-in (same origin as that account's server, `https`, path under `/auth/`). An account with no valid remembered issuer or client id SHALL take them from its server's public config, with the same checks, remember them on that account only and resume its stored session. When that config cannot be read, the app SHALL keep the stored token, show the sign-in for that account and retry in the background, 5 seconds doubling to 5 minutes, resuming the session without a sign-in once the config is read; version outcomes follow "Server API compatibility".
 
 #### Scenario: Install from before the fix
 - **WHEN** the app starts with a server remembered but no issuer or client id, a valid session in the keychain, and the server reachable
@@ -750,7 +885,7 @@ At start and at each switch the app SHALL use an account's remembered issuer onl
 
 #### Scenario: Server down during the repair
 - **WHEN** the same app starts while the server cannot be reached
-- **THEN** it shows the sign-in step for that server, keeps the stored token, and at the next start with the server reachable it is signed in without a sign-in step
+- **THEN** it shows the sign-in step for that server, keeps the stored token, and when the server answers it is signed in without a sign-in step, without a restart
 
 #### Scenario: Remembered issuer on another host
 - **WHEN** the settings hold the issuer `https://login.other.example/auth/realms/keyconnect` for an account on `https://keyconnect.example.com`
@@ -772,7 +907,7 @@ When the app signs in as an account it already holds (same server, same user id 
 - **THEN** the list holds both accounts, Priya's is active, and Ben's offline session is not revoked
 
 ### Requirement: Start at login stays in the menu bar
-When the app starts at login ("Open at login"), it SHALL stay in the menu bar (system tray) and MUST NOT open the popover by itself, also when sign-in is needed; the tray icon's tooltip then reads "KeyConnect: sign in needed" and a click on the icon opens the sign-in step. A start by the user (opening the app) opens the popover when setup is not finished.
+When the app starts at login ("Open at login"), it SHALL stay in the menu bar (system tray) and MUST NOT open the popover by itself, also when sign-in is needed; the tray icon's tooltip then reads "KeyConnect: sign in needed" and a click on the icon opens the sign-in step. A start by the user (opening the app, also while it runs) SHALL open the popover, signed in or not. The restart after an update opens nothing.
 
 #### Scenario: Login start without a session
 - **WHEN** the computer starts, the app opens at login, and no session is stored for its server
@@ -785,6 +920,10 @@ When the app starts at login ("Open at login"), it SHALL stay in the menu bar (s
 #### Scenario: User opens the app before finishing setup
 - **WHEN** the user opens KeyConnect from Applications (or the Start menu) and setup is not finished
 - **THEN** the popover opens at the tray icon on the setup step
+
+#### Scenario: User opens the app while signed in
+- **WHEN** a signed-in user opens KeyConnect from Applications, the Start menu or a file
+- **THEN** the popover opens on Accounts
 
 ### Requirement: Popover opened by the app appears at the tray icon
 Whenever the app opens the popover by itself (a start by the user, an "Open in app" link, a session ended at the server), it SHALL appear where a click on the icon opens it ("Popover look per platform"). It MUST wait until the menu-bar or tray icon is placed on the screen (up to 5 seconds); on macOS, if the icon is still not placed, it MUST NOT open the popover anywhere else.
@@ -1038,3 +1177,183 @@ When the app needs a sign-in and setup was finished on this computer, it SHALL s
 #### Scenario: Signed out with no other account
 - **WHEN** Ben signs out of his only account on `https://kc.localhost:8443`
 - **THEN** the screen shows "Sign in to KeyConnect", "kc.localhost" as small text, Sign in and "Other server", and no server field
+
+### Requirement: keyconnect links on Linux
+The Linux desktop entry SHALL pass the opened link to the app (`Exec=keyconnect-desktop %u` with `MimeType=x-scheme-handler/keyconnect`), so a `keyconnect://` link reaches the app as on macOS and Windows.
+
+#### Scenario: Open in app link on Ubuntu
+- **WHEN** a user on Ubuntu clicks "Open in app" (`keyconnect://open?server=https://kc.example.com`) in the browser
+- **THEN** KeyConnect starts or comes to the front and asks "Connect to kc.example.com?"
+
+### Requirement: Sessions are kept alive in the background
+The app SHALL refresh the stored session of every remembered account that does not show "Sign in" at start and whenever 12 hours have passed since its last refresh, checking hourly, so a running app never reaches the offline idle timeout (web-security). It SHALL check access-token expiry against both the monotonic and the wall clock. `invalid_grant` marks that account "Sign in"; any other failure waits for the next check.
+
+#### Scenario: App running for weeks
+- **WHEN** the app runs for 40 days with two remembered accounts and nobody opens the popover
+- **THEN** each account's session is refreshed at least once a day and both stay signed in
+
+#### Scenario: Laptop wakes after a night
+- **WHEN** the computer slept for 8 hours with a cached access token that had 4 minutes left
+- **THEN** the first call after waking refreshes the token first and succeeds, and the app stays signed in
+
+### Requirement: A server refusal is not a sign-out
+When the server answers an `/api/app/*` call or the event stream with 401, the app SHALL drop its cached access token, refresh once (single-flight) and repeat the request once. Only Keycloak's `invalid_grant` on that refresh signs the account out. A second 401 after a successful refresh SHALL be treated as a transient failure: the stored session is kept, the footer shows "Reconnecting… · <host>" and the app retries with backoff. The app MUST NOT revoke a session it did not sign out of.
+
+#### Scenario: Expired token after sleep
+- **WHEN** the server answers 401 because the access token expired, and the refresh succeeds
+- **THEN** the request is repeated with the new token and succeeds, and no sign-in is shown
+
+#### Scenario: Device revoked on the website
+- **WHEN** the user revokes the app's device on the website and the server then answers 401
+- **THEN** the refresh gets `invalid_grant` and the app shows the signed-out screen
+
+#### Scenario: Server keeps refusing a live session
+- **WHEN** the server answers 401 twice although the refresh succeeded
+- **THEN** the app keeps the session, the footer shows "Reconnecting… · <host>", and no revoke is sent to Keycloak
+
+### Requirement: Settings save as you change them
+Every setting in the app SHALL be saved as the user changes it, with no Save button: a switch or slider when it is
+released, a text field when the user presses Enter or leaves it (the device name also 1 second after typing stops). A
+saved change SHALL show a quiet "Saved" next to the control for 2 seconds and no notification. A refused or failed save
+SHALL put the control back to the stored value and show the reason next to it. Closing the popover SHALL NOT lose a
+change that was already saved.
+
+#### Scenario: Failed save
+- **WHEN** the user moves the slider to 80% while the server is unreachable
+- **THEN** the slider returns to its stored value and "Couldn't save. Check your connection." shows next to it
+
+#### Scenario: Close right after a change
+- **WHEN** the user turns on "Give away what I won't use" and closes the popover at once
+- **THEN** opening the popover again shows the switch on
+
+### Requirement: Sign in again from the account row
+A `needs_login` own account SHALL show "Sign in again" on the row as its first action, under the name next to the
+"Signed out" badge, visible without opening the row; Disconnect stays in the opened row. It SHALL start the login for that account (`POST /api/app/logins` with `account_id`)
+in the Connect login sheet titled "Sign in again to <name>" (browser or device code). The "needs login" notification
+click SHALL open this sheet.
+
+#### Scenario: Button on the row
+- **WHEN** Ben's account "Claude Max" needs sign-in and the Accounts tab shows it closed
+- **THEN** the line under the name and provider shows the "Signed out" badge and a "Sign in again" button, the name and provider keep at most 2 lines, and Disconnect shows only after opening the row
+
+#### Scenario: Last known usage while signed out
+- **WHEN** "Claude Max" was last seen 2 hours ago at 42% left on its weekly window and now needs sign-in
+- **THEN** the closed row still shows "42% left" and the weekly bar with its reset line, dimmed, and "Last known 2 h ago"
+
+#### Scenario: Browser sign-in again
+- **WHEN** Ben clicks "Sign in again" on "Claude Max"
+- **THEN** the sheet "Sign in again to Claude Max" opens, the browser opens the Claude sign-in, and the app posts `account_id` with the login
+
+#### Scenario: Device code sign-in again
+- **WHEN** Ben clicks "Sign in again" on his GitHub Copilot account "Copilot"
+- **THEN** the sheet "Sign in again to Copilot" shows the device code with "Copy and open"
+
+#### Scenario: From the notification
+- **WHEN** Ben clicks the "needs login" notification for "Claude Max" ("A login is about to expire. Click to sign in again.")
+- **THEN** the popover opens with the sheet "Sign in again to Claude Max"
+
+### Requirement: Sign in again outcomes
+A completed sign-in again SHALL close the sheet, return the row to normal and show the quiet note "Signed in again.
+Sharing and gifts are unchanged." A login as a different provider account SHALL show "Not signed in" with the server's
+message and "Try again", and the account keeps its old login. Closing the sheet SHALL leave the account as it is (a
+pending device code login is cancelled).
+
+#### Scenario: Signed in again
+- **WHEN** the login completes as the same provider account
+- **THEN** the sheet closes, the row shows its sharing line and usage again, and "Signed in again. Sharing and gifts are unchanged." shows
+
+#### Scenario: Different provider account
+- **WHEN** Ben signs in with another Claude account
+- **THEN** the sheet shows "Not signed in" and "This is a different account; connect it as a new account" with "Try again", and the row still shows "Signed out" and "Sign in again"
+
+#### Scenario: Cancel
+- **WHEN** Ben closes the sheet before finishing in the browser
+- **THEN** the sheet closes, a pending device code login is cancelled, and the row still shows "Signed out" and "Sign in again"
+
+### Requirement: Sign-in started on the website
+The app SHALL accept `keyconnect://signin?server=<https address>&login=<id>` links and read only these two values. Signed
+in to that server, it SHALL ask before it opens anything, naming the provider, the account, the group (or "All groups")
+and the server. After "Continue" it SHALL open the provider's sign-in, catch its redirect and post it only to the server it
+is signed in to. A failed start SHALL leave the sign-in open for pasting the address.
+
+#### Scenario: Confirm on the app
+- **WHEN** Ana starts "Team Claude" for "platform" on the website and the link opens her app on the same server
+- **THEN** the app asks "Sign in to Claude?" with Team Claude, platform and the server, and the browser opens only after "Continue"
+
+#### Scenario: Cancel in the app
+- **WHEN** Ana clicks "Cancel"
+- **THEN** no provider page opens and the website still offers "Paste the address instead"
+
+### Requirement: Sign-in links to other servers
+A sign-in link to a server the app never used SHALL be refused with a note, without contacting that server. A link to
+another used server SHALL ask to switch first. An unanswered link SHALL be dropped after 10 minutes.
+
+#### Scenario: Unknown server
+- **WHEN** a link names a server the app never signed in to
+- **THEN** the app shows a note that nothing was opened and sends no request to that server
+
+### Requirement: Links reach the AppImage
+On Linux nothing installs the AppImage, so the app SHALL register itself as the `keyconnect://` handler when it starts as
+an AppImage and the `.deb`'s entry is not installed. The user's desktop entry MUST start the AppImage file with the link
+(`%u`) and carry a name and the icon; after the file moved, the next start MUST point the entry to the new path. A link
+SHALL reach the running app. Missing xdg tools MUST NOT stop the start.
+
+#### Scenario: Link to the running AppImage
+- **WHEN** the AppImage is running and the desktop opens `keyconnect://open?server=https://keyconnect.example.com`
+- **THEN** the running app receives the link and no second app keeps running
+
+#### Scenario: Moved AppImage
+- **WHEN** the person moves the AppImage to another folder and starts it
+- **THEN** `keyconnect://` links open the file at its new place
+
+#### Scenario: .deb installed
+- **WHEN** the `.deb` is installed and an AppImage starts
+- **THEN** the AppImage registers nothing
+
+#### Scenario: No xdg tools
+- **WHEN** the AppImage starts on a system without the xdg tools
+- **THEN** the app starts and reports that links are not registered
+
+### Requirement: What was typed stays
+In the Connect sheet every typed value SHALL survive an error and a redraw until the sheet closes. An example value SHALL be a hint next to
+the field, never look like a filled-in value.
+
+#### Scenario: Budget missing
+- **WHEN** a user pastes an API key, leaves the weekly budget empty and clicks Connect
+- **THEN** the sheet asks for the budget, and the key and the name are still there
+
+### Requirement: One notice per matter
+The app SHALL show a notice once: a repeated one is not added again, and the notices about the keychain replace each other in place. A
+sign-in that is remembered SHALL remove the keychain notice.
+
+#### Scenario: Keychain stays locked
+- **WHEN** the keychain cannot be read several times in a row
+- **THEN** the app shows one keychain notice
+
+### Requirement: The panel recovers from a lost web process
+When the process that draws the panel ends, the app SHALL load the panel again by itself, at most 3 times within a minute, and write a log
+line each time. When the panel is opened and its page does not answer within 5 seconds, the app SHALL load it again.
+
+#### Scenario: The web process is killed
+- **WHEN** the panel's web process ends while the app runs
+- **THEN** the panel shows its page again without a restart of the app, and the log names the reason
+
+#### Scenario: It ends again and again
+- **WHEN** the web process ends a fourth time within a minute
+- **THEN** the app does not load the panel by itself; starting the app again or opening the panel does
+
+### Requirement: The account returns when the keychain opens
+An account that could not resume because the keychain was locked SHALL reconnect by itself after the keychain opens, also while a sign-in
+waits in the browser: the app shows Accounts without Cancel and without a restart.
+
+#### Scenario: Unlocked during a sign-in
+- **WHEN** a user clicks the remembered account while the keychain is locked, then unlocks the keychain
+- **THEN** the app leaves "Finish in your browser" and shows the account as connected
+
+### Requirement: Enter continues from a server address
+In every server address field Enter SHALL do what the screen's main button does. After an address that cannot be used the field SHALL keep the
+focus.
+
+#### Scenario: Typed address
+- **WHEN** a user types `keyconnect.example.com` in the setup's server address field and presses Enter
+- **THEN** the app checks the server and shows the Sign in step

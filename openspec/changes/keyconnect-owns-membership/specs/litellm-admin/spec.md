@@ -65,11 +65,15 @@ The auth gate session SHALL last at most 8 hours, and `/internal/authz` SHALL re
 - **THEN** the next request to `gateway.<domain>` is refused by `/internal/authz`
 
 ### Requirement: Break-glass and bootstrap access
-The first KeyConnect admin SHALL come from `KEYCONNECT_FIRST_ADMIN_EMAIL` (membership). The first Keycloak admin, needed only for Keycloak's own settings, SHALL be created with `kc.sh bootstrap-admin`. For break-glass, the LiteLLM UI and Keycloak's admin console SHALL NOT be published; they are reached from inside the deployment's internal network, for example by `docker compose exec` or an SSH tunnel. Only the edge's entry points, as the setup publishes them, SHALL be reachable from outside. Both procedures SHALL be documented in `docs/deploy.md`.
+The first Keycloak admin SHALL be created with `kc.sh bootstrap-admin`. The live LiteLLM SHALL refuse the master key (LiteLLM's environment-credential login) as a UI sign-in: its config sets `general_settings.disable_env_credential_login: true` as a YAML boolean, so LiteLLM's "Environment-credential login is enabled" warning does not appear. For break-glass, the LiteLLM UI SHALL NOT be published. The image SHALL ship a break-glass config identical to the live one except that this login is on; an operator starts a temporary second LiteLLM from it on the same database, published on the server's loopback only, and reaches it through an SSH tunnel. The live proxy is not restarted for it. Only the edge's entry points, as the setup publishes them, SHALL be reachable from outside. Both procedures SHALL be documented in `docs/deploy.md`.
 
 #### Scenario: Keycloak unavailable
-- **WHEN** Keycloak is down and an operator opens an SSH tunnel to the LiteLLM container on the internal network
+- **WHEN** Keycloak is down and an operator starts the break-glass instance and opens an SSH tunnel to its loopback port
 - **THEN** the operator can sign in to the LiteLLM UI with the master key through the tunnel
+
+#### Scenario: Master key refused by the live LiteLLM
+- **WHEN** anyone sends the master key to the live LiteLLM's UI login, even from inside the internal network
+- **THEN** LiteLLM refuses it, and LiteLLM's deployment health shows no environment-credential warning
 
 #### Scenario: Published ports
 - **WHEN** the published ports of the running stack are listed
