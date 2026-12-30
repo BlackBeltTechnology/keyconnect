@@ -42,6 +42,32 @@ fn installs_that_finished_setup_count_as_onboarded() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+// Quitting before the first sign-in finishes keeps the typed address for the next start; it is no server yet.
+#[test]
+fn typed_address_survives_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let s = Settings {
+        typed: Some("https://kc.example.com".into()),
+        ..Default::default()
+    };
+    s.save(&path).unwrap();
+    let mut s = Settings::load(&path);
+    assert_eq!(s.typed.as_deref(), Some("https://kc.example.com"));
+    assert!(s.server.is_none() && s.used_servers.is_empty() && !s.onboarded);
+    s.upsert_account(
+        "https://b.example",
+        "i",
+        "c",
+        "u",
+        "Nora",
+        None,
+        1,
+        &mut || "a".into(),
+    );
+    assert_eq!(s.typed, None); // a sign-in counted
+}
+
 // 1.2: "Sign in as someone else" asks Keycloak for a fresh login; a normal sign-in does not.
 #[test]
 fn fresh_sign_in_sends_prompt_login() {

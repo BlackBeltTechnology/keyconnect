@@ -11,7 +11,7 @@
     <form id="kc-register-form" class="stack-lg" action="${url.registrationAction}" method="post" novalidate>
       <div class="stack">
         <@userProfileCommons.userProfileFormFields; callback, attribute></@userProfileCommons.userProfileFormFields>
-        <@layout.passwordField id="password" label=msg("password") autocomplete="new-password" error="password"/>
+        <@layout.passwordField id="password" label=msg("password") autocomplete="new-password" error="password" hint=msg("keyconnectPasswordRules")/>
         <@layout.passwordField id="password-confirm" label=msg("passwordConfirm") autocomplete="new-password"/>
       </div>
       <@layout.submit label=msg("doRegister") id="kc-register" name="register" value="register"/>

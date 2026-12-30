@@ -1,7 +1,8 @@
 //! L1 tests of the connect / sign-in / sign-out flows against a mock server and Keycloak
 //! (tasks 12.3; client halves of 12.9, 12.66, 12.75).
 
-use keyconnect_desktop::session::{self, ConnectError};
+use keyconnect_desktop::config::Why;
+use keyconnect_desktop::session::{self, ConnectError, SignInError};
 use keyconnect_desktop::tokens::{MemoryStore, SecretStore};
 use std::sync::Arc;
 use wiremock::matchers::{method, path};
@@ -30,18 +31,39 @@ async fn unusable_config_starts_no_sign_in() {
         .mount(&server)
         .await;
     // wiremock serves http; discovery is given the origin as-is (normalise() is what refuses http).
-    assert!(matches!(
-        session::discover(&server.uri()).await,
-        Err(ConnectError::Unusable)
-    ));
-    assert!(matches!(
-        session::discover(&server.uri()).await,
-        Err(ConnectError::Unusable)
-    ));
-    assert!(matches!(
-        session::discover("http://127.0.0.1:9").await,
-        Err(ConnectError::Unusable)
-    ));
+    // Each answer says why (easy-first-sign-in D9).
+    for (uri, why) in [
+        (server.uri(), Why::Error(500)),
+        (server.uri(), Why::NotKeyConnect),
+        ("http://127.0.0.1:9".into(), Why::NoAnswer),
+        ("http://no-such-host.invalid".into(), Why::NotFound),
+    ] {
+        match session::discover(&uri).await {
+            Err(ConnectError::Unusable(w)) => assert_eq!(w, why, "{uri}"),
+            _ => panic!("{uri} was accepted"),
+        }
+    }
+}
+
+// A page that is not KeyConnect's (404), and a KeyConnect server reached under another address than its own.
+#[tokio::test]
+async fn other_websites_and_addresses_say_so() {
+    let server = MockServer::start().await;
+    let why = |r: Result<session::Discovered, ConnectError>| match r {
+        Err(ConnectError::Unusable(w)) => w,
+        _ => panic!("accepted"),
+    };
+    assert_eq!(
+        why(session::discover(&server.uri()).await),
+        Why::NotKeyConnect
+    );
+    let mut cfg = config(&server.uri());
+    cfg["issuer"] = "https://kc.example.com/auth/realms/keyconnect".into();
+    serve_config(&server, cfg).await;
+    assert_eq!(
+        why(session::discover(&server.uri()).await),
+        Why::OtherAddress
+    );
 }
 
 // Major mismatch and minAppVersion are reported, not hidden.
@@ -629,6 +651,96 @@ async fn sign_in_without_me_does_not_count() {
     assert!(si.me.is_err());
     assert_eq!(store.get("revoke@p").unwrap().as_deref(), Some("rt-new"));
     assert_eq!(store.get("refresh@a").unwrap().as_deref(), Some("rt-old"));
+}
+
+/// The browser tab's page for a sign-in whose token endpoint answers `token` and `/api/app/me` answers `me`.
+async fn browser_page(
+    token: ResponseTemplate,
+    me: ResponseTemplate,
+    query: &str,
+) -> (bool, String) {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(format!("{ISSUER_PATH}/protocol/openid-connect/token")))
+        .respond_with(token)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/app/me"))
+        .respond_with(me)
+        .mount(&server)
+        .await;
+    let cfg: keyconnect_desktop::api::PublicConfig =
+        serde_json::from_value(config(&server.uri())).unwrap();
+    let mut tab = None;
+    let query = query.to_string();
+    let r: Result<_, SignInError> = session::sign_in(
+        &server.uri(),
+        &cfg,
+        Arc::new(MemoryStore::default()),
+        "revoke@p",
+        "Mac",
+        false,
+        |authorize| {
+            let u = url::Url::parse(&authorize).unwrap();
+            let q: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
+            let cb = format!("{}?state={}&{query}", q["redirect_uri"], q["state"]);
+            tab = Some(tokio::spawn(async move {
+                reqwest::get(cb).await.unwrap().text().await.unwrap()
+            }));
+            Ok(())
+        },
+    )
+    .await;
+    (r.is_ok_and(|s| s.me.is_ok()), tab.unwrap().await.unwrap())
+}
+
+// easy-first-sign-in D10: the browser says "You're signed in" only when the app is; a failure shows there as well.
+#[tokio::test]
+async fn the_browser_page_waits_for_the_apps_outcome() {
+    let token = || {
+        ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({"access_token": "at", "expires_in": 300, "refresh_token": "rt"}),
+        )
+    };
+    let me = || {
+        ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "user_id": "u-ben", "name": "Ben", "email": null, "group": null, "group_state": "none", "notifications": {}
+        }))
+    };
+    let (ok, page) = browser_page(token(), me(), "code=c").await;
+    assert!(ok && page.contains("You&#39;re signed in") && page.contains("Go back to KeyConnect"));
+    let refused =
+        ResponseTemplate::new(400).set_body_json(serde_json::json!({"error": "invalid_grant"}));
+    for (token, me, query, text) in [
+        (
+            token(),
+            ResponseTemplate::new(500),
+            "code=c",
+            session::SIGN_IN_FAILED,
+        ),
+        (
+            ResponseTemplate::new(503),
+            me(),
+            "code=c",
+            session::SIGN_IN_FAILED,
+        ),
+        (refused, me(), "code=c", session::SIGN_IN_REFUSED),
+        (
+            token(),
+            me(),
+            "error=access_denied",
+            session::SIGN_IN_REFUSED,
+        ),
+    ] {
+        let (ok, page) = browser_page(token, me, query).await;
+        assert!(!ok);
+        assert!(
+            page.contains("Not signed in") && page.contains(text),
+            "{page}"
+        );
+        assert!(!page.contains("You&#39;re signed in"));
+    }
 }
 
 /// A keychain that reads (empty) but refuses every write, like a locked gnome-keyring whose prompt was ignored.

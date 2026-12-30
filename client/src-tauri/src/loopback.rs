@@ -86,8 +86,10 @@ const ICON_WAIT: &str = r#"<svg width="22" height="22" viewBox="0 0 24 24" fill=
 
 /// What the browser page says (desktop-client "Sign-in outcome in the browser").
 pub enum Page<'a> {
-    /// Keycloak sign-in: the app finishes on its own.
+    /// Keycloak sign-in: the app has it.
     SignedIn,
+    /// Keycloak sign-in the app could not finish.
+    NotSignedIn { message: &'a str },
     /// Provider account connected; the email (or login) is the owner's own.
     Connected {
         name: &'a str,
@@ -115,7 +117,17 @@ pub fn page(p: &Page) -> String {
             "done",
             ICON_OK,
             "You&#39;re signed in".to_string(),
-            format!("<p>KeyConnect comes back on its own and finishes there.</p>\n  {close}"),
+            format!("<p>Go back to KeyConnect.</p>\n  {close}"),
+        ),
+        Page::NotSignedIn { message } => (
+            "Not signed in".to_string(),
+            "done fail",
+            ICON_FAIL,
+            "Not signed in".to_string(),
+            format!(
+                "<p>{}</p>\n  <p>Go back to KeyConnect to try again. You can close this tab.</p>",
+                esc(message)
+            ),
         ),
         Page::Connected { name, email } => (
             "Connected".to_string(),
@@ -162,6 +174,27 @@ pub struct Held(TcpStream);
 impl Held {
     pub async fn answer(mut self, p: &Page<'_>) {
         respond(&mut self.0, "200 OK", &page(p)).await;
+    }
+
+    /// Runs `work` while the browser waits, then answers with its real outcome (`page_of`); past `wait` the page says
+    /// that the app shows it.
+    pub async fn answer_after<T>(
+        self,
+        wait: Duration,
+        work: impl std::future::Future<Output = T>,
+        page_of: impl for<'a> Fn(&'a T) -> Page<'a>,
+    ) -> T {
+        tokio::pin!(work);
+        match timeout(wait, &mut work).await {
+            Ok(r) => {
+                self.answer(&page_of(&r)).await;
+                r
+            }
+            Err(_) => {
+                self.answer(&Page::Finishing).await;
+                work.await
+            }
+        }
     }
 }
 
@@ -212,15 +245,8 @@ impl Loopback {
             .collect()
     }
 
-    /// Wait for `GET <path>?state=<state>...`; answers "You're signed in" and returns the full redirect URL. Drop
-    /// the future to cancel.
-    pub async fn wait(self, path: String, state: String) -> String {
-        let (url, held) = self.wait_held(path, state).await;
-        held.answer(&Page::SignedIn).await;
-        url
-    }
-
-    /// Like `wait`, but the browser's request stays open: the caller answers it with the real outcome.
+    /// Wait for `GET <path>?state=<state>...` and return the full redirect URL. The browser's request stays open: the
+    /// caller answers it with the real outcome. Drop the future to cancel.
     pub async fn wait_held(self, path: String, state: String) -> (String, Held) {
         let port = self.port;
         let mut held = Waiting(Some((self.v4, self.v6)), self.late_404);

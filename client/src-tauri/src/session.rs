@@ -3,7 +3,9 @@
 //! how to open the browser.
 
 use crate::api::{Api, ApiError, AppMe, DeviceIn, PublicConfig};
-use crate::loopback::{self, PortBusy};
+use crate::config::Why;
+use crate::login::PAGE_WAIT;
+use crate::loopback::{self, Page, PortBusy};
 use crate::oidc::{self, Oidc, OidcError};
 use crate::settings::PendingRevoke;
 use crate::tokens::{SecretStore, Tokens};
@@ -12,8 +14,8 @@ use std::sync::Arc;
 
 #[derive(Debug)]
 pub enum ConnectError {
-    /// 5xx, unreadable config, unreachable, or an issuer on another origin: "This server could not be used".
-    Unusable,
+    /// 5xx, unreadable config, unreachable, or an issuer on another origin.
+    Unusable(Why),
     /// Different API major: "Your server and app versions don't match".
     Mismatch,
 }
@@ -26,11 +28,14 @@ pub struct Discovered {
 
 /// Read `/api/public/config` without a token and check it.
 pub async fn discover(server: &str) -> Result<Discovered, ConnectError> {
-    let cfg = Api::new(server, None)
-        .public_config()
-        .await
-        .map_err(|_| ConnectError::Unusable)?;
-    config::check_issuer(server, &cfg).map_err(|_| ConnectError::Unusable)?;
+    let cfg = Api::new(server, None).public_config().await.map_err(|e| {
+        ConnectError::Unusable(match e {
+            ApiError::Network(e) => Why::of_network(&e),
+            ApiError::Http { status, .. } if status >= 500 => Why::Error(status),
+            _ => Why::NotKeyConnect,
+        })
+    })?;
+    config::check_issuer(server, &cfg).map_err(|_| ConnectError::Unusable(Why::OtherAddress))?;
     if config::compat(config::APP_API_VERSION, &cfg.api_version) == config::Compat::Mismatch {
         return Err(ConnectError::Mismatch);
     }
@@ -47,6 +52,25 @@ pub enum SignInError {
     Port(PortBusy),
     Refused,
     Network(String),
+}
+
+/// What the app and the browser's page say when a sign-in did not finish.
+pub const SIGN_IN_FAILED: &str = "Sign-in did not finish: the server did not answer. Try again.";
+pub const SIGN_IN_REFUSED: &str = "Sign-in was refused";
+pub const MUST_UPDATE: &str = "KeyConnect must be updated";
+
+/// The browser's page: "You're signed in" only once the app is (easy-first-sign-in D10).
+fn outcome_page(r: &Result<SignedIn, SignInError>) -> Page<'_> {
+    let message = match r {
+        Ok(s) => match &s.me {
+            Ok(_) => return Page::SignedIn,
+            Err(ApiError::MustUpdate) => MUST_UPDATE,
+            Err(_) => SIGN_IN_FAILED,
+        },
+        Err(SignInError::Refused) => SIGN_IN_REFUSED,
+        Err(_) => SIGN_IN_FAILED,
+    };
+    Page::NotSignedIn { message }
 }
 
 pub struct Connected {
@@ -112,8 +136,8 @@ pub async fn resume(
                 let remember = (r.as_ref() != Some(&pair)).then(|| d.config.clone());
                 (pair.0, pair.1, d.must_update, d.config.features, remember)
             }
-            (Err(ConnectError::Unusable), Some((i, c))) => (i, c, false, vec![], None),
-            (Err(ConnectError::Unusable), None) => {
+            (Err(ConnectError::Unusable(_)), Some((i, c))) => (i, c, false, vec![], None),
+            (Err(ConnectError::Unusable(_)), None) => {
                 return ResumeOutcome::NeedsSignIn {
                     keychain_unreadable: false,
                 }
@@ -156,8 +180,33 @@ pub async fn sign_in(
     let redirect_uri = format!("http://127.0.0.1:{}/callback", lb.port());
     open_browser(oidc.authorize_url(&redirect_uri, &state, &pkce.challenge, fresh))
         .map_err(SignInError::Browser)?;
-    let redirect = lb.wait("/callback".into(), state).await;
-    let code = url::Url::parse(&redirect)
+    let (redirect, held) = lb.wait_held("/callback".into(), state).await;
+    let finish = finish_sign_in(
+        server,
+        oidc,
+        store,
+        key,
+        device_label,
+        &redirect,
+        &redirect_uri,
+        &pkce.verifier,
+    );
+    held.answer_after(PAGE_WAIT, finish, outcome_page).await
+}
+
+/// The browser came back: exchange the code, register the device, ask who signed in.
+#[allow(clippy::too_many_arguments)]
+async fn finish_sign_in(
+    server: &str,
+    oidc: Oidc,
+    store: Arc<dyn SecretStore>,
+    key: &str,
+    device_label: &str,
+    redirect: &str,
+    redirect_uri: &str,
+    verifier: &str,
+) -> Result<SignedIn, SignInError> {
+    let code = url::Url::parse(redirect)
         .ok()
         .and_then(|u| {
             u.query_pairs()
@@ -166,7 +215,7 @@ pub async fn sign_in(
         })
         .ok_or(SignInError::Refused)?;
     let t = oidc
-        .exchange(&code, &redirect_uri, &pkce.verifier)
+        .exchange(&code, redirect_uri, verifier)
         .await
         .map_err(|e| match e {
             OidcError::Refused => SignInError::Refused,

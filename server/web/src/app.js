@@ -77,7 +77,7 @@ function shell(meta, body) {
       <a class="nav-link" href="${me.litellm_admin_url}" target="_blank" rel="noopener noreferrer">${icon("shield-lock")}<span>LiteLLM admin</span>${icon("external-link", "icon-sm faint")}</a>` : ""}
       <div class="sidebar-foot stack gap-2">
         <div class="row p-2">${avatar(me.name)}<div class="grow text-sm"><div>${me.name}</div>
-          <div class="faint text-xs">${me.is_admin ? "Administrator" : me.is_group_admin ? "Group admin" : "Member"} · Keycloak</div></div>
+          <div class="faint text-xs">${me.is_admin ? "Administrator" : me.is_group_admin ? "Group admin" : "Member"}</div></div>
           ${button({ icon: "logout", variant: "ghost", size: "sm", title: "Sign out", action: "sign-out" })}</div>
         ${button({ label: "Signed-in devices", icon: "device-desktop", variant: "ghost", size: "sm", action: "devices" })}
         ${button({ label: "Add a passkey", icon: "key", variant: "ghost", size: "sm", href: `/api/web/auth/passkey?return_to=${encodeURIComponent(current)}` })}
@@ -143,8 +143,19 @@ export function patch() {
 }
 
 /** A whole-page notice instead of any data (no home group, suspended: keyconnect-owns-membership). */
-function notice(ic, title, body) {
-  document.getElementById("app").innerHTML = toString(html`<main class="main"><div class="content">${emptyState({ icon: ic, title, body })}</div></main>`);
+function notice(ic, title, body, action) {
+  document.getElementById("app").innerHTML = toString(html`<main class="main"><div class="content">${emptyState({ icon: ic, title, body, action })}</div></main>`);
+}
+
+/** The browser's session is another person's now (someone signed in in another tab): this page stops, says so and asks.
+ * It keeps its own CSRF token, which that session refuses, so nothing done here ever counts as theirs. */
+function someoneElse(me) {
+  if (!state.me || state.me.user_id === me.user_id) return false;
+  seq += 1; clearTimeout(timer); timer = null; dueAt = 0;
+  state.overlay = null; document.getElementById("overlay-root").innerHTML = "";
+  notice("users", `${me.name} is signed in now`, `This page was open for ${state.me.name}.`,
+    button({ label: `Continue as ${me.name.split(" ")[0]}`, variant: "primary", action: "reload" }));
+  return true;
 }
 
 let seq = 0, ctrl = null;
@@ -164,6 +175,7 @@ export async function load() {
     if (me.reason.status === 401) return; // on its way to Keycloak
     if (me.reason.code === "keyconnect_suspended") { notice("lock", "Your access is suspended"); return; }
   } else {
+    if (someoneElse(me.value)) return;
     state.me = me.value;
     setCsrf(me.value.csrf_token);
   }
@@ -223,6 +235,7 @@ export async function refresh() {
   quiet = new AbortController();
   const [me, data] = await Promise.allSettled([api.me(), r.load(quiet.signal)]);
   if (my !== seq) return;
+  if (me.status === "fulfilled" && someoneElse(me.value)) return;
   if (me.status === "fulfilled") { state.me = me.value; setCsrf(me.value.csrf_token); }
   if (data.status === "fulfilled") {
     failures = 0;
@@ -326,6 +339,7 @@ const ACTIONS = {
   range: (el) => { state.range = el.dataset.value; swap(); },
   refresh: () => (route().live && state.page.status === "ok" ? refresh() : load()),
   retry: () => load(),
+  reload: () => browser.go(location.pathname + location.search),
   copy,
   "sign-out": async () => { const r = await api.logout(); browser.go(r.end_session_url); },
 };

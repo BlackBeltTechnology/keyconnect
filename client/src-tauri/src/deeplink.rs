@@ -1,9 +1,10 @@
 //! `keyconnect://open?server=<https address>` links (desktop-client "Open in app link needs confirmation",
-//! "Switching to another server"). Only the server parameter is read; everything else is dropped.
+//! "Switching to another server"). Only the server and `who` (`who_code`) are read; everything else is dropped.
 //! `keyconnect://signin?server=<https address>&login=<id>`: a provider sign-in started on a page (web client, plugin)
 //! that this app finishes (desktop-client "Sign-in started on the website"). It holds no secret.
 
 use crate::address;
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use url::Url;
@@ -18,6 +19,23 @@ pub enum LinkError {
 /// Returns the normalised server origin; never touches the network.
 pub fn parse(link: &str) -> Result<String, LinkError> {
     server_of(&link_url(link, "open")?)
+}
+
+/// Hex digits of a `who` code.
+const WHO_LEN: usize = 12;
+
+/// Who is signed in on the website, to compare with an account here: the first hex digits of SHA-256 over server and
+/// the server's random user id (server/web `whoCode`). It names nobody and differs per server.
+pub fn who_code(server: &str, user_id: &str) -> String {
+    let hash = Sha256::digest(format!("{server}|{user_id}").as_bytes());
+    let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+    hex[..WHO_LEN].into()
+}
+
+/// The `who` code of an "Open in app" link; None without one or for anything that is not such a code.
+pub fn who(link: &str) -> Option<String> {
+    let who = param(&link_url(link, "open").ok()?, "who");
+    (who.len() == WHO_LEN && who.chars().all(|c| c.is_ascii_hexdigit())).then_some(who)
 }
 
 fn link_url(link: &str, host: &str) -> Result<Url, LinkError> {

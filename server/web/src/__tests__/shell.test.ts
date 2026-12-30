@@ -1,6 +1,6 @@
 // L1: sign-in gate, history routing, sidebar, devices, open asks, themes (spec web-frontend).
 import { afterEach, expect, test, vi } from "vitest";
-import { browser } from "../api/client.js";
+import { api, browser } from "../api/client.js";
 import { state } from "../app.js";
 import { open, text, click, byText, settle } from "./harness";
 import { setMedia } from "./setup";
@@ -149,4 +149,34 @@ test("suspended: Your access is suspended and no data", async () => {
   await open("/metrics", { me: suspended, usage: suspended });
   expect(text()).toContain("Your access is suspended");
   expect(text()).not.toContain("Cached input"); // no usage numbers
+});
+
+test("somebody else signed in in another tab: the open page says who, keeps its own CSRF token and never becomes theirs quietly", async () => {
+  const go = vi.spyOn(browser, "go").mockImplementation(() => {});
+  let who: Record<string, unknown> | null = null;
+  const mock = await open("/api-access");
+  const real = globalThis.fetch;
+  const sent: (string | null)[] = [];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") sent.push(new Headers(init.headers).get("X-CSRF-Token"));
+    const r = await real(url, init);
+    return who && String(url) === "/api/web/me" ? new Response(JSON.stringify({ ...(await r.json()), ...who })) : r;
+  }) as typeof fetch;
+  const own = state.me.csrf_token;
+  who = { user_id: "u-nora", name: "Nora Park", csrf_token: "noras" };
+  await click(byText("a.nav-link", "Desktop app"));
+  expect(text()).toContain("Nora Park is signed in now");
+  expect(text()).toContain("This page was open for Ana Lima.");
+  expect(text()).not.toContain("Get the desktop app");
+  expect(state.me.name).toBe("Ana Lima");
+  await api.createKey("from-the-old-page").catch(() => {});
+  expect(sent).toEqual([own]);
+  await click(byText("button", "Continue as Nora"));
+  expect(go).toHaveBeenCalledWith("/download");
+  expect(mock.state.calls.length).toBeGreaterThan(0);
+});
+
+test("the person's role, without the name of the sign-in software", async () => {
+  await open("/metrics");
+  expect(document.querySelector(".sidebar-foot")!.textContent).not.toContain("Keycloak");
 });

@@ -18,12 +18,18 @@ async fn get(addr: &str, target: &str) -> String {
     buf
 }
 
+async fn wait(lb: loopback::Loopback, path: String, state: String) -> String {
+    let (url, held) = lb.wait_held(path, state).await;
+    held.answer(&loopback::Page::SignedIn).await;
+    url
+}
+
 // 10.31 (#E388) + 12.30 (#E471) listener half: only path + state complete; others get 404 and are not returned.
 #[tokio::test]
 async fn loopback_accepts_only_expected_path_and_state() {
     let lb = loopback::bind(0).await.unwrap();
     let port = lb.port();
-    let waiter = tokio::spawn(lb.wait("/callback".into(), "S".into()));
+    let waiter = tokio::spawn(wait(lb, "/callback".into(), "S".into()));
     assert!(
         get(&format!("127.0.0.1:{port}"), "/callbackx?state=S&code=c")
             .await
@@ -54,7 +60,7 @@ async fn loopback_accepts_only_expected_path_and_state() {
 async fn cancelled_wait_answers_late_redirect_with_404() {
     let lb = loopback::bind(0).await.unwrap().late_404();
     let port = lb.port();
-    let waiter = tokio::spawn(lb.wait("/callback".into(), "S".into()));
+    let waiter = tokio::spawn(wait(lb, "/callback".into(), "S".into()));
     tokio::task::yield_now().await;
     waiter.abort();
     let _ = waiter.await;
@@ -66,7 +72,7 @@ async fn cancelled_wait_answers_late_redirect_with_404() {
     // Provider logins (fixed port) do not linger: a retry binds the port again at once.
     let lb = loopback::bind(0).await.unwrap();
     let port = lb.port();
-    let waiter = tokio::spawn(lb.wait("/cb".into(), "S".into()));
+    let waiter = tokio::spawn(wait(lb, "/cb".into(), "S".into()));
     tokio::task::yield_now().await;
     waiter.abort();
     let _ = waiter.await;
@@ -553,12 +559,12 @@ async fn refresh_token_never_written_to_files() {
 }
 
 // The page the browser shows after the redirect: a full KeyConnect-styled page that follows the system theme, is
-// self-contained (nothing fetched from the network, no script) and says the app comes back on its own.
+// self-contained (nothing fetched from the network, no script) and sends the person back to the app.
 #[tokio::test]
 async fn loopback_done_page_is_a_styled_self_contained_page() {
     let lb = loopback::bind(0).await.unwrap();
     let port = lb.port();
-    let waiter = tokio::spawn(lb.wait("/callback".into(), "S".into()));
+    let waiter = tokio::spawn(wait(lb, "/callback".into(), "S".into()));
     let resp = get(&format!("127.0.0.1:{port}"), "/callback?state=S&code=c").await;
     waiter.await.unwrap();
     let body = resp.split("\r\n\r\n").nth(1).unwrap();
@@ -570,7 +576,7 @@ async fn loopback_done_page_is_a_styled_self_contained_page() {
         body.contains("<link rel=\"icon\" href=\"data:image/svg+xml;base64,")
             && body.contains("img-src data:")
     );
-    assert!(body.contains("KeyConnect comes back on its own"));
+    assert!(body.contains("Go back to KeyConnect"));
     assert!(!body.contains("<script") && !body.contains("http://") && !body.contains("https://"));
 }
 

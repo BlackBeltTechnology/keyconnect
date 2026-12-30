@@ -66,6 +66,8 @@ cd ~
 if [ "$format" = deb ]; then
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "./Downloads/$file" > apt.log 2>&1 || { tail apt.log; fail "apt install"; }
   app=keyconnect-desktop
+  grep -E '^(Categories|Comment)=.+' /usr/share/applications/KeyConnect.desktop || fail "menu entry without category or description"
+  dpkg-query -W -f '${Description}\n' key-connect | grep -i "subscriptions" || fail "package description"
   ok "installed $(dpkg-query -W -f '${Package} ${Version}' key-connect 2> /dev/null || dpkg-query -W -f '${Package} ${Version}' keyconnect)"
 else
   # What every desktop has and the AppImage takes from it (as in .github/scripts/linux-package-smoke.sh).
@@ -110,9 +112,25 @@ grep -q '"pending_revokes": *{}' "$settings" || fail "pending revokes left"
 if grep -niE "panick|Cannot start a runtime" app.log; then fail "panic in the log"; fi
 ok "token stored, no panic"
 pkill -f '[k]eyconnect-desktop'; sleep 2
-start; sleep 4
-start  # signed in, it waits in the tray; starting it again opens the window
+shown() { [ -n "$(xdotool search --onlyvisible --name '^KeyConnect$')" ]; }
+start --background; sleep 8  # as the login item does: tray only
+if shown; then fail "the login item's start opened the panel"; fi
+pkill -f '[k]eyconnect-desktop'; sleep 2
+start  # a person: one start opens the panel
 ui wait 40 "Connected · ${host%:*}" || fail "second start"
+for _ in $(seq 40); do shown && break; sleep 0.25; done
+shown || fail "a signed-in start shows nothing"
 sleep 1; shot second-start
 place "second start"
-ok "second start is connected without a sign-in"
+ok "second start shows the panel, connected without a sign-in; the login item's start stays in the tray"
+
+# 6. "Open in app": the website is open for the same person, then for somebody without an account here.
+user=$(grep -o '"user_id": *"[^"]*"' "$settings" | head -1 | cut -d'"' -f4)
+code=$(printf '%s|%s' "$ORIGIN" "$user" | sha256sum | cut -c1-12)
+xdg-open "keyconnect://open?server=$ORIGIN&who=$code"; sleep 3
+if ui wait 2 "You're signed in as Ana Lima here" > /dev/null; then fail "asked about the same person"; fi
+xdg-open "keyconnect://open?server=$ORIGIN&who=0123456789ab"
+ui wait 20 "You're signed in as Ana Lima here" || fail "another person's link"
+ui wait 5 "Add account" || fail "no way to add the other person"
+sleep 1; shot another-person
+ok "a link from somebody else's website says whose app this is"

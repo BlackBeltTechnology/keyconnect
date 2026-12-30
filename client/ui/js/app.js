@@ -162,19 +162,20 @@ const STEPS = ["Server", "Sign in"];
 const PREFS = [["asks", "Someone asks you for tokens", "Say yes or no right in the notification"], ["answers", "Someone answers your ask"], ["login_expiry", "A login is about to expire", "One click to sign in again"], ["gift_almost_gone", "Tokens someone gives you are almost gone"], ["running_low", "Running low", "When 15% or less is left"]];
 const sw = (k, label, sub) => html`<label class="row u-py2"><span class="grow"><span class="u-block">${label}</span>${sub ? html`<span class="sub">${sub}</span>` : ""}</span><input type="checkbox" class="switch" ${state.prefs[k] ? "checked" : ""} data-action="pref-save" data-arg="${k}"></label>`;
 // First start with an address in the installer's name (easy-first-sign-in): the server in plain sight, one click. Nothing
-// is contacted before it. "Use another server" sets `state.addr`: the Server step, with Back.
+// is contacted before it. "Other server" sets `state.addr`: the Server step, with Back.
 const suggested = (s = state.status || {}) => (s.suggested && !s.server && !s.pending_link ? s.suggested : null);
 const FINISH = html`<h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div>`;
 const COMPANY = "Your company sign-in (Keycloak) opened in the browser.";
+const serverCard = (server) => html`<div class="card"><div class="row"><span class="logo" aria-hidden="true">${icon("server")}</span><p class="grow u-host">${new URL(server).host}</p></div></div>`;
 function firstScreen(server) {
   if (state.signin === "waiting") {
     return html`<div class="setup"><div class="setup-body">${FINISH}<p class="muted">${COMPANY}</p></div>
       <div class="actions"><span></span>${btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" })}</div></div>`;
   }
   return html`<div class="setup"><div class="setup-body"><h1>Sign in to KeyConnect</h1>
-    <div class="card"><div class="row"><span class="logo" aria-hidden="true">${icon("server")}</span><p class="grow u-host">${new URL(server).host}</p></div></div>
+    ${serverCard(server)}
     <p class="muted">Opens in your browser.</p>${state.setupError ? html`<p class="hint error" role="alert">${state.setupError}</p>` : ""}${notices()}</div>
-    <div class="actions">${btn({ label: "Use another server", kind: "ghost", action: "other-first" })}${btn({ label: "Sign in", ic: "login", kind: "primary", action: "signin-first" })}</div></div>`;
+    <div class="actions">${btn({ label: "Other server", kind: "ghost", action: "other-first" })}${btn({ label: "Sign in", ic: "login", kind: "primary", action: "signin-first" })}</div></div>`;
 }
 function againScreen() {
   const s = state.status || {}; const waiting = state.signin === "waiting";
@@ -202,13 +203,17 @@ function addScreen() {
   return html`<div class="setup"><div class="setup-body"><h1>Add account</h1>${serverChoice(f, "add-addr")}${err}</div>
     <div class="actions">${btn({ label: "Back", kind: "ghost", action: "add-back" })}${btn({ label: "Sign in", ic: "login", kind: "primary", action: "add-go", disabled: empty })}</div></div>`;
 }
-// "Switch to <host>?" for an "Open in app" link while signed in (desktop-client "Switching to another server").
+// "Switch to <host>?" for an "Open in app" link while signed in (desktop-client "Switching to another server"), or "You're
+// signed in as Nora here" when the website that sent it is open for somebody else (`kind: "person"`).
 function linkScreen(link) {
   const accounts = link.accounts || [];
   const several = accounts.length > 1;
-  return html`<div class="setup"><div class="setup-body"><h1>${link.text}</h1>
+  const person = link.kind === "person"; const theirs = accounts[0]?.name;
+  const no = person && link.name ? `Stay as ${first(link.name)}` : "No";
+  const yes = !person ? "Switch" : !accounts.length ? "Add account" : theirs ? `Switch to ${first(theirs)}` : "Switch";
+  return html`<div class="setup"><div class="setup-body"><h1>${link.text}</h1>${person ? html`<p class="muted">The website is open for ${theirs || "someone else"}.</p>` : ""}
     ${accounts.length ? html`<div class="card">${accounts.map((a) => accountRow(a, { check: false, tap: several, action: "link-pick" }))}</div>` : ""}</div>
-    <div class="actions">${btn({ label: "No", kind: "ghost", action: "link", arg: "no" })}${several ? "" : btn({ label: "Switch", kind: "primary", action: "link", arg: "yes" })}</div></div>`;
+    <div class="actions">${btn({ label: no, kind: "ghost", action: "link", arg: "no" })}${several ? "" : btn({ label: yes, kind: "primary", action: "link", arg: "yes" })}</div></div>`;
 }
 // "KeyConnect on this computer" (A1): probed once on the first-run Server step.
 function localCard(link) {
@@ -238,7 +243,7 @@ function setup() {
         : html`<p class="muted">Easiest: on your team's KeyConnect website open <b>Desktop app</b> and click <b>Open in app</b>.</p>`}
       <label class="field"><span class="label">${state.local ? "Server address" : "Or enter the server address"}</span><input class="input" id="server-addr" placeholder="https://keyconnect.your-company.tld" aria-label="Server address" autocomplete="url" value="${state.addr ?? state.status?.server ?? ""}" data-bind="addr"></label>${err}`,
     () => waiting ? html`${FINISH}<p class="muted">${COMPANY}</p>`
-      : html`<h1>Sign in</h1><p class="muted">Opens in your browser.</p>${err}${notices()}`,
+      : html`<h1>Sign in</h1>${state.status?.server ? serverCard(state.status.server) : ""}<p class="muted">Opens in your browser.</p>${err}${notices()}`,
   ][st]();
   const next = st === 0 && link ? null : st === 1 ? (waiting ? null : btn({ label: "Sign in", ic: "login", kind: "primary", action: "signin" })) : btn({ label: "Continue", kind: "primary", action: "step", arg: 1 });
   return html`<div class="setup">
@@ -516,16 +521,17 @@ function spareList(s) {
   return pickGroup(`In the spare tokens · ${all.length}`, "sg", all.map(item));
 }
 const PICKERS = { connect: ["provider-q", "provider-list", (s) => providerList(s)], "ask-pick": ["ask-q", "ask-list", askList], "spare-all": ["ask-q", "ask-list", spareList] };
-function connectField(f, p) {
+// What was typed (`s.fields`, kept in memory while the sheet is open) survives every redraw, also after an error.
+function connectField(f, p, typed = "") {
   const id = `cf-${f.name}`; const label = `${f.label}${f.required ? "" : " (optional)"}`;
   const hint = f.name === "api_key" && p.key_hint ? p.key_hint : f.hint;
   const desc = hint ? html`<span class="hint" id="${id}-h">${hint}</span>` : "";
   const aria = hint ? html` aria-describedby="${id}-h"` : "";
   const input = f.kind === "select"
-    ? html`<select class="input" id="${id}" data-field="${f.name}"${aria}>${(f.options || []).map((o) => html`<option value="${o}">${o}</option>`)}</select>`
+    ? html`<select class="input" id="${id}" data-field="${f.name}"${aria}>${(f.options || []).map((o) => html`<option value="${o}" ${o === typed ? "selected" : ""}>${o}</option>`)}</select>`
     : f.kind === "json"
-      ? html`<textarea class="input" id="${id}" data-field="${f.name}" rows="3" autocomplete="off" spellcheck="false"${aria} placeholder="Paste the JSON file, or choose it below"></textarea><input class="input" type="file" accept=".json,application/json" data-json-for="${id}" aria-label="Choose ${f.label} file">`
-      : html`<input class="input" id="${id}" data-field="${f.name}" type="${f.kind === "secret" ? "password" : f.kind === "url" ? "url" : "text"}" autocomplete="off"${aria}${f.name === "api_key" && p.api_key_prefix ? html` placeholder="${p.api_key_prefix}..."` : ""}>`;
+      ? html`<textarea class="input" id="${id}" data-field="${f.name}" rows="3" autocomplete="off" spellcheck="false"${aria} placeholder="Paste the JSON file, or choose it below">${typed}</textarea><input class="input" type="file" accept=".json,application/json" data-json-for="${id}" aria-label="Choose ${f.label} file">`
+      : html`<input class="input" id="${id}" data-field="${f.name}" type="${f.kind === "secret" ? "password" : f.kind === "url" ? "url" : "text"}" value="${typed}" autocomplete="off"${aria}${f.name === "api_key" && p.api_key_prefix ? html` placeholder="${p.api_key_prefix}..."` : ""}>`;
   return html`<label class="field" for="${id}"><span class="label">${label}</span>${input}${desc}</label>`;
 }
 const focusSearch = (id = "provider-q") => setTimeout(() => document.getElementById(id)?.focus());
@@ -578,9 +584,9 @@ function sheet() {
     const back = re ? btn({ label: s.phase === "failed" ? "Close" : "Cancel", kind: "ghost", action: "close" }) : btn({ label: "Back", kind: "ghost", action: "pick", arg: "" });
     // No fee at connect: it comes from the detected plan (owner may correct it later as "Plan fee").
     const again = p && p.sign_in_site && state.accounts.some((a) => a.provider === p.id);
-    const money = p && !re ? html`<label class="field"><span class="label">Name (optional)</span><input class="input" id="acct-name" maxlength="40" autocomplete="off" placeholder="${nextName(p)}" value="${s.name ?? ""}"></label>
+    const money = p && !re ? html`<label class="field"><span class="label">Name (optional)</span><input class="input" id="acct-name" data-sheet="name" maxlength="40" autocomplete="off" placeholder="${nextName(p)}" value="${s.name ?? ""}"></label>
       ${again ? html`<p class="hint">To add another ${p.name} account, sign out of ${p.sign_in_site} in your browser first, or use another browser profile.</p>` : ""}
-      ${p.needs_weekly_budget ? html`<label class="field"><span class="label">Weekly budget in dollars</span><input class="input" id="budget" inputmode="numeric" placeholder="100" value="${s.budget ?? ""}"></label>` : ""}` : "";
+      ${p.needs_weekly_budget ? html`<label class="field"><span class="label">Weekly budget in dollars</span><input class="input" id="budget" data-sheet="budget" inputmode="numeric" autocomplete="off" aria-describedby="budget-h" value="${s.budget ?? ""}"><span class="hint" id="budget-h">What you plan to spend per week. Whole dollars, for example 100.</span></label>` : ""}` : "";
     const err = s.error ? html`<p class="hint error" role="alert">${s.error}</p>` : "";
     body = html`<div class="sheet-head"><h2 id="sheet-t">${re ? `Sign in again to ${re.label}` : p ? `Connect ${p.name}` : "Connect an account"}</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
       ${!p ? html`<p class="hint">Pick the subscription or API you own. You decide later how much others may use.</p>
@@ -593,7 +599,7 @@ function sheet() {
           <div class="actions">${back}${btn({ label: "Try again", ic: "refresh", kind: "primary", action: "connect-go" })}</div>`
         : s.phase === "device" ? html`<p class="hint">Open ${s.device.verification_uri} and enter this code:</p><div class="code" aria-label="Device code">${s.device.user_code}</div>${err}
           <div class="actions">${back}${btn({ label: "Copy and open", ic: "copy", action: "device-open" })}</div>`
-        : p.login === "api_key" ? html`${(p.fields?.length ? p.fields : [{ name: "api_key", label: "API key", kind: "secret", required: true }]).map((f) => connectField(f, p))}${money}
+        : p.login === "api_key" ? html`${(p.fields?.length ? p.fields : [{ name: "api_key", label: "API key", kind: "secret", required: true }]).map((f) => connectField(f, p, s.fields?.[f.name]))}${money}
           <p class="hint">For pay-per-token keys you share a dollar amount per week instead of a percentage.</p>${err}
           <div class="actions">${back}${btn({ label: "Connect", kind: "primary", action: "connect-go" })}</div>`
         : html`${money}<p class="hint">KeyConnect stores the login on the server, never on this computer.</p>${err}<div class="actions">${back}${s.codeOffer ? btn({ label: "Use a code instead", action: "connect-go", arg: "code" }) : ""}${btn({ label: "Continue", kind: "primary", action: "connect-go" })}</div>`}`;
@@ -967,7 +973,12 @@ document.addEventListener("focusout", async (e) => {
   const msg = await actions["rename-save"](r.id); msg ? toast(msg) : render();
 });
 document.addEventListener("input", (e) => {
-  const el = e.target; const b = el.dataset.bind; if (!b) return;
+  const el = e.target; const b = el.dataset.bind;
+  if (state.sheet?.type === "connect") {
+    if (el.dataset.field) (state.sheet.fields ||= {})[el.dataset.field] = el.value;
+    if (el.dataset.sheet) state.sheet[el.dataset.sheet] = el.value;
+  }
+  if (!b) return;
   const v = el.type === "range" ? +el.value : el.value;
   const out = (k, t) => document.querySelectorAll(`[data-out="${k}"]`).forEach((n) => { n.textContent = t; });
   const fmt = (x) => (el.dataset.unit === "$" ? `$${x}` : `${x}%`);
@@ -1014,7 +1025,7 @@ window.addEventListener("keydown", (e) => {
 }, true);
 document.addEventListener("change", (e) => {
   const el = e.target; const to = el.dataset?.jsonFor; if (!to || !el.files?.[0]) return;
-  el.files[0].text().then((t) => { const ta = document.getElementById(to); if (ta) ta.value = t; });
+  el.files[0].text().then((t) => { const ta = document.getElementById(to); if (ta) { ta.value = t; ta.dispatchEvent(new Event("input", { bubbles: true })); } });
 });
 // Popover look per platform (desktop-client "Popover look per platform"): the shell says how it placed the window.
 const doc = document.documentElement;
@@ -1061,6 +1072,7 @@ Promise.all(["icons", "providers"].map((f) => fetch(`vendor/${f}.svg`).then((r) 
   const s = await call("status");
   if (s.theme && s.theme !== "system" && !localStorage.getItem("kc-app-theme-pref")) state.theme = s.theme;
   state.status = s;
+  state.addr ??= s.typed || undefined; // typed before the app was quit, the first sign-in not finished
   placed(s.placed);
   if (s.setup) { state.screen = "setup"; state.step = s.server && !s.pending_link ? 1 : 0; render(); } else await load();
 });

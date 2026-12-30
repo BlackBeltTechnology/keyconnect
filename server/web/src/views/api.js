@@ -62,6 +62,7 @@ export const view = ({ page }) => {
   const t = state.ui.tool || "pi"; const tool = tools[t];
   return html`${h}
   <div class="stack-lg">
+    ${access.has_models === false ? alert({ tone: "warn", title: "No models yet", body: "Connect an account in the desktop app, or ask your group to share one.", actions: html`<a class="btn btn-sm" href="/download">Get the desktop app</a>` }) : ""}
     ${panel({ title: "Endpoint", icon: "plug", body: html`<div class="stack">${copyable(access.base_url, "Copy base URL")}
       <p class="faint text-sm">Register it as <b>OpenAI Responses</b> for every model${fams.length ? ` except ${families(fams)}` : ""}. Claude keeps its thinking between turns, and tool calls work the same for all models. Claude Code uses the Anthropic setting below instead.</p>
       ${fams.length ? html`<ul class="text-sm">${fams.map((x) => html`<li>Use chat completions for ${x}.</li>`)}</ul>` : ""}

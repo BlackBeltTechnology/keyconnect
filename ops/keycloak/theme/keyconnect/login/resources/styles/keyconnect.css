@@ -12,7 +12,15 @@
 .lg-idps a.btn { text-decoration: none; }
 [hidden] { display: none !important; }
 /* stacked layout: keep the animated bars inside the brand panel (components.css makes it position: static) */
-@media (max-width: 900px) { .lg-brand { position: relative; } }
+@media (max-width: 900px) {
+  .lg-brand { position: relative; }
+  /* the sign-in comes first: a slim brand panel, so "Use a passkey" shows without scrolling, also on phones */
+  .lg-brand { gap: var(--space-2); padding: var(--space-4) var(--space-6); }
+  .lg-copy { margin-top: 0; } .lg-copy p { display: none; }
+  .lg-copy h1 { font-size: var(--text-xl); max-width: none; }
+  .lg-form { justify-content: flex-start; padding: var(--space-6); }
+  .lg-form .stack-lg { gap: var(--space-4); }
+}
 /* Keycloak pages this theme does not override render with these generic hooks (theme.properties). */
 .kc-group { margin-bottom: var(--space-4); }
 .kc-radio-list { display: flex; flex-direction: column; gap: var(--space-2); }

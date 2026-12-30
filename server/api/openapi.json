@@ -14,6 +14,10 @@
             "title": "Chat Completions Families",
             "type": "array"
           },
+          "has_models": {
+            "title": "Has Models",
+            "type": "boolean"
+          },
           "key_prefix": {
             "title": "Key Prefix",
             "type": "string"
@@ -22,7 +26,8 @@
         "required": [
           "base_url",
           "key_prefix",
-          "chat_completions_families"
+          "chat_completions_families",
+          "has_models"
         ],
         "title": "Access",
         "type": "object"
@@ -8033,7 +8038,7 @@
     },
     "/api/web/auth/passkey": {
       "get": {
-        "description": "302 to Keycloak's passkey registration (the web client's \"Add a passkey\"), then signed in to `return_to`.",
+        "description": "The web client's \"Add a passkey\": a plain sign-in first (silent as a rule), so the callback knows that Keycloak's\nbrowser session is this person's; then Keycloak's registration, then signed in to `return_to`.",
         "operationId": "add_passkey_api_web_auth_passkey_get",
         "parameters": [
           {

@@ -23,7 +23,7 @@ It is checked with `/api/public/config` **after the click**, like a typed addres
 host on its own. Anything unusual means "no suggestion", never an error.
 
 ## D3. One screen, one click
-First start with a suggestion: "Sign in to KeyConnect", the host in plain sight, **Sign in**, and **Use another server**. The click opens
+First start with a suggestion: "Sign in to KeyConnect", the host in plain sight, **Sign in**, and **Other server** (one name everywhere). The click opens
 the browser; after sign-in the app is connected. The browser never opens by itself: a planted file in Downloads must not be able to
 send someone to a sign-in page they did not ask for. The sign-in reuses the browser's session, so someone who just downloaded the
 app is usually not asked for a password again.
@@ -62,3 +62,32 @@ the primary monitor and the window's configured size, and the position is set ag
 ## D6. First page after joining
 `/join` knows that this tab signed up and that the person had no home group; only then it opens `/download?welcome`, where one alert
 line names the group and the next step. Everyone else lands on Usage as before.
+
+## D7. One browser, two people
+**Found** (Keycloak 26.8.2, `tests/e2e/person-switch.spec.ts`): when Nora signs in through the desktop app in Ben's browser, Keycloak deletes
+Ben's browser session without telling the website. Ben's website session then ends at its next token renewal (within 5 minutes), the page
+went to sign in, Keycloak answered silently for Nora, and the website was Nora's without a word. A page still showing Ben could not act as
+her (its CSRF token belongs to Ben's session), but its quiet refresh took over her name and her token within 60 s, and "Add a passkey" could
+have opened Nora's registration for Ben.
+- `/api/web/auth/login` reads whose session the browser's cookie names, also an ended one, and keeps it in the server-side sign-in record.
+  The callback compares it. Another person **and** a silent answer (`auth_time` before this sign-in started): `prompt=login`, no session.
+  Someone who typed their password chose to be there. Signing out clears the cookie, so the next person is not asked twice.
+- "Add a passkey" makes a plain sign-in first (silent as a rule), then the registration: one more redirect, no guess who is there.
+- The page compares `user_id` on every `me`; another person's stops the page. Its CSRF token is not replaced.
+- **Not possible:** keeping Ben's website session alive. Keycloak has ended it, and sessions end with Keycloak (web-security).
+
+## D8. "Open in app" says when it is somebody else's app
+`who` = first 12 hex digits of SHA-256(`<server>|<user id>`). User ids are random UUIDs, so the code cannot be guessed back, names nobody and
+differs per server. The app compares it with its own accounts and shows nothing from the link itself. A forged code can only make the app
+ask. **Rejected:** name or email in the link (kept in the browser's and the system's history); always showing a prompt.
+
+## D9. Why a server cannot be used
+reqwest has no error kinds for DNS and certificates, so `config::Why::of_network` reads the text of the causes, without the address in it.
+An unknown text means "does not answer". No detail of the certificate is shown.
+
+## D10. The browser page waits for the app
+The Keycloak redirect is held open like the provider sign-ins: the page answers after the code exchange and `/api/app/me`; past 20 s it says
+"Finishing in KeyConnect…". A keychain write that fails after that does not change the page: the person is signed in, the app shows the notice.
+
+## D11. The app opens when a person starts it
+Any start without `--background` opens the panel. The restart after an update is marked by an environment variable and stays quiet.

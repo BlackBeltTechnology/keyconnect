@@ -29,7 +29,7 @@ from redis.exceptions import RedisError
 
 from .. import auth
 from ..auth import web_csrf
-from ..db.models import User
+from ..db.models import User, WebSession
 from ..errors import ERROR_RESPONSES, Code, KeyConnectError, forbidden, unauthenticated, unavailable
 from ..identity import service as identity_service
 from ..security import gate, ratelimit, runtime, second_check, sessions
@@ -97,8 +97,10 @@ async def start_login(
     return_to: str,
     host: str = "",
     step: str = "",
+    who: str = "",
     **extra: str,
 ) -> RedirectResponse:
+    """`who`: the person this sign-in is for, if known; the callback never signs in somebody else silently."""
     rt = runtime.get()
     await ratelimit.hit(rt, "logins", "all")  # bounds the login records in redis-kc (the ledger's instance)
     binding = request.cookies.get(sessions.LOGIN_COOKIE) or ""
@@ -119,6 +121,7 @@ async def start_login(
                     "return_to": return_to,
                     "host": host,
                     "step": step,  # "1": the gate's second-factor step-up (a second miss is refused)
+                    "who": who,
                     "created": created,
                     "wall": str(time.time()),  # real time, as Keycloak's auth_time (passkey offer)
                 },
@@ -185,6 +188,16 @@ async def finish_login(
     return Finished(claims, Tokens.from_response(body, now), data, int(others))
 
 
+async def _signed_in_before(rt: runtime.Runtime, request: Request) -> str:
+    """Whose website session this browser holds, also one that ended (signing out clears the cookie); else ""."""
+    sid = request.cookies.get(sessions.SESSION_COOKIE)
+    if not sid:
+        return ""
+    async with rt.db() as db:
+        row = await db.get(WebSession, sessions.id_hash(rt, sid))
+    return row.user_id if row is not None and row.kind == "web" else ""
+
+
 @router.get("/api/web/auth/login", response_class=RedirectResponse)
 async def login(request: Request, return_to: str = "/metrics", create: bool = False) -> RedirectResponse:
     """302 to Keycloak (Authorization Code + PKCE); `return_to` must be a same-site path. `create`: Keycloak's
@@ -193,9 +206,8 @@ async def login(request: Request, return_to: str = "/metrics", create: bool = Fa
     await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
     s = rt.settings
     extra = {"prompt": "create"} if create else {}
-    return await start_login(
-        request, "web", s.web_client_id, f"{s.origin}/api/web/auth/callback", safe_return(return_to), **extra
-    )
+    redirect_uri, who = f"{s.origin}/api/web/auth/callback", await _signed_in_before(rt, request)
+    return await start_login(request, "web", s.web_client_id, redirect_uri, safe_return(return_to), who=who, **extra)
 
 
 # Passkeys: right after a fresh browser sign-in (the password entered for this login, not a silent sign-in through
@@ -218,13 +230,15 @@ async def _passkey_offer_due(rt: runtime.Runtime, user_id: str) -> bool:
 
 @router.get("/api/web/auth/passkey", response_class=RedirectResponse)
 async def add_passkey(request: Request, return_to: str = "/metrics") -> RedirectResponse:
-    """302 to Keycloak's passkey registration (the web client's "Add a passkey"), then signed in to `return_to`."""
+    """The web client's "Add a passkey": a plain sign-in first (silent as a rule), so the callback knows that Keycloak's
+    browser session is this person's; then Keycloak's registration, then signed in to `return_to`."""
     rt = runtime.get()
     await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
     s = rt.settings
     redirect_uri = f"{s.origin}/api/web/auth/callback"
+    who = await _signed_in_before(rt, request)
     return await start_login(
-        request, "web", s.web_client_id, redirect_uri, safe_return(return_to), step="passkey", kc_action=PASSKEY_ACTION
+        request, "web", s.web_client_id, redirect_uri, safe_return(return_to), step="add-passkey", who=who
     )
 
 
@@ -245,35 +259,52 @@ async def callback(request: Request, state: str, code: str | None = None, error:
         # the login cookie cannot loop through Keycloak's SSO session); anonymous, so limited like `login`
         await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
         return await start_login(request, "web", s.web_client_id, redirect_uri, "/metrics", prompt="login")
-    claims = done.claims
+    claims, sub, return_to = done.claims, str(done.claims["sub"]), safe_return(done.txn.get("return_to"))
+    # signed in during this login (auth_time in whole seconds), not silently through an earlier Keycloak session
+    fresh = float(claims.get("auth_time") or 0) >= float(done.txn.get("wall") or 0) - 1
+    if done.txn.get("who") not in (None, "", sub) and not fresh:
+        # Keycloak's one browser session is somebody else's now (e.g. they signed in through the desktop app): its form
+        # names them and offers another account. Whoever signs in there is the choice of the person at the screen.
+        return await start_login(request, "web", s.web_client_id, redirect_uri, return_to, prompt="login")
     # D3: the user record is created or updated from `sub`, the verified email and the name; the first admin (D4).
     # No group needed to sign in: the web client then shows "You need an invite" or "Your access is suspended".
     await identity_service.membership().signed_in(
-        str(claims["sub"]),
+        sub,
         email=claims.get("email"),
         email_verified=bool(claims.get("email_verified")),
         name=claims.get("name"),
         username=claims.get("preferred_username"),
         first_admin_email=s.first_admin_email,
     )
+    if done.txn.get("step") == "add-passkey":
+        return await start_login(
+            request,
+            "web",
+            s.web_client_id,
+            redirect_uri,
+            return_to,
+            step="passkey",
+            who=sub,
+            kc_action=PASSKEY_ACTION,
+        )
     if (
         done.txn.get("step") != "passkey"
         and request.headers.get("sec-fetch-mode") == "navigate"  # only a browser can register a passkey
         and time.time() - float(claims.get("auth_time") or 0) <= PASSKEY_OFFER_WINDOW_S
-        # signed in during this login (auth_time in whole seconds), not silently through an earlier session
-        and float(claims.get("auth_time") or 0) >= float(done.txn.get("wall") or 0) - 1
+        and fresh
         # Keycloak asks for level 2 first when the user has an authenticator app (a code) or a passkey (once more, also
         # right after a passkey sign-in; `skip_if_exists` is looked at later): no offer then
-        and not await second_check.has_second_check(rt, str(claims["sub"]))
-        and await _passkey_offer_due(rt, str(claims["sub"]))  # last: it marks the offer as made
+        and not await second_check.has_second_check(rt, sub)
+        and await _passkey_offer_due(rt, sub)  # last: it marks the offer as made
     ):
         return await start_login(
             request,
             "web",
             s.web_client_id,
             redirect_uri,
-            safe_return(done.txn.get("return_to")),
+            return_to,
             step="passkey",
+            who=sub,
             kc_action=f"{PASSKEY_ACTION}:skip_if_exists",
         )
     async with rt.db() as db:
@@ -282,14 +313,14 @@ async def callback(request: Request, state: str, code: str | None = None, error:
             db,
             kind="web",
             host=s.main_host,
-            user_id=str(claims["sub"]),
+            user_id=sub,
             tokens=done.tokens,
             keycloak_sid=claims.get("sid"),
             auth_time=claims.get("auth_time"),
             acr=claims.get("acr"),
         )
         await db.commit()
-    resp = RedirectResponse(safe_return(done.txn.get("return_to")), 302)
+    resp = RedirectResponse(return_to, 302)
     set_cookie(resp, sessions.SESSION_COOKIE, sid, sessions.ABSOLUTE_S, "strict")
     finish_cookies(resp, done)  # kept while another tab's sign-in is pending
     return resp

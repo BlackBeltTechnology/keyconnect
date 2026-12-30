@@ -89,6 +89,25 @@ test("panels stack on small screens (10.4)", async ({ page }) => {
   expect(Math.abs(brand!.x - form!.x)).toBeLessThan(1);
 });
 
+test("Use a passkey shows without scrolling: small windows and phones", async ({ page }) => {
+  for (const [width, height] of [[860, 790], [390, 664], [375, 667]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(webLogin);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use a passkey" })).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.KC_SHOTS) await page.screenshot({ path: `${process.env.KC_SHOTS}/${test.info().project.name}-sign-in-${width}.png` });
+  }
+});
+
+test("sign up: the password rules show before any error, and every field is marked as required", async ({ page }) => {
+  await page.goto(`${webLogin}&create=1`);
+  await expect(page.locator("#kc-page-title")).toHaveText("Create your account");
+  await expect(page.locator("#password")).toHaveAccessibleDescription("At least 8 characters, and not your email address.");
+  for (const id of ["email", "password", "password-confirm"]) await expect(page.locator(`label[for="${id}"]`)).toContainText("*");
+  await expectAccessible(page);
+});
+
 test("wrong password: same alert for a known and an unknown email, focus on password (11.43)", async ({ page }, info) => {
   await page.goto(loginUrl(REALM));
   await signIn(page, `${user("ana", info.project.name)}@example.com`, "not-the-password");

@@ -4,7 +4,9 @@
 use crate::api::{Api, ApiError};
 use crate::events::{self, Footer, Out};
 use crate::session::{self, ConnectError, SignInError};
-use crate::settings::{refresh_key, revoke_key, PendingRevoke, Settings, SETTINGS_UNREADABLE};
+use crate::settings::{
+    refresh_key, revoke_key, PendingRevoke, Person, Settings, SETTINGS_UNREADABLE,
+};
 use crate::tokens::{self, Keychain, MemoryStore, SecretStore};
 use crate::{
     address, config, deeplink, device, keepalive, login, notify, placement, tray, updates,
@@ -55,6 +57,8 @@ struct Shared {
     events_task: Option<JoinHandle<()>>,
     signin_task: Option<tokio::task::AbortHandle>,
     pending_link: Option<String>,
+    /// Server and `who` code of the last "Open in app" link: asked about while somebody else's account is open here.
+    link_who: Option<(String, String)>,
     /// A `keyconnect://signin` link waiting for "Continue".
     signin_link: deeplink::Waiting,
     /// The page's sign-in in flight: it holds the provider's port.
@@ -106,7 +110,6 @@ fn new_id() -> String {
 
 const MUST_UPDATE_TEXT: &str =
     "KeyConnect must be updated before it can talk to your server. The update installs by itself, or download it from the Desktop app page.";
-const SIGN_IN_FAILED: &str = "Sign-in did not finish: the server did not answer. Try again.";
 /// A sign-in that failed inside the app (issue #3: a keychain crash), not at the server.
 const SIGN_IN_BROKE: &str = "Sign-in did not finish because of an error in KeyConnect. Try again; if it keeps failing, restart the app.";
 
@@ -143,6 +146,8 @@ struct Status {
     /// Someone signed in on this computer once: a sign-in needs no setup steps (keep-server-on-sign-in).
     onboarded: bool,
     server: Option<String>,
+    /// Address typed before an unfinished first sign-in (`Settings::typed`).
+    typed: Option<String>,
     /// Address from the installer's name, only while no server is known (easy-first-sign-in).
     suggested: Option<String>,
     host: String,
@@ -166,6 +171,30 @@ struct Status {
 /// Server the sign-in screens show: the one chosen for the next sign-in, else the active (else last used) one.
 fn shown_server(s: &Shared) -> Option<String> {
     s.target.clone().or_else(|| s.settings.server.clone())
+}
+
+/// "You're signed in as Nora here" for an "Open in app" link of another person (easy-first-sign-in D8); `accounts`: theirs
+/// here, or none.
+fn other_person(s: &Shared) -> Option<Value> {
+    let (server, code) = s.link_who.as_ref()?;
+    let conn = s.conn.as_ref().filter(|c| &c.server == server)?;
+    let theirs = match s.settings.person(server, code) {
+        Person::Same => return None,
+        Person::Known(id) => Some(id),
+        Person::Unknown => None,
+    };
+    let accounts: Vec<_> = rows(s, Some(server))
+        .into_iter()
+        .filter(|a| Some(&a.id) == theirs.as_ref())
+        .collect();
+    let name = s.settings.accounts.get(&conn.account)?.name.clone();
+    let text = match &name {
+        Some(n) => format!("You're signed in as {n} here"),
+        None => "You're signed in to another account here".into(),
+    };
+    Some(
+        json!({"kind": "person", "host": address::host(server), "text": text, "name": name, "accounts": accounts}),
+    )
 }
 
 fn knows_server(s: &Shared) -> bool {
@@ -204,11 +233,13 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
             _ => Value::Null,
         }
     });
+    let pending_link = pending_link.or_else(|| other_person(s));
     Status {
         setup: needs_setup(s),
         signed_in: s.conn.is_some(),
         onboarded: s.settings.onboarded,
         server: shown_server(s),
+        typed: s.settings.typed.clone(),
         suggested: s.suggested.clone().filter(|_| !knows_server(s)),
         footer_text: events::footer_text(footer, &host),
         host,
@@ -248,7 +279,7 @@ fn err_text(e: &ApiError) -> Value {
         ApiError::Http { status, detail } => {
             json!({"status": status, "message": detail.as_ref().map(|d| d.message.clone()), "type": detail.as_ref().map(|d| d.type_.clone())})
         }
-        ApiError::MustUpdate => json!({"status": 426, "message": "KeyConnect must be updated"}),
+        ApiError::MustUpdate => json!({"status": 426, "message": session::MUST_UPDATE}),
         ApiError::SignedOut => json!({"status": 401, "message": "Signed out"}),
         ApiError::Network(_) => json!({"status": 0, "message": "The server cannot be reached"}),
         ApiError::Decode(m) => json!({"status": 0, "message": m}),
@@ -696,12 +727,12 @@ async fn resume(app: &AppHandle) {
         s.settings.drop_orphan_revokes(&*store);
         s.settings.mark_missing_ended(&*store);
         if s.settings.unreadable {
-            s.notices.push(SETTINGS_UNREADABLE.into());
+            notify::add_notice(&mut s.notices, SETTINGS_UNREADABLE);
             s.settings.unreadable = false;
         }
         if s.settings.accounts_v == 0 && s.settings.server.is_some() {
             // The conversion waits for a readable keychain (Migration Plan step 5).
-            s.notices.push(tokens::KEYCHAIN_UNREADABLE.into());
+            notify::add_notice(&mut s.notices, tokens::KEYCHAIN_UNREADABLE);
         }
         save(&s);
     }
@@ -711,7 +742,7 @@ async fn resume(app: &AppHandle) {
         if let Err(e) = connect_account(app, &id).await {
             let retry = e == "signin";
             if !retry {
-                shell.lock().await.notices.push(e);
+                notify::add_notice(&mut shell.lock().await.notices, &e);
             }
             push_status(app).await;
             if retry {
@@ -865,7 +896,7 @@ async fn account_conn(app: &AppHandle, id: &str) -> Result<Conn, String> {
                 save(&s);
             }
             if keychain_unreadable {
-                s.notices.push(tokens::KEYCHAIN_UNREADABLE.into());
+                notify::add_notice(&mut s.notices, tokens::KEYCHAIN_UNREADABLE);
             }
             Err("signin".into())
         }
@@ -1373,6 +1404,9 @@ enum Updated {
     Failed(String),
 }
 
+/// Set for the restart after an update: the new version starts like the login item, without the popover.
+const QUIET_START: &str = "KEYCONNECT_QUIET_START";
+
 async fn check_updates(app: &AppHandle) {
     let shell = app.state::<Shell>().inner().clone();
     let Some(api) = shell.lock().await.conn.as_ref().map(|c| c.api.clone()) else {
@@ -1380,14 +1414,13 @@ async fn check_updates(app: &AppHandle) {
     };
     match update(app, &api).await {
         Updated::Notice => {
-            shell
-                .lock()
-                .await
-                .notices
-                .push(updates::DEB_RPM_NOTICE.into());
+            notify::add_notice(&mut shell.lock().await.notices, updates::DEB_RPM_NOTICE);
             push_status(app).await;
         }
-        Updated::Installed(_) => app.restart(),
+        Updated::Installed(_) => {
+            std::env::set_var(QUIET_START, "1"); // nobody asked for the panel
+            app.restart()
+        }
         Updated::Nothing | Updated::Failed(_) => {}
     }
 }
@@ -1493,8 +1526,16 @@ async fn status(app: AppHandle, shell: State<'_, Shell>) -> Result<Status, ()> {
     Ok(status_of(&app, &*shell.lock().await))
 }
 
-/// Typed address or confirmed link: normalise, read and check `/api/public/config`. Nothing is stored: the server
-/// is kept in memory for the next sign-in and stored on its account only when that sign-in counts.
+fn connect_text(e: ConnectError) -> String {
+    match e {
+        ConnectError::Unusable(why) => why.to_string(),
+        ConnectError::Mismatch => config::VERSION_MISMATCH.to_string(),
+    }
+}
+
+/// Typed address or confirmed link: normalise, read and check `/api/public/config`. The server is kept in memory for
+/// the next sign-in and stored on its account only when that sign-in counts; before the first one the address is kept
+/// to fill the field again.
 #[tauri::command]
 async fn check_server(
     app: AppHandle,
@@ -1503,10 +1544,15 @@ async fn check_server(
 ) -> Result<Value, String> {
     let server = address::normalise(&address)
         .map_err(|_| "Enter the https address of your KeyConnect server".to_string())?;
-    let d = session::discover(&server).await.map_err(|e| match e {
-        ConnectError::Unusable => config::SERVER_UNUSABLE.to_string(),
-        ConnectError::Mismatch => config::VERSION_MISMATCH.to_string(),
-    })?;
+    {
+        // Quitting before the first sign-in finishes keeps the address for the next start.
+        let mut s = shell.lock().await;
+        if s.settings.server.is_none() {
+            s.settings.typed = Some(server.clone());
+            save(&s);
+        }
+    }
+    let d = session::discover(&server).await.map_err(connect_text)?;
     shell.lock().await.target = Some(server.clone());
     push_status(&app).await;
     Ok(json!({"server": server, "host": address::host(&server), "must_update": d.must_update}))
@@ -1545,10 +1591,7 @@ async fn sign_in(
     };
     let server = server.ok_or("No server")?;
     let _flow = BrowserFlow::start(&app);
-    let d = session::discover(&server).await.map_err(|e| match e {
-        ConnectError::Unusable => config::SERVER_UNUSABLE.to_string(),
-        ConnectError::Mismatch => config::VERSION_MISMATCH.to_string(),
-    })?;
+    let d = session::discover(&server).await.map_err(connect_text)?;
     let opener = app.clone();
     // The popover would cover the browser's sign-in page: it hides once the browser opens (the view and its state stay)
     // and `BrowserFlow`'s drop brings it back when the sign-in ends.
@@ -1629,8 +1672,9 @@ async fn sign_in(
         Ok(Err(e)) => {
             return fail(match e {
                 SignInError::Port(p) => p.to_string(),
-                SignInError::Refused => "Sign-in was refused".into(),
-                SignInError::Browser(_) | SignInError::Network(_) => login::COULD_NOT_START.into(),
+                SignInError::Refused => session::SIGN_IN_REFUSED.into(),
+                SignInError::Browser(_) => login::COULD_NOT_START.into(),
+                SignInError::Network(_) => session::SIGN_IN_FAILED.into(),
             })
             .await
         }
@@ -1654,7 +1698,7 @@ async fn sign_in(
             let msg = if matches!(e, ApiError::MustUpdate) {
                 MUST_UPDATE_TEXT
             } else {
-                SIGN_IN_FAILED
+                session::SIGN_IN_FAILED
             };
             return fail(msg.into()).await;
         }
@@ -1738,8 +1782,11 @@ async fn sign_in(
         s.signin_revokes.remove(&r);
         s.target = None;
         s.target_account = None;
-        if !c.tokens.remembered() {
-            s.notices.push(tokens::NOT_REMEMBERED.into());
+        s.link_who = None; // this account was chosen just now
+        if c.tokens.remembered() {
+            s.notices.retain(|m| m != tokens::KEYCHAIN_UNREADABLE);
+        } else {
+            notify::add_notice(&mut s.notices, tokens::NOT_REMEMBERED);
         }
         save(&s);
     }
@@ -2060,7 +2107,7 @@ async fn dismiss_notice(app: AppHandle, shell: State<'_, Shell>, text: String) -
     Ok(())
 }
 
-/// Answer to "Connect to <host>?" / "Switch to <host>?" (desktop-client "Switching to another server"). No: nothing
+/// Answer to "Connect to <host>?" / "Switch to <host>?" / "You're signed in as Nora here" (desktop-client "Switching to another server"). No: nothing
 /// changes and the host is never contacted. Yes with `account` (or the only account there): switch to it;
 /// otherwise `{"signin": server}`: the view starts the sign-in there, the current account stays active meanwhile.
 #[tauri::command]
@@ -2070,7 +2117,20 @@ async fn answer_link(
     yes: bool,
     account: Option<String>,
 ) -> Result<Value, String> {
-    let pending = shell.lock().await.pending_link.take();
+    // "You're signed in as Nora here" (`other_person`): asked only while no link waits; its yes means their account.
+    let (pending, person) = {
+        let mut s = shell.lock().await;
+        let person = other_person(&s);
+        let pending = s.pending_link.take();
+        let person = person.filter(|_| pending.is_none());
+        let who = if person.is_some() || !yes || account.is_some() {
+            s.link_who.take()
+        } else {
+            None
+        };
+        let server = pending.or(who.filter(|_| person.is_some()).map(|w| w.0));
+        (server, person)
+    };
     let Some(server) = pending else {
         push_status(&app).await;
         return Ok(json!({}));
@@ -2089,9 +2149,12 @@ async fn answer_link(
             .filter(|(_, a)| a.server == server)
             .map(|(id, _)| id.clone())
             .collect();
-        let pick = account
-            .filter(|a| on.contains(a))
-            .or_else(|| (on.len() == 1).then(|| on[0].clone()));
+        let pick = match &person {
+            Some(p) => p["accounts"][0]["id"].as_str().map(str::to_string),
+            None => account
+                .filter(|a| on.contains(a))
+                .or_else(|| (on.len() == 1).then(|| on[0].clone())),
+        };
         (pick, s.conn.is_some())
     };
     if let Some(id) = pick {
@@ -2142,12 +2205,13 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
             let next = {
                 let mut s = shell.lock().await;
                 let s = &mut *s;
+                s.link_who = deeplink::who(u.as_str()).map(|w| (server.clone(), w));
                 let current = s.conn.as_ref().map(|c| c.server.as_str());
                 let used = &s.settings.used_servers;
                 let next = s
                     .signin_link
                     .receive(&server, signin, current, used, Instant::now());
-                next.map_err(|note| s.notices.push(note))
+                next.map_err(|note| notify::add_notice(&mut s.notices, &note))
             };
             let Ok(next) = next else {
                 push_status(&app).await;
@@ -2183,7 +2247,7 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
                             Err(e) => {
                                 let mut s = shell.lock().await;
                                 if e != "signin" {
-                                    s.notices.push(e);
+                                    notify::add_notice(&mut s.notices, &e);
                                 }
                                 s.target = Some(server);
                                 s.target_account = Some(id.clone());
@@ -2371,7 +2435,6 @@ pub fn run() {
                 settings_path: path,
                 ..Default::default()
             };
-            let first_run = shared.settings.server.is_none();
             let theme = shared.settings.theme.clone();
             app.manage::<Shell>(Arc::new(Mutex::new(shared)));
 
@@ -2467,15 +2530,12 @@ pub fn run() {
                 suggest(&h).await;
                 STARTED.store(true, Ordering::SeqCst);
                 push_status(&h).await;
-                let shell = h.state::<Shell>().inner().clone();
-                let needs_setup = {
-                    let s = shell.lock().await;
-                    s.conn.is_none() || !s.settings.setup_done
-                };
                 let args: Vec<String> = std::env::args().collect();
+                let updated = std::env::var_os(QUIET_START).is_some();
+                std::env::remove_var(QUIET_START);
                 if smoke() {
                     show(&h, None);
-                } else if placement::open_at_start(&args, first_run, needs_setup) {
+                } else if placement::open_at_start(&args) && !updated {
                     show_placed(&h).await;
                 }
                 // Update check every 6 hours.
@@ -2486,8 +2546,15 @@ pub fn run() {
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running KeyConnect");
+        .build(tauri::generate_context!())
+        .expect("error while running KeyConnect")
+        .run(|_app, _event| {
+            // macOS: opening the app again reaches the running one (Linux and Windows: the single-instance plugin).
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show(_app, None);
+            }
+        });
 }
 
 /// A "needs login" notification's click: the view's `kc://go` target "relogin:<provider account id>".

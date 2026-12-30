@@ -8,7 +8,7 @@ The app holds no API keys and sets up no tools. Do that in the [web workspace](a
 
 1. Sign in to the web workspace and open **Desktop app**. The page selects your operating system.
 2. Click **Download for <OS>**.
-3. Install the app. On macOS, drag KeyConnect to Applications.
+3. Install the app. On macOS, drag KeyConnect to Applications. On Linux, see [Start it on Linux](#start-it-on-linux).
 4. Open the app, check the server name and click **Sign in**. Your browser opens. After the sign-in, the app is connected.
 
 Keep the file name your browser gives the download, for example `KeyConnect-0.5.0-arm64@kc.example.com.dmg`. It ends in your server's address. The app reads it on its first start, so you don't have to type the address.
@@ -20,6 +20,16 @@ Keep the file name your browser gives the download, for example `KeyConnect-0.5.
 | Linux | x86_64 and arm64 AppImage and `.deb` |
 
 Pick your system at the top and select **Download**. Other files are further down, closed until you select them. **All downloads** lists every installer of the current version with its size. On macOS the page offers the Apple silicon `.dmg` first. Choose the Intel `.dmg` if you have an Intel Mac. If your system is not macOS, Windows or Linux, the page shows a "not available for this device" note.
+
+### Start it on Linux
+
+The page offers two files. On Debian and Ubuntu, take the `.deb`: open it and click **Install**. The AppImage runs on any Linux:
+
+1. Right-click the file and choose **Properties**.
+2. Allow it to run as a program. The switch has a different name on each desktop, for example **Executable as Program**.
+3. Double-click the file.
+
+In a terminal, `chmod +x <file>` does the same.
 
 ??? note "Check a file you downloaded (optional)"
     Your server also has the checksums and, for a signed release, the Linux signatures. Replace `<version>` with the
@@ -64,11 +74,13 @@ On the first start the app shows "Sign in to KeyConnect" with your server's name
 2. Click **Sign in**.
 3. Sign in in the browser that opens. A passkey works. See [Signing in with a passkey](../passkeys.md). If you are still signed in to the web workspace, the browser may not ask again.
 
-The app then shows "Setup done. KeyConnect is in the menu bar." and "Connected" (on Windows and Linux: "in the system tray"). While you sign in, it shows "Finish in your browser". Click **Cancel** to stop.
+The app then shows "Setup done. KeyConnect is in the menu bar." and "Connected" (on Windows and Linux: "in the system tray"). While you sign in, it shows "Finish in your browser". Click **Cancel** to stop. The browser says "You're signed in" when the app is signed in, else "Not signed in" with the reason.
+
+When you start the app yourself, its panel opens. When it starts with your computer, it stays in the menu bar.
 
 ### If the app asks for the address
 
-The app asks "Connect to your server" when the installer had no address in its name, for example because you downloaded it from GitHub or renamed it. To use a different server, click **Use another server**.
+The app asks "Connect to your server" when the installer had no address in its name, for example because you downloaded it from GitHub or renamed it. To use a different server, click **Other server**. If you quit the app before the sign-in is done, it still has the address at the next start.
 
 === "Open in app link"
 
@@ -76,7 +88,8 @@ The app asks "Connect to your server" when the installer had no address in its n
     2. The app opens and asks "Connect to <host>?". Check the host name.
     3. Click **Connect** and sign in in the browser.
 
-    The link carries only the server address. It carries no code, token or user identity.
+    The link carries the server address and a short code that lets the app see whether you are the person signed in
+    there. It carries no name, email, password or token.
 
     On Linux, start the AppImage once before you use a link: the app then registers itself for `keyconnect://`
     links. It needs the `xdg-utils` package, which desktop systems have. If you move the AppImage, start it once from
@@ -88,6 +101,17 @@ The app asks "Connect to your server" when the installer had no address in its n
     2. Click **Continue**, then **Sign in**.
 
     The app adds `https://` if you leave it out. It refuses `http://` addresses. It keeps the port and drops any path.
+
+### If the app cannot use the address
+
+| The app says | What to do |
+|---|---|
+| Address not found | Check the spelling and your internet connection. |
+| The server does not answer | Check the address and port, or try again later. You may need your company's VPN. |
+| This computer does not trust the server's certificate | Ask the people who run the server. They may have to give you their certificate. |
+| There is no KeyConnect server at this address | Take the address from your team's KeyConnect website. |
+| This server uses another address | Same: take the address from the website. |
+| The server has a problem (error …) | Try again later. |
 
 If a KeyConnect server runs on your own computer at `kc.localhost`, the app can show "KeyConnect on this computer" with **Use it**. **Use it** only fills the address field.
 
@@ -169,7 +193,7 @@ Right-click the icon for the menu: **People asking you**, **Ask for tokens…**,
 
 === "API key"
 
-    Pick the provider and paste the key. For pay-per-token keys, also enter a weekly budget in whole dollars from $1 to $100,000. Z.ai GLM also connects with a pasted key.
+    Pick the provider and paste the key. For pay-per-token keys, also enter a weekly budget in whole dollars from $1 to $100,000. If something is missing, what you typed stays. Z.ai GLM also connects with a pasted key.
 
 When the connection works, the app shows "Connected as '<name>' (<email>). Not shared until you choose."
 
@@ -227,6 +251,8 @@ To add an account:
 3. Click **Sign in**.
 
 If you open an **Open in app** link for another server, the app asks "Switch to <host>?". Click **Switch** to go on, or **No** to stay. Your current account stays active until the new sign-in is complete.
+
+If the website is open for one person and the app for another, **Open in app** says so: "You're signed in as Nora here". Choose **Switch to Ben**, **Add account** if Ben is not in the app yet, or **Stay as Nora**.
 
 To sign out, click **Sign out** in **Settings**. This ends this device's session.
 
