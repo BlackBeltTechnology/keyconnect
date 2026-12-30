@@ -2137,6 +2137,8 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
                     Err(_) => continue,
                 },
             };
+            // Read by the package checks (.github/scripts). The host only: a link may carry more.
+            println!("keyconnect:// link for {}", address::host(&server));
             let next = {
                 let mut s = shell.lock().await;
                 let s = &mut *s;
@@ -2198,6 +2200,58 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
             show_placed(&app).await;
         }
     });
+}
+
+/// Linux AppImage: nothing installed it, so it registers `keyconnect://` itself, again after the file moved. Without
+/// the xdg tools links do not work and the app starts all the same.
+fn register_appimage_links(app: &AppHandle) {
+    if !LINUX {
+        return;
+    }
+    let Ok(exe) = tauri::utils::platform::current_exe() else {
+        return;
+    };
+    let Some(appimage) = deeplink::appimage_target(
+        std::env::var_os("APPIMAGE").map(Into::into),
+        std::env::var_os("APPDIR").map(Into::into),
+        &exe,
+        std::path::Path::new("/usr/share/applications/KeyConnect.desktop"),
+    ) else {
+        return;
+    };
+    let (Ok(data), Ok(own), Some(name)) = (
+        app.path().data_dir(),
+        app.path().app_data_dir(),
+        exe.file_name().and_then(|n| n.to_str()),
+    ) else {
+        return;
+    };
+    // The plugin's file name.
+    let entry = data
+        .join("applications")
+        .join(format!("{name}-handler.desktop"));
+    let current =
+        std::fs::read_to_string(&entry).is_ok_and(|e| deeplink::entry_opens(&e, &appimage));
+    if current && app.deep_link().is_registered("keyconnect").unwrap_or(false) {
+        return;
+    }
+    if let Err(e) = app.deep_link().register("keyconnect") {
+        eprintln!("keyconnect:// links are not registered: {e}");
+    }
+    // The plugin writes the entry before it asks the xdg tools, so it gets its command and icon either way.
+    let icon = own.join("icon.png");
+    let Some(text) = std::fs::read_to_string(&entry)
+        .ok()
+        .and_then(|e| deeplink::dress_entry(&e, &appimage, &icon))
+    else {
+        return;
+    };
+    let saved = std::fs::create_dir_all(&own)
+        .and_then(|()| std::fs::write(&icon, include_bytes!("../icons/128x128.png")))
+        .and_then(|()| std::fs::write(&entry, text));
+    if let Err(e) = saved {
+        eprintln!("keyconnect:// entry is incomplete: {e}");
+    }
 }
 
 /// First start: the server named by the installer. Shown only; nothing is contacted before the user's click.
@@ -2397,6 +2451,9 @@ pub fn run() {
                     _ => {}
                 });
             }
+
+            let h = handle.clone();
+            tauri::async_runtime::spawn_blocking(move || register_appimage_links(&h));
 
             let h = handle.clone();
             app.deep_link().on_open_url(move |e| on_link(&h, e.urls()));

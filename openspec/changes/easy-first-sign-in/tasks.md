@@ -13,6 +13,8 @@
   under the plain name (`macos-dmg-checks.sh`: mount, copy the app out, start; `linux-package-smoke.sh`: AppImage and `.deb`,
   proven locally on arm64; `windows-nsis-smoke.ps1`). `.deb` and NSIS also: `keyconnect://` opens the installed app. Not
   covered by CI: a browser's quarantine record with the built app (only `tests/origin.rs`).
+- [x] 2.5 `keyconnect://` reaches the AppImage (issue #3, packaging). Verify: `tests/appimage_links.rs`, `linux-package-smoke.sh`
+  (`client/scripts/appimage-links.sh`) in a container.
 - [x] 3.1 Passkey offer after sign-up (D4). Verify: L3 on a real Keycloak with a virtual authenticator.
 - [x] 3.2 Passkey page without the name prompt and "Sign out from other devices"; offer at most once in 30 days. Verify: L1, L3.
 - [x] 3.3 A new person lands on the Desktop app page (D6). Verify: L1 web, L3 incl. phone.

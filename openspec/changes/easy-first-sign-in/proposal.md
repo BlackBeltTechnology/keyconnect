@@ -10,6 +10,7 @@ it, sign in with the browser, done. Today the app asks for the server address on
 - On first start the app reads that name and opens on one screen: the server's name and **Sign in**. A download from GitHub
   or anywhere else has no address in its name, so the app asks for it as before.
 - After signing up, a person is offered a passkey without typing the new password again, when Keycloak allows it.
+- The Linux AppImage registers `keyconnect://` itself (issue #3, packaging).
 - The Desktop app page shows the path as steps: download, install, sign in.
 
 ## Capabilities

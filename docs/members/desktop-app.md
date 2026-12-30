@@ -78,6 +78,10 @@ The app asks "Connect to your server" when the installer had no address in its n
 
     The link carries only the server address. It carries no code, token or user identity.
 
+    On Linux, start the AppImage once before you use a link: the app then registers itself for `keyconnect://`
+    links. It needs the `xdg-utils` package, which desktop systems have. If you move the AppImage, start it once from
+    its new place.
+
 === "Type the address"
 
     1. Type your server address, for example `keyconnect.example.com`.

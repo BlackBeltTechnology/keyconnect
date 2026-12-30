@@ -4,6 +4,7 @@
 //! that this app finishes (desktop-client "Sign-in started on the website"). It holds no secret.
 
 use crate::address;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use url::Url;
 
@@ -129,4 +130,54 @@ impl Waiting {
     pub fn clear(&mut self) {
         self.0 = None;
     }
+}
+
+/// Linux: the AppImage this start registers for `keyconnect://`. None outside an AppImage (`$APPIMAGE` inherited from
+/// another one has a foreign `$APPDIR`) and where the .deb's own entry (`system_entry`) handles the scheme.
+pub fn appimage_target(
+    appimage: Option<PathBuf>,
+    appdir: Option<PathBuf>,
+    exe: &Path,
+    system_entry: &Path,
+) -> Option<PathBuf> {
+    appimage.filter(|_| appdir.is_some_and(|d| exe.starts_with(d)) && !system_entry.exists())
+}
+
+/// The entry's command for `appimage`. xdg-open without a desktop environment cannot run a quoted command, so only a
+/// path with a space or another special character is quoted.
+fn exec_line(appimage: &Path) -> String {
+    let path = appimage.display().to_string();
+    if path
+        .chars()
+        .all(|c| c.is_alphanumeric() || "/._+@-".contains(c))
+    {
+        format!("Exec={path} %u")
+    } else {
+        format!("Exec=\"{path}\" %u")
+    }
+}
+
+/// The user's handler entry already hands links to `appimage`.
+pub fn entry_opens(entry: &str, appimage: &Path) -> bool {
+    let exec = exec_line(appimage);
+    entry.lines().any(|l| l == exec)
+}
+
+/// The deep-link plugin's entry with that command and the app's icon (its template has none); none when nothing changes.
+pub fn dress_entry(entry: &str, appimage: &Path, icon: &Path) -> Option<String> {
+    let mut lines: Vec<String> = entry
+        .lines()
+        .map(|l| {
+            if l.starts_with("Exec=") {
+                exec_line(appimage)
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    if !lines.iter().any(|l| l.starts_with("Icon=")) {
+        lines.push(format!("Icon={}", icon.display()));
+    }
+    let done = lines.join("\n") + "\n";
+    (done != entry).then_some(done)
 }
