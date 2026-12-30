@@ -52,14 +52,17 @@ class LiteLLM:
         params: dict[str, Any] | None = None,
         timeout: float | None = None,
     ) -> Any:
-        r = await self._http.request(
-            method,
-            self._base + path,
-            json=body,
-            params=params,
-            headers=self._auth,
-            timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
-        )
+        try:
+            r = await self._http.request(
+                method,
+                self._base + path,
+                json=body,
+                params=params,
+                headers=self._auth,
+                timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
+            )
+        except httpx.TransportError as e:  # down or too slow: the callers' own "try again", never a raw 500
+            raise LiteLLMError(503, type(e).__name__) from e
         if r.status_code >= 400:
             # scrubbed: LiteLLM validation/DB errors may echo the request (provider tokens) into logs and the DB
             raise LiteLLMError(r.status_code, logscrub.scrub(r.text[:4000])[:500])

@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 import pytest
-from keyconnect_api.accounts import definitions, generated, logins
+from keyconnect_api.accounts import connect_form, definitions, generated, logins
 from keyconnect_api.catalog import served
 from keyconnect_api.db.models import Account, AccountCredential
 from keyconnect_api.errors import KeyConnectError
@@ -318,3 +318,70 @@ async def test_no_catalog_model_lists_the_entered_endpoints_models(stored, fake_
     probe = next(b for p, b in fake_litellm.calls if p == "/health/test_connection")  # checked on a listed model
     assert probe["litellm_params"]["model"] == "hosted_vllm/llama-3.3-70b"
     assert probe["litellm_params"]["api_base"] == "http://10.0.0.7:8000/v1"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [(404, "text/plain", b"not found"), (200, "text/html", b"<html>Welcome</html>"), (200, "text/plain", b'{"ok": 1}')],
+)
+async def test_entered_address_that_is_no_model_api_is_refused(stored, fake_litellm, answer):
+    import httpx
+
+    status, kind, body = answer
+    stored.base_transport = httpx.MockTransport(
+        lambda _: httpx.Response(status, content=body, headers={"content-type": kind})
+    )
+    stored.base_hosts = lambda: ["10.0.0.0/24"]
+    vals = {"api_base": "http://10.0.0.7:8000/nothing", "api_key": "local-key"}
+    with pytest.raises(KeyConnectError, match="No model list at this address") as e:
+        await logins.connect_api_key(stored, "ben", "g-platform", "hosted_vllm", vals, 5, None)
+    assert e.value.status == 400 and not fake_litellm.deployments
+
+
+async def test_entered_address_refusing_the_key(stored, fake_litellm):
+    import httpx
+
+    stored.base_transport = httpx.MockTransport(lambda _: httpx.Response(401, json={"error": "bad key"}))
+    stored.base_hosts = lambda: ["10.0.0.0/24"]
+    vals = {"api_base": "http://10.0.0.7:8000/v1", "api_key": "wrong"}
+    with pytest.raises(KeyConnectError, match="These details were not accepted by"):
+        await logins.connect_api_key(stored, "ben", "g-platform", "hosted_vllm", vals, 5, None)
+    assert not fake_litellm.deployments
+
+
+@pytest.mark.parametrize("answer", [(503, {}), (200, {"object": "list", "data": None})])
+async def test_busy_or_empty_endpoint_still_connects(stored, fake_litellm, answer):
+    import httpx
+
+    stored.base_transport = httpx.MockTransport(lambda _: httpx.Response(answer[0], json=answer[1]))
+    stored.base_hosts = lambda: ["10.0.0.0/24"]
+    vals = {"api_base": "http://10.0.0.7:8000/v1", "api_key": "local-key"}
+    a = await logins.connect_api_key(stored, "ben", "g-platform", "hosted_vllm", vals, 5, None)
+    assert a.models == [] and a.deployment_id in fake_litellm.deployments
+
+
+async def test_litellm_down_says_try_again(stored, fake_litellm, catalog, monkeypatch):
+    import httpx
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    monkeypatch.setattr(stored.litellm, "_http", httpx.AsyncClient(transport=httpx.MockTransport(down)))
+    with pytest.raises(KeyConnectError, match="Try again") as e:
+        await logins.connect_api_key(stored, "ben", "g-platform", "groq", {"api_key": "gsk-9"}, 20, None)
+    assert e.value.status == 503
+
+
+async def test_base_hosts_only_the_server_with_the_file_writes(tmp_path):
+    import fakeredis
+    from keyconnect_plugin.ledger import keys
+
+    r = fakeredis.FakeAsyncRedis(decode_responses=True)
+    f = tmp_path / "config.yaml"
+    f.write_text("connect:\n  allowedBaseHosts: [fake-provider]\n")
+    await connect_form.mirror_base_hosts(r, f)
+    await connect_form.mirror_base_hosts(r, tmp_path / "none.yaml")  # a second server without the config folder
+    assert await r.get(keys.cfg_base_hosts()) == '["fake-provider"]'
+    f.write_text("connect: {}\n")  # the setting removed where the file is
+    await connect_form.mirror_base_hosts(r, f)
+    assert await r.get(keys.cfg_base_hosts()) == "[]"
