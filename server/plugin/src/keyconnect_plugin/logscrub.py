@@ -19,7 +19,10 @@ TOKEN_REDACTED = "[redacted]"
 _TOKENS = re.compile(
     r"\bgh[pousr]_[A-Za-z0-9]{20,}|\bAIza[0-9A-Za-z_-]{30,}|\bya29\.[\w.-]+|\b(?P<tid>tid=)[^\s\"',}]+"
     r"|\bsk-[A-Za-z0-9][A-Za-z0-9_-]{15,}|\b(?P<bearer>[Bb]earer )[A-Za-z0-9._~+/=-]{8,}"
+    r"|\b(?:gsk_|xai-)[A-Za-z0-9_-]{16,}|\b[0-9a-f]{32}\.[A-Za-z0-9]{16}\b"  # Groq, xAI, Z.ai
 )
+# whose account it is: an error may reach members who only share the account
+_WHO = re.compile(r"\b(?:org|proj|acct|user)[-_][A-Za-z0-9_-]{8,}|[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 
 def _token(m: re.Match[str]) -> str:
@@ -30,6 +33,13 @@ def secrets(text: str) -> str:
     """Only the token formats redacted (provider error text kept): the provider message passed to the client and
     logged for operators on a refusal (Anthropic `sk-ant-*`, OpenAI `sk-*`, Bearer values and the formats above)."""
     return _TOKENS.sub(_token, text)
+
+
+def for_client(text: str, key: str = "") -> str:
+    """A provider's error as members may read it: no credential (`key`: the account's own), organisation id or email."""
+    if len(key) >= 8:
+        text = text.replace(key, TOKEN_REDACTED)
+    return _WHO.sub(TOKEN_REDACTED, secrets(text))
 
 
 def scrub(text: str) -> str:

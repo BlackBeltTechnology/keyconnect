@@ -104,7 +104,7 @@ When every candidate account refused the model, the client SHALL receive the pro
 
 #### Scenario: Overloaded provider
 - **WHEN** the only account serving `claude-sonnet-5-5` answers 529 `overloaded_error` "Overloaded" on every attempt
-- **THEN** the client receives 529 with type `overloaded_error` and message "Overloaded"
+- **THEN** a Messages client receives 529 and a Responses or Chat client 503, with the message "Overloaded"
 
 #### Scenario: Credit used up
 - **WHEN** the only OpenAI account answers 429 `insufficient_quota`

@@ -25,7 +25,7 @@ def test_snapshot_reads_litellms_static_data_with_the_network_blocked(monkeypatc
 
     monkeypatch.setattr(litellm, "get_llm_provider", spy)
     snap = providers.snapshot()
-    assert snap["litellm_version"] == "1.109.1"
+    assert snap["litellm_version"] == "1.116.0"
     p = snap["providers"]
     assert len(p) == len(litellm.provider_list)
     assert not {"chatgpt", "github_copilot"} & set(asked)  # LiteLLM's own logins are never touched

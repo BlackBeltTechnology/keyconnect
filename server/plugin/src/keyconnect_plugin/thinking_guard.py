@@ -1,4 +1,4 @@
-"""Two guards so that no thinking block is ever taken out of a conversation (docs/architecture.md section 5).
+"""Three guards so that no thinking block is ever taken out of a conversation (docs/architecture.md section 5).
 
 1. D2: LiteLLM's /v1/messages handler retries a 400 about a thinking block by stripping every thinking block and the
    `thinking` param and re-sending (`BaseAnthropicMessagesConfig.should_retry_anthropic_messages_on_http_error`). No
@@ -9,8 +9,12 @@
    narration). Its replay asks `text_split_at_thinking_blocks` whether their place is known; the guard says yes. Not
    when the request has a server-side tool: a hidden step may lie between the blocks, and Claude refuses them side by
    side then. LiteLLM also calls the function to build answers, with a list instead of a tuple: unchanged.
+3. Native /v1/messages runs in Python: LiteLLM's Rust path strips thinking and re-sends on its own, past guard 1, and
+   `LITELLM_RUST` does not turn it off for Claude (`rust_bridge.catalog.RULES`: RUST_REQUIRED). The guard sets that one
+   rule to PYTHON_ONLY; LiteLLM keeps the Python handler.
 """
 
+import dataclasses
 import importlib
 from contextvars import ContextVar
 from types import ModuleType
@@ -22,6 +26,7 @@ from litellm.llms.anthropic.common_utils import (
     is_narration_block,
 )
 from litellm.llms.base_llm.anthropic_messages.transformation import BaseAnthropicMessagesConfig
+from litellm.rust_bridge import catalog
 
 ORIGINAL = BaseAnthropicMessagesConfig.should_retry_anthropic_messages_on_http_error
 SPLIT = "text_split_at_thinking_blocks"
@@ -55,6 +60,12 @@ def _placed(content: Any, blocks: Any) -> Any:
     return () if not _server_tools.get() or all(map(is_narration_block, blocks[1:])) else None
 
 
+def _in_python(rule: catalog.RouteRule) -> catalog.RouteRule:
+    if rule.route is not catalog.Route.MESSAGES or rule.rollout is catalog.Rollout.PYTHON_ONLY:
+        return rule
+    return dataclasses.replace(rule, rollout=catalog.Rollout.PYTHON_ONLY)
+
+
 def note_request(data: dict[str, Any]) -> None:
     """Pre-call: does the request offer a tool the provider runs itself?"""
     tools = data.get("tools")
@@ -65,8 +76,9 @@ def note_request(data: dict[str, Any]) -> None:
 def install() -> None:
     BaseAnthropicMessagesConfig.should_retry_anthropic_messages_on_http_error = _keep_thinking  # type: ignore[method-assign]
     setattr(bridge(), SPLIT, _placed)
+    catalog.RULES = tuple(_in_python(r) for r in catalog.RULES)  # type: ignore[misc]
 
 
 def installed() -> bool:
     kept = BaseAnthropicMessagesConfig.should_retry_anthropic_messages_on_http_error is _keep_thinking
-    return kept and getattr(bridge(), SPLIT) is _placed
+    return kept and getattr(bridge(), SPLIT) is _placed and all(_in_python(r) is r for r in catalog.RULES)

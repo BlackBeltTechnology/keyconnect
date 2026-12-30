@@ -358,6 +358,45 @@ async def test_key_without_owner_or_group_refused(gw, seed):
     assert ei.value.type == "keyconnect_group_required"
 
 
+async def _fails(gw, e, dep_id="dep-A", cid="req-1"):
+    e.litellm_response_headers = getattr(e, "litellm_response_headers", None) or {}
+    await gw.h.async_post_call_failure_deployment_hook(
+        {"metadata": {"model_info": {"id": dep_id}}, "litellm_call_id": cid}, e, "x"
+    )
+
+
+async def _asked_again(gw, failed="dep-A", cid="req-1"):
+    with pytest.raises(Exception) as ei:
+        await gw.router._core._custom_strategy.async_get_available_deployment(
+            CLAUDE,
+            request_kwargs={"litellm_call_id": cid, "metadata": {"previous_models": [{"deployment_id": failed}]}},
+        )
+    return ei.value
+
+
+async def test_overloaded_provider_is_named_not_no_room(gw):
+    await call(gw)
+    e = litellm.InternalServerError(message="AnthropicException - Overloaded", llm_provider="anthropic", model="m")
+    await _fails(gw, e)
+    got = await _asked_again(gw)
+    assert got is e and "retry-after" not in e.litellm_response_headers  # an overload closes no account
+
+
+async def test_used_up_credit_is_named_with_the_next_opening(gw):
+    await call(gw)
+    e = litellm.RateLimitError(message="insufficient_quota: add credit", llm_provider="openai", model="m")
+    await _fails(gw, e)
+    got = await _asked_again(gw)
+    assert got is e and int(e.litellm_response_headers["retry-after"]) >= 1
+
+
+async def test_no_provider_asked_stays_no_room(gw):
+    await gw.r.hset(keys.cooldown(account_id="A"), "until_ms", gw.seed_now + 1_200_000)
+    with pytest.raises(Exception) as ei:
+        await call(gw)
+    assert ei.value.type == "keyconnect_no_room"
+
+
 async def test_reinstall_failure_is_503(gw):
     # gateway-runtime "Re-install fails"
     gw.router.fail_install = True

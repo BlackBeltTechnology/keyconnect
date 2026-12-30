@@ -109,6 +109,7 @@ class Ctx:
     model_refused: BaseException | None = None  # provider per-model refusal of a failed attempt
     refused_deps: set[str] = field(default_factory=set)  # deployments that refused the model in this request
     model_refusal: dict[str, Any] | None = None  # every serving account refused the model: the refusal to answer
+    failed: tuple[BaseException, bool] | None = None  # last provider error of this request, and: it closed the account
 
 
 def dialect_of(data: dict[str, Any]) -> Dialect:
@@ -118,6 +119,14 @@ def dialect_of(data: dict[str, Any]) -> Dialect:
     if "/chat/completions" in url:
         return Dialect.CHAT
     return Dialect.RESPONSES
+
+
+def _key_of(deployment_id: Any) -> str:
+    """The credential of a deployment, to take it out of the provider's error text."""
+    with contextlib.suppress(Exception):
+        params = _router().get_deployment(model_id=str(deployment_id)).litellm_params
+        return str(params.get("api_key") or "")
+    return ""
 
 
 def previous_deployments(request_kwargs: dict[str, Any]) -> set[str]:
@@ -370,9 +379,11 @@ class KeyConnectHandler(CustomLogger):
                 rf = decision.refusal
                 # a retry after a provider 401 that finds no other account answers the provider's 401 (6.23);
                 # every serving account refused the model: the provider's own refusal, not keyconnect_no_room
+                # an account was asked and failed: its own error says more than keyconnect_no_room
                 ctx.no_retry = (
                     ctx.unauthorized
                     or self._provider_refusal(ctx, now)
+                    or (self._last_error(ctx, rf.retry_after_s) if rf.code == "keyconnect_no_room" else None)
                     or failure.refusal(rf.status, rf.code, rf.message, rf.retry_after_s)
                 )
                 raise ctx.no_retry
@@ -566,12 +577,15 @@ class KeyConnectHandler(CustomLogger):
         return None
 
     async def _deployment_failure(self, exception: BaseException, request_data: dict[str, Any]) -> None:
-        now = await self.now_ms()
         dep = getattr(exception, "failed_deployment_id", None) or _called_deployment(request_data)
+        failure.scrub(exception, _key_of(dep))
+        now = await self.now_ms()
         f = failure.classify(exception, now, dep)
         if f.origin is not Origin.PROVIDER or not dep:
             return
         ctx = self.ctx.get(str(request_data.get("litellm_call_id") or ""))
+        if ctx is not None:
+            ctx.failed = (exception, f.cooldown is not None)
         account_id = await self.r.get(keys.deployment_account(deployment_id=str(dep)))
         if account_id and f.cooldown == "429":  # a Claude subscription may have refused just this model
             kind = await self.r.hget(keys.account(account_id=account_id), "quota_headers")
@@ -606,6 +620,16 @@ class KeyConnectHandler(CustomLogger):
             await self._cooldown(account_id, now, f.cooldown, f.reset_ms)
         if f.refresh:
             await self._ask_refresh(account_id, now, "401")
+
+    def _last_error(self, ctx: Ctx, retry_after_s: int | None) -> BaseException | None:
+        """The last provider error of this request; an account it closed says when the next one opens."""
+        if ctx.failed is None:
+            return None
+        e, closed = ctx.failed
+        if closed and retry_after_s is not None:
+            h = getattr(e, "litellm_response_headers", None) or {}
+            e.litellm_response_headers = {**dict(h), "retry-after": str(retry_after_s)}  # type: ignore[attr-defined]
+        return e
 
     def _provider_refusal(self, ctx: Ctx, now: int) -> BaseException | None:
         """Every serving account refused the model: this request's provider error, else the stored one (a
@@ -834,6 +858,8 @@ class KeyConnectHandler(CustomLogger):
                     raise failure.refusal(502, guard.EMPTY_OUTPUT, guard.EMPTY_MESSAGE)
                 yield chunk
         except Exception as e:
+            if ctx is not None and ctx.choice is not None:
+                failure.scrub(e, _key_of(ctx.choice.account.deployment_id))
             if ctx is not None and not ctx.empty and not ctx.finished:
                 with contextlib.suppress(Exception):
                     await self._finish(ctx, settle=None, f=failure.classify(e))

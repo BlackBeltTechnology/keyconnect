@@ -62,17 +62,21 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
   "credit balance is too low", "insufficient balance", "insufficient funds" or "insufficient credits". Checked before
   the rate-limit rule. The provider's text is not shown: it may echo the request.
 - **D5 The provider's own error.** When no account is left and this request got at least one provider failure, the client
-  gets the last one instead of `keyconnect_no_room`: a new error with the provider's status and type and its scrubbed
-  message. Retry-After is today's earliest opening (`decision.refusal.retry_after_s`); an overload without a cooldown
+  gets the last one instead of `keyconnect_no_room`: the provider's own error, scrubbed. LiteLLM answers an
+  overload (529) as 503 in the OpenAI formats, as their clients expect. Retry-After is today's earliest opening (`decision.refusal.retry_after_s`); an overload without a cooldown
   keeps the provider's own value or has none. Order as today: a 401, then a refusal of the model, then this. The message
   may come from someone else's account: scrubbing learns the account's own key, `gsk_`, `xai-`, Z.ai keys, organisation
   ids and email addresses, and applies to the refusal of a model too. LiteLLM retries once and does not ask the
-  strategy again when that fails, so the same scrubbing also runs in `async_post_call_failure_hook` and on stream errors.
+  strategy again when that fails, and it accepts no replacement error from a callback. So the error is cleaned in place in
+  the hook that runs for every failed deployment call, and again for errors in mid-stream.
 - **D6 Install check.** `installed()` is `router._core._custom_strategy is self.strategy`, checked again right after
   installing. That is per router object, so the old check of the router's identity goes. Still 503 when it is not ours. The touchpoint test reads the instance, not the class.
 - **D7 Thinking guard.** Take and pass on every further argument (`caller_messages` decides other retries), and use
   LiteLLM's wider `is_anthropic_thinking_strip_error`; also answer False for the new "must open with thinking" retry. No
-  resend without thinking, as before.
+  resend without thinking, as before. 1.116.0 sends Claude's `/v1/messages` from Rust, past every Python guard, and there
+  re-sends without thinking by itself. `LITELLM_RUST=false` does not change that: the rule is RUST_REQUIRED
+  (`rust_bridge/catalog.py:209`). The guard sets that one rule to PYTHON_ONLY; LiteLLM keeps the Python handler. A test
+  fails when an update removes it.
 - **D8 Two thinking blocks before a text.** Found and reproduced with LiteLLM alone: `_kept_on_text_answer`
   (`responses/litellm_completion_transformation/transformation.py:2906`) replays no thinking at all for a plain text answer
   with several blocks and no position mark. LiteLLM's own comment says Claude 5.6 writes such a pair (thinking, then

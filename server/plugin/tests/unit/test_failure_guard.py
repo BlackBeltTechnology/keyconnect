@@ -254,3 +254,33 @@ def test_unmapped_blocks_in_raw_anthropic_and_gemini_data():
     e = guard.unrepresentable_refusal("container_upload", Dialect.RESPONSES, from_responses=False)
     assert "Responses API;" in e.message and "Use the" not in e.message
     assert "Use the" not in guard.unrepresentable_refusal("x", Dialect.CHAT, from_responses=False).message
+
+
+ZAI = "0123456789abcdef0123456789abcdef.AbCdEfGh12345678"
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "gsk_" + "a1" * 20,
+        "xai-" + "b2" * 20,
+        ZAI,
+        "org-AbC123dEf456",
+        "ana.kiss@example.com",
+        "own-odd-key-format-1234",
+    ],
+)
+def test_a_provider_error_names_no_credential_and_no_owner(secret):
+    e = litellm.InternalServerError(message=f"Incorrect key {secret} provided", llm_provider="groq", model="m")
+    e.body = {"error": {"message": f"bad {secret}", "param": [secret]}}
+    failure.scrub(e, "own-odd-key-format-1234")
+    assert secret not in str(e) + repr(e.args) + repr(e.body) + e.message
+    assert "Incorrect key [redacted] provided" in e.message
+
+
+def test_an_ordinary_provider_error_is_left_as_it_is():
+    text = "Rate limit reached for gpt-5 in user messages: 3 of 3 per min. Visit https://platform.openai.com/account"
+    e = litellm.RateLimitError(message=text, llm_provider="openai", model="m")
+    before = (e.message, str(e), e.args)
+    failure.scrub(e)
+    assert (e.message, str(e), e.args) == before

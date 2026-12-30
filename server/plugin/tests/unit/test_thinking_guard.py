@@ -143,7 +143,9 @@ async def test_every_thinking_block_goes_back_in_place(claude, blocks, tools):
     thinking_guard.install()
     _, sent = await _replay(claude, blocks, tools)
     plain = [{k: v for k, v in b.items() if k in ("type", "thinking", "signature", "data", "text", "id")} for b in sent]
-    want = [{k: v for k, v in b.items() if k in ("type", "thinking", "signature", "data", "text", "id")} for b in blocks]
+    want = [
+        {k: v for k, v in b.items() if k in ("type", "thinking", "signature", "data", "text", "id")} for b in blocks
+    ]
     assert plain == want
 
 
@@ -161,3 +163,32 @@ async def test_built_answers_do_not_change(claude, monkeypatch):
     monkeypatch.setattr(thinking_guard.bridge(), thinking_guard.SPLIT, thinking_guard.ORIGINAL_SPLIT)
     without, _ = await _replay(claude, blocks)
     assert [o["type"] for o in with_guard] == [o["type"] for o in without]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_a_refused_signature_is_never_sent_again_without_thinking(monkeypatch, stream):
+    sent = []
+
+    async def send(self, request, **_):
+        sent.append(json.loads(await request.aread()))
+        text = "messages.1.content.0: Invalid `signature` in `thinking` block"
+        error = {"type": "error", "error": {"type": "invalid_request_error", "message": text}}
+        return httpx.Response(400, json=error, request=request)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    thinking_guard.install()
+    body = [
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": [think("a", SIG[:-4]), TEXT]},
+        {"role": "user", "content": "go"},
+    ]
+    with pytest.raises(Exception, match="Invalid `signature`"):
+        await litellm.anthropic_messages(
+            model="anthropic/claude-opus-5-6",
+            messages=body,
+            max_tokens=4000,
+            thinking={"type": "adaptive"},
+            stream=stream,
+            api_key="k",
+        )
+    assert len(sent) == 1 and sent[0]["messages"][1]["content"][0] == think("a", SIG[:-4])

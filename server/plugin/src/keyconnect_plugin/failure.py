@@ -11,14 +11,16 @@ Code): cooldown `model`, for that (account, model) only, and the provider's type
 kept so the client gets them when no other account serves the model.
 """
 
+import contextlib
 import json
 import logging
 import time
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
+from typing import Any
 
 from keyconnect_plugin.events import Origin, StatusClass
-from keyconnect_plugin.logscrub import secrets
+from keyconnect_plugin.logscrub import for_client, secrets
 
 log = logging.getLogger("keyconnect.failure")
 MAX_COOLDOWN_MS = 31 * 86400 * 1000
@@ -95,6 +97,23 @@ def provider_error(e: BaseException, fallback_type: str) -> tuple[str, str]:
         except (ValueError, AttributeError):
             pass
     return etype, secrets(message)[:2000]
+
+
+def scrub(e: BaseException, key: str = "") -> None:
+    """Cleans a provider's error in place, before LiteLLM retries, logs or answers with it (web-security)."""
+
+    def clean(v: Any) -> Any:
+        if isinstance(v, str):
+            return for_client(v, key)
+        if isinstance(v, dict):
+            return {k: clean(x) for k, x in v.items()}
+        return type(v)(clean(x) for x in v) if isinstance(v, list | tuple) else v
+
+    for name in ("message", "body", "provider_specific_fields", "litellm_debug_info"):
+        if (v := getattr(e, name, None)) is not None and (cleaned := clean(v)) != v:
+            with contextlib.suppress(AttributeError):
+                setattr(e, name, cleaned)
+    e.args = clean(e.args)
 
 
 def _headers(e: BaseException) -> dict[str, str]:
