@@ -25,7 +25,7 @@ server, shown to the user before the browser opens, and never opening the browse
 - **THEN** the app uses `https://keyconnect.example.com` for every server call
 
 #### Scenario: Another server than the installer's
-- **WHEN** the first screen shows kc.example.com and the user clicks "Use another server"
+- **WHEN** the first screen shows kc.example.com and the user clicks "Other server"
 - **THEN** the app asks for the server address, and Back returns to kc.example.com
 
 #### Scenario: Nothing before the click
@@ -33,7 +33,7 @@ server, shown to the user before the browser opens, and never opening the browse
 - **THEN** it opens no browser and makes no request to that address until the user clicks Sign in
 
 ### Requirement: Setup wizard
-On first run without an address from the installer's name the app SHALL show a setup wizard with two steps: Server, Sign in. The server step accepts the server address from the website's "Open in app" link or a typed server address; Connect on "Connect to <host>?" MUST start the sign-in without another click. A completed sign-in SHALL finish setup: the app opens on Accounts and asks nothing more. Notifications and Open at login keep their defaults and MUST stay reachable in Settings. "Run setup again" in Settings MUST restart the wizard at step 1 with the stored server address filled in.
+On first run without an address from the installer's name the app SHALL show a setup wizard with two steps: Server, Sign in. The server step accepts the server address from the website's "Open in app" link or a typed server address; Connect on "Connect to <host>?" MUST start the sign-in without another click. A completed sign-in SHALL finish setup: the app opens on Accounts and asks nothing more. Notifications and Open at login keep their defaults and MUST stay reachable in Settings. "Run setup again" in Settings MUST restart the wizard at step 1 with the stored server address filled in. A typed address SHALL survive quitting the app before the first sign-in finishes; it only fills the field again. The Sign in step SHALL show the server.
 
 #### Scenario: Sign in step
 - **WHEN** the user clicks Sign in on step 2
@@ -42,6 +42,10 @@ On first run without an address from the installer's name the app SHALL show a s
 #### Scenario: Finish setup
 - **WHEN** the first sign-in on this computer is complete
 - **THEN** the popover opens on Accounts with "Connected" in the footer and the message "Setup done. KeyConnect is in the menu bar." appears
+
+#### Scenario: Quit before the first sign-in
+- **WHEN** a user types `keyconnect.example.com`, clicks Continue, quits the app and starts it again
+- **THEN** the Server step shows the address
 
 #### Scenario: Run setup again
 - **WHEN** a user signed in to `https://keyconnect.example.com` clicks "Run setup again"
@@ -66,6 +70,90 @@ After a successful sign-in the app SHALL remember the account's server, Keycloak
 - **WHEN** a user of an older version signed in, quit before Done on the Background step, and starts this version
 - **THEN** the app is signed in and shows Accounts, without a setup step
 
+### Requirement: Server discovery before sign-in
+Before sign-in the app SHALL read the public `/api/public/config` of the server (Keycloak issuer, client ids, `minAppVersion`, API version and feature flags) and use that issuer and the desktop client id for sign-in. The app MUST accept the config only if the issuer is `https://<same host>/auth/...`, the same origin as the server address, and MUST use only the features the server lists. When a server cannot be used, the app SHALL say why: address not found, no answer, certificate not trusted, no KeyConnect server there, another address, or the server's error.
+
+#### Scenario: Config read on connect
+- **WHEN** the user confirms `https://keyconnect.example.com`
+- **THEN** the app requests `https://keyconnect.example.com/api/public/config` without a token and starts sign-in at the issuer it returns
+
+#### Scenario: Feature not listed
+- **WHEN** the app supports a feature flag that the server's config does not list
+- **THEN** the app hides that feature and makes no call for it
+
+#### Scenario: Issuer on another host
+- **WHEN** `https://keyconnect.example.com/api/public/config` returns the issuer `https://login.other.example/auth/realms/keyconnect`
+- **THEN** the app refuses the config, starts no sign-in and says that the server uses another address
+
+#### Scenario: Wrong address
+- **WHEN** the user types an address that does not exist, one of another website, or one with an untrusted certificate
+- **THEN** the app says "Address not found…", "There is no KeyConnect server at this address." or "This computer does not trust the server's certificate…"
+
+### Requirement: Open in app link needs confirmation
+The app SHALL accept `keyconnect://open?server=<https address>` links and read only the server address and the optional `who` code from them. On the first use of a server the app MUST show that server's host name and ask the user to confirm before connecting; while an account is active this is the "Switch to <host>?" prompt ("Switching to another server"), not a second prompt. A server the app has signed in to SHALL be remembered as used, so a later link to it while no account is active connects without asking again. A link to a non-HTTPS address MUST be refused. When the code belongs to another person than the active account on that server, the app SHALL say whose account is open and offer to switch to the other person's account, or to add it; it MUST NOT switch by itself.
+
+#### Scenario: First Open in app
+- **WHEN** the app receives `keyconnect://open?server=https://keyconnect.example.com` for a server it has never used
+- **THEN** it shows "Connect to keyconnect.example.com?" and connects only after the user confirms
+
+#### Scenario: Second link to a used server
+- **WHEN** the user signed in to `https://keyconnect.example.com` through a link, signed out, and later opens another link to the same server
+- **THEN** the app goes to sign-in for keyconnect.example.com without asking "Connect to keyconnect.example.com?"
+
+#### Scenario: Plain HTTP link
+- **WHEN** the app receives `keyconnect://open?server=http://keyconnect.example.com`
+- **THEN** it refuses the link and does not contact that address
+
+#### Scenario: Link while signed out with a remembered account
+- **WHEN** no account is active and the app receives a link to a server where "Ben Miller" is remembered with a valid sign-in
+- **THEN** the app switches to that account without a prompt; with several accounts there it lists them instead
+
+#### Scenario: The website is open for somebody else
+- **WHEN** Ben clicks "Open in app" on the website while the app is open for Nora on the same server and Ben has an account in the app
+- **THEN** the app shows "You're signed in as Nora Park here", "The website is open for Ben Miller.", "Stay as Nora" and "Switch to Ben"
+
+#### Scenario: Somebody without an account in the app
+- **WHEN** the link's person has no account in the app
+- **THEN** the app says "The website is open for someone else." and offers "Add account", which signs in on that server
+
+### Requirement: Sign-in outcome in the browser
+The loopback listener SHALL hold the browser's redirect request open until `keyconnect-api` answered the redirect post, then answer with the real outcome: "Connected as '<name>'" with the account email, or "Not connected" with the server's message (same identity, denied, expired, refused, unreachable). The page SHALL use the KeyConnect card layout, follow the system theme and be self-contained (CSP, no script), with server text escaped. The Keycloak sign-in SHALL say "You're signed in" and "Go back to KeyConnect" only once the app is signed in, else "Not signed in" with the reason.
+
+#### Scenario: Same identity in the browser
+- **WHEN** Ben signs in to the claude.ai account already connected as "Claude1"
+- **THEN** the browser page says "Not connected" and "This Claude account (ben@example.com) is already connected as 'Claude1'. …", never "You're signed in"
+
+#### Scenario: Connected in the browser
+- **WHEN** the server connected the account "Claude2"
+- **THEN** the browser page says "Connected as 'Claude2'" with its email and "You can close this tab."
+
+#### Scenario: Slow server
+- **WHEN** the redirect post takes longer than 20 s
+- **THEN** the page says "Finishing in KeyConnect…" and the app shows the result when it arrives
+
+#### Scenario: Keycloak sign-in fails in the app
+- **WHEN** Keycloak returns to the app and the server then answers `/api/app/me` with an error
+- **THEN** the browser page says "Not signed in" with the text the app shows, never "You're signed in"
+
+### Requirement: Start at login stays in the menu bar
+When the app starts at login ("Open at login"), it SHALL stay in the menu bar (system tray) and MUST NOT open the popover by itself, also when sign-in is needed; the tray icon's tooltip then reads "KeyConnect: sign in needed" and a click on the icon opens the sign-in step. A start by the user (opening the app, also while it runs) SHALL open the popover, signed in or not. The restart after an update opens nothing.
+
+#### Scenario: Login start without a session
+- **WHEN** the computer starts, the app opens at login, and no session is stored for its server
+- **THEN** no popover opens; the tooltip reads "KeyConnect: sign in needed" and clicking the icon shows the sign-in step
+
+#### Scenario: Login start with a session
+- **WHEN** the app opens at login with a stored session
+- **THEN** no popover opens and the app is signed in
+
+#### Scenario: User opens the app before finishing setup
+- **WHEN** the user opens KeyConnect from Applications (or the Start menu) and setup is not finished
+- **THEN** the popover opens at the tray icon on the setup step
+
+#### Scenario: User opens the app while signed in
+- **WHEN** a signed-in user opens KeyConnect from Applications, the Start menu or a file
+- **THEN** the popover opens on Accounts
+
 ## ADDED Requirements
 
 ### Requirement: Links reach the AppImage
@@ -89,3 +177,19 @@ SHALL reach the running app. Missing xdg tools MUST NOT stop the start.
 #### Scenario: No xdg tools
 - **WHEN** the AppImage starts on a system without the xdg tools
 - **THEN** the app starts and reports that links are not registered
+
+### Requirement: What was typed stays
+In the Connect sheet every typed value SHALL survive an error and a redraw until the sheet closes. An example value SHALL be a hint next to
+the field, never look like a filled-in value.
+
+#### Scenario: Budget missing
+- **WHEN** a user pastes an API key, leaves the weekly budget empty and clicks Connect
+- **THEN** the sheet asks for the budget, and the key and the name are still there
+
+### Requirement: One notice per matter
+The app SHALL show a notice once: a repeated one is not added again, and the notices about the keychain replace each other in place. A
+sign-in that is remembered SHALL remove the keychain notice.
+
+#### Scenario: Keychain stays locked
+- **WHEN** the keychain cannot be read several times in a row
+- **THEN** the app shows one keychain notice

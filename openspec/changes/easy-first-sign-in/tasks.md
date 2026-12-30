@@ -19,4 +19,9 @@
 - [x] 3.2 Passkey page without the name prompt and "Sign out from other devices"; offer at most once in 30 days. Verify: L1, L3.
 - [x] 3.3 A new person lands on the Desktop app page (D6). Verify: L1 web, L3 incl. phone.
 - [x] 4.1 Docs: members, checksums, first sign-in. Verify: docs gates.
+- [x] 6.1 One browser, two people (D7). Verify: L1 websec, `tests/e2e/person-switch.spec.ts` on a real Keycloak.
+- [x] 6.2 App: panel on a person's start (D11), whose app it is (D8), typed values kept, one keychain notice, reasons for an unusable
+  server (D9), browser page after the app's outcome (D10). Verify: Rust, client UI, `linux-first-run.sh`.
+- [x] 6.3 Website: AppImage line, .deb button, "No models yet", no "Open in app" on phones. Verify: L1 web.
+- [x] 6.4 Sign-in pages: passkey button in view, password rules first, plain words. Verify: `tests/e2e/theme.spec.ts`.
 - [ ] 5.1 Whole path by an agent on a fresh stack: register, download, install, sign in, passkey, pi package. Verify: report without open findings.

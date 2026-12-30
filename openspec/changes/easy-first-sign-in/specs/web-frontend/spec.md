@@ -1,5 +1,10 @@
 # Spec Delta
 
+## RENAMED Requirements
+
+- FROM: `### Requirement: Open in app carries only the server address`
+- TO: `### Requirement: Open in app carries no credential and names nobody`
+
 ## ADDED Requirements
 
 ### Requirement: Installer names carry the server address
@@ -41,7 +46,7 @@ on Usage as before.
 ## MODIFIED Requirements
 
 ### Requirement: Desktop app download page
-The Desktop app page SHALL preselect the visitor's operating system, offer a macOS, Windows and Linux switch, a "Download for <OS>" button with system requirements, and an "All downloads" table listing every installer of the current version (set in release-deployment) with file name, size and Download. The button SHALL offer the installer for the visitor's processor when the browser tells it; otherwise Apple silicon on macOS and x64 on Windows and Linux; and any file for that system when the server has no other. Installer downloads on this page MUST use short-lived signed URLs from this server under `/downloads/<version>/`.
+The Desktop app page SHALL preselect the visitor's operating system, offer a macOS, Windows and Linux switch, a "Download for <OS>" button with system requirements, and an "All downloads" table listing every installer of the current version (set in release-deployment) with file name, size and Download. The button SHALL offer the installer for the visitor's processor when the browser tells it; otherwise Apple silicon on macOS and x64 on Windows and Linux; and any file for that system when the server has no other. On Linux the other format SHALL be a second button, the `.deb` comes first when the browser names Debian or Ubuntu, and the Install step SHALL say in one line how to start the AppImage. Installer downloads on this page MUST use short-lived signed URLs from this server under `/downloads/<version>/`.
 
 #### Scenario: Windows visitor
 - **WHEN** a user on Windows x64 opens the Desktop app page
@@ -66,3 +71,33 @@ The Desktop app page SHALL preselect the visitor's operating system, offer a mac
 #### Scenario: Signed download link
 - **WHEN** a signed-in user clicks Download for the 0.9.0 macOS .dmg
 - **THEN** the link points under `/downloads/0.9.0/` and carries `sig` and `exp` query parameters
+
+### Requirement: Open in app carries no credential and names nobody
+"Open in app" on the Desktop app page SHALL open `keyconnect://open?server=https://<server>&who=<code>`: the server address and the short code of web-security, no sign-in code, token, name, email or user id. Devices without a desktop app (phones, tablets, ChromeOS) SHALL NOT show it. The desktop app then signs in on its own (desktop-client).
+
+#### Scenario: Open in app link
+- **WHEN** the user on `keyconnect.example.com` clicks "Open in app"
+- **THEN** the browser opens `keyconnect://open?server=https://keyconnect.example.com&who=<12 hex digits>`
+
+#### Scenario: Phone
+- **WHEN** the user opens the page on a phone
+- **THEN** there is no "Open in app"
+
+### Requirement: API access page
+The API access page SHALL show the endpoint `https://<server>/v1` with a copy button and recommend `openai-responses` for every model, with Claude Code using the Anthropic setting. It SHALL explain that `/v1/models` is served by KeyConnect with provider-prefixed ids such as `anthropic/claude-sonnet-4-5`, that a bare id works when exactly one provider has it, and that the list follows the group's accounts and new releases within the hour. While the person's model list is empty, the page SHALL say "No models yet" and what to do.
+
+#### Scenario: Copy base URL
+- **WHEN** the user clicks "Copy base URL"
+- **THEN** `https://<server>/v1` is copied and that button alone shows "Copied" for about 1.5 seconds (see "Copy feedback in place")
+
+#### Scenario: Model id format explained
+- **WHEN** the user reads the model list section
+- **THEN** it names `GET /v1/models` and shows the example id `anthropic/claude-sonnet-4-5`
+
+#### Scenario: Snippets use prefixed ids
+- **WHEN** the user views any snippet that names a model
+- **THEN** the model id is provider-prefixed, for example `anthropic/claude-sonnet-4-5`
+
+#### Scenario: No usable account
+- **WHEN** no account in the group gives the person a model
+- **THEN** the page shows "No models yet. Connect an account in the desktop app, or ask your group to share one."

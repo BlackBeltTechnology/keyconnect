@@ -116,6 +116,8 @@ The page recommends `openai-responses` for every model, with Claude Code on the 
 
 Model ids are provider-prefixed, for example `anthropic/claude-sonnet-4-5`. A bare id such as `claude-sonnet-4-5` works when exactly one provider has it.
 
+If the page says "No models yet", no account in your group is shared with you. Connect one in the [desktop app](desktop-app.md#connect-a-subscription-account), or ask your group to share one. Until then every model answers "Invalid model name".
+
 `GET /v1/models` lists the models you can reach with your key. The list follows your group's accounts and new releases within the hour.
 
 ```bash

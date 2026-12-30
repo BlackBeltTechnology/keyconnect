@@ -176,19 +176,21 @@ class _Config(BaseHTTPRequestHandler):
         self.wfile.write(self.body)
 
 
-@pytest.mark.parametrize("case", ["500", "invalid json", "refused"])
-def test_unusable_config_starts_no_sign_in(keycloak, app, case):
-    """12.66 (X406): `/api/public/config` 500, invalid JSON or refused: the server could not be used."""
+@pytest.mark.parametrize(
+    ("case", "why"), [("500", "error(500)"), ("invalid json", "notkeyconnect"), ("refused", "noanswer")]
+)
+def test_unusable_config_starts_no_sign_in(keycloak, app, case, why):
+    """12.66 (X406): `/api/public/config` 500, invalid JSON or refused: the server could not be used, and why."""
     if case == "refused":
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             origin = f"http://127.0.0.1:{s.getsockname()[1]}"
-        assert app.send("discover", server=origin) == {"error": "unusable"}
+        assert app.send("discover", server=origin) == {"error": f"unusable({why})"}
         return
     handler = type("H", (_Config,), {"status": 500 if case == "500" else 200, "body": b"{not json"})
     srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        assert app.send("discover", server=f"http://127.0.0.1:{srv.server_address[1]}") == {"error": "unusable"}
+        assert app.send("discover", server=f"http://127.0.0.1:{srv.server_address[1]}") == {"error": f"unusable({why})"}
     finally:
         srv.shutdown()

@@ -24,6 +24,12 @@ A passkey is the quickest way: no password to type. Your device unlocks it with 
 On the sign-in page, pick your passkey from the suggestions of the Email field, or click **Use a passkey**. The
 desktop app signs in through your browser, so the same passkey works there.
 
+## Two people in one browser
+
+A browser holds one KeyConnect sign-in at a time. If somebody else signs in there, for example through the desktop app,
+your website session ends. The website does not switch to them by itself: the sign-in page shows their account and "Enter
+your password to continue, or use a different account". Click **Use a different account** to sign in as yourself.
+
 Passkeys in a password manager (for example KeePassXC, 1Password, iCloud Keychain or Google Password Manager) work too.
 The password manager offers the passkey on the sign-in page.
 
