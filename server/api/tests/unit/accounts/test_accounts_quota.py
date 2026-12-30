@@ -77,7 +77,10 @@ def test_malformed_usage_bodies_give_no_reading():
 
 # ---------------------------------------------------------------- persisted snapshots
 async def _claude(deps, fake, sharing=True):
+    """A connected Claude account nobody has polled yet (the first reading at connect: `test_accounts_usage.py`)."""
     _, done = await connect(deps, fake, user="ben", account="acct-q")
+    await deps.redis.delete(keys.api_job_lock(job=f"quotapoll:{done.account_id}"))
+    fake.calls.clear()
     async with deps.sessions() as s, s.begin():
         a = await s.get(Account, done.account_id)
         a.sharing_enabled = sharing

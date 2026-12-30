@@ -238,8 +238,8 @@ pending_use = _spec(
     "Lua ops only",
     False,
     "Accounts without quota headers: requests no reading has measured yet, score the settle time, member "
-    "`<weighted_tokens>|<estimated percent>|<request_id>|<lane field of attribution>` (request_id `-`: tokens of a lane "
-    "that no reading saw increase).",
+    "`<weighted_tokens>|<estimated percent>|<request_id>|<lane field of attribution>` (request_id `-`: a lane's "
+    "tokens that no reading saw increase).",
 )
 attribution = _spec(
     "attribution",

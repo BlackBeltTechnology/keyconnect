@@ -2,11 +2,17 @@
 12): request forms, the three body formats, readings of accounts without quota headers, first reading at connect,
 token refreshed first."""
 
+import asyncio
 import json
 from datetime import datetime
 
 import pytest
-from keyconnect_api.accounts import definitions, oauth, quota
+from keyconnect_api.accounts import definitions, logins, oauth, quota, runner, shared
+from keyconnect_api.accounts.scope import Actor
+from keyconnect_api.db.models import Account, AccountCredential, QuotaSnapshot
+from keyconnect_plugin.ledger import keys
+from keyconnect_plugin.ledger.ops import Ledger
+from sqlalchemy import select
 
 NOW_MS = 1_800_000_000_000
 H = 3_600_000
@@ -220,3 +226,242 @@ def test_usage_definitions_go_to_fixed_hosts():
     raw["quota"]["usageProject"]["url"] = "http://evil.example/x"
     with pytest.raises(ValueError):
         definitions.parse(raw)
+
+
+# ---------------------------------------------------------------- readings of an account (test-plan 3, 4, 7)
+async def zai_account(deps, key="zk-1", **share) -> str:
+    a = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", {"api_key": key}, None, None)
+    if share:
+        async with deps.sessions() as s, s.begin():
+            for k, v in share.items():
+                setattr(await s.get(Account, a.id), k, v)
+    return a.id
+
+
+async def snaps(deps, aid) -> dict[str, float]:
+    async with deps.sessions() as s:
+        rows = (await s.execute(select(QuotaSnapshot).where(QuotaSnapshot.account_id == aid))).scalars()
+        return {q.window: q.used_pct for q in rows}
+
+
+async def in_redis(deps, aid) -> dict[str, float]:
+    names = await deps.redis.smembers(keys.account_windows(account_id=str(aid)))
+    got = {w: await deps.redis.hget(keys.window(account_id=str(aid), window=w), "used_pct") for w in names}
+    return {w: float(v) for w, v in got.items()}
+
+
+async def test_a_window_no_longer_listed_is_removed(deps, fake_oauth, clock):
+    fake_oauth.usage = {"quota/limit": zai(tokens(3, 5, 7), tokens(6, 1, 53))}
+    aid = await zai_account(deps)
+    assert await snaps(deps, aid) == await in_redis(deps, aid) == {"5h": 7, "7d": 53}
+    clock.advance(3600)
+    fake_oauth.usage = {"quota/limit": zai(tokens(3, 5, 8), tokens(6, 1, "?"))}
+    assert await quota.poll(deps, aid)
+    assert await snaps(deps, aid) == await in_redis(deps, aid) == {"5h": 8, "7d": 53}  # it can't read the week: kept
+    clock.advance(3600)
+    fake_oauth.usage = {"quota/limit": zai(tokens(3, 5, 9))}
+    assert await quota.poll(deps, aid)
+    assert await snaps(deps, aid) == await in_redis(deps, aid) == {"5h": 9}
+
+
+async def test_an_unreadable_answer_changes_nothing_and_is_named_in_the_log(deps, fake_oauth, clock, caplog):
+    fake_oauth.usage = {"quota/limit": zai(tokens(3, 5, 7), tokens(6, 1, 53))}
+    aid = await zai_account(deps, key="zk-secret")
+    clock.advance(60)
+    fake_oauth.usage = {"quota/limit": {"surprise": "body-text"}}
+    assert not await quota.poll(deps, aid)
+    assert await snaps(deps, aid) == await in_redis(deps, aid) == {"5h": 7, "7d": 53}
+    (rec,) = [r for r in caplog.records if r.levelname == "WARNING" and "no readable" in r.getMessage()]
+    assert str(aid) in rec.getMessage() and "zai_glm" in rec.getMessage()
+    assert "body-text" not in caplog.text and "zk-secret" not in caplog.text
+
+
+async def test_the_kept_reset_is_the_one_shown(deps, fake_oauth, clock):
+    """Z.ai sends no reset: the first one stays until it passes, in redis-kc and in the snapshot."""
+    fake_oauth.usage = {"quota/limit": zai(tokens(3, 5, 7))}
+    aid = await zai_account(deps)
+    first = NOW_MS + 5 * H
+
+    async def resets() -> set[int]:
+        async with deps.sessions() as s:
+            q = select(QuotaSnapshot.reset_at).where(QuotaSnapshot.account_id == aid)
+            db = int((await s.execute(q)).scalar_one().timestamp() * 1000)
+        return {db, int(await deps.redis.hget(keys.window(account_id=str(aid), window="5h"), "reset_ms"))}
+
+    clock.advance(300)
+    await quota.poll(deps, aid)
+    assert await resets() == {first}
+    clock.advance(5 * 3600)
+    await quota.poll(deps, aid)
+    assert await resets() == {first + 300_000 + 5 * H}
+
+
+async def test_a_request_settled_while_the_provider_answers_keeps_its_estimate(deps, fake_oauth, clock, monkeypatch):
+    fake_oauth.usage = {"quota/limit": zai(tokens(3, 5, 7))}
+    aid = str(await zai_account(deps))
+    ask = deps.provider.usage
+
+    async def slow(d, token):
+        clock.advance(2)
+        now = int(clock.t * 1000)
+        await Ledger(deps.redis).settle("r", aid, "ben", "m", None, now, 0.5, 0, 10, 0, lane_field="own")
+        clock.advance(2)
+        return await ask(d, token)
+
+    monkeypatch.setattr(deps.provider, "usage", slow)
+    assert await quota.poll(deps, aid)
+    assert await in_redis(deps, aid) == {"5h": 7.5}
+    assert await snaps(deps, aid) == {"5h": 7}
+
+
+# ---------------------------------------------------------------- first reading at connect (D2; test-plan 8, 9)
+async def test_a_key_is_read_once_right_after_connect(deps, fake_oauth, clock):
+    fake_oauth.usage = {"quota/limit": zai(tokens(3, 5, 7))}
+    aid = await zai_account(deps, sharing_enabled=True)
+    assert await in_redis(deps, aid) == {"5h": 7}
+    assert await quota.poll_due(deps) == [] and fake_oauth.count("usage") == 1  # the runner does not repeat it
+
+
+async def test_browser_and_device_sign_ins_are_read_once_right_after_connect(deps, fake_oauth):
+    fake_oauth.usage = {"retrieveUserQuota": buckets(0.2), "coding/v1/usages": OLD}
+    fake_oauth.plans["g"] = {"cloudaicompanionProject": "p"}
+    st = await logins.start(deps, "ben", "g-platform", "gemini")
+    done = await logins.finish_redirect(deps, "ben", st.login_id, fake_oauth.approve(st.authorize_url, "g"))
+    assert await in_redis(deps, done.account_id) == {"1d": 80}
+    fake_oauth.access_prefix = "jwt"
+    st = await logins.start(deps, "ben", "g-platform", "kimi")
+    fake_oauth.device_approve(st.user_code, "k")
+    assert await logins.poll_once(deps, st.login_id) is None
+    aid = (await logins.status(deps, "ben", st.login_id)).account_id
+    assert await in_redis(deps, aid) == {"5h": 20, "7d": 25}
+    assert await quota.poll_due(deps) == [] and fake_oauth.count("usage") == 2
+
+
+@pytest.mark.parametrize("fault", ["500", "slow", "bug"])
+async def test_a_failed_first_reading_does_not_undo_the_connect(deps, fake_oauth, clock, monkeypatch, fault):
+    if fault == "500":
+        fake_oauth.script("usage", (500, {}))
+    elif fault == "slow":
+        monkeypatch.setattr(quota, "FIRST_READING_S", 0.05)
+        fake_oauth.delay_s["usage"] = 5
+    else:
+
+        async def boom(*_):
+            raise RuntimeError("x")
+
+        monkeypatch.setattr(deps.provider, "usage", boom)
+    aid = await zai_account(deps, shared_all=True, owner_id=None, group_id=None)
+    monkeypatch.undo()
+    fake_oauth.delay_s.clear()
+    assert await in_redis(deps, aid) == {}
+    clock.advance(15 * 60 - 1)
+    assert await quota.poll_due(deps) == []
+    clock.advance(1)
+    assert await quota.poll_due(deps) == [aid]  # shared with all groups counts as waited for: no jitter
+
+
+async def test_a_given_answer_is_the_first_reading(deps, fake_oauth):
+    """The connect asks before it creates the account; the same answer is the first reading (D3)."""
+    aid = await zai_account(deps)
+    await deps.redis.delete(keys.api_job_lock(job=f"quotapoll:{aid}"))
+    n = fake_oauth.count("usage")
+    await quota.first_reading(deps, aid, zai(tokens(3, 5, 7)))
+    assert await in_redis(deps, aid) == {"5h": 7} and fake_oauth.count("usage") == n
+
+
+async def test_two_replicas_read_once(deps, fake_oauth, clock):
+    aid = await zai_account(deps, sharing_enabled=True)
+    clock.advance(3600)
+    got = await asyncio.gather(*(quota._claim(deps, aid, True) for _ in range(5)))
+    assert sum(got) == 1
+
+
+# ---------------------------------------------------------------- token refreshed first (test-plan 10)
+async def kimi_account(deps, fake_oauth):
+    fake_oauth.access_prefix = "jwt"
+    fake_oauth.expires_in = 3600
+    st = await logins.start(deps, "ben", "g-platform", "kimi")
+    fake_oauth.device_approve(st.user_code, "k")
+    await logins.poll_once(deps, st.login_id)
+    aid = (await logins.status(deps, "ben", st.login_id)).account_id
+    async with deps.sessions() as s, s.begin():
+        (await s.get(Account, aid)).sharing_enabled = True
+    return aid
+
+
+async def test_an_expired_token_is_refreshed_before_the_reading(deps, fake_oauth, clock):
+    aid = await kimi_account(deps, fake_oauth)
+    clock.advance(10 * 3600)
+    fake_oauth.usage = {"coding/v1/usages": OLD}
+    fake_oauth.calls.clear()
+    await runner.tick(deps)
+    kinds = [c["kind"] for c in fake_oauth.calls if c["kind"] in ("refresh", "usage")]
+    assert kinds == ["refresh", "usage"]
+    async with deps.sessions() as s:
+        cred = await s.get(AccountCredential, aid)
+        token = deps.ring.open_json(cred.ciphertext, cred.key_id)["access"]
+    assert [c["auth"] for c in fake_oauth.calls if c["kind"] == "usage"] == [f"Bearer {token}"]
+    assert await in_redis(deps, aid) == {"5h": 20, "7d": 25}
+
+
+@pytest.mark.parametrize("answer", [(500, {}), (400, {"error": "invalid_grant"})])
+async def test_a_failed_refresh_reads_nothing(deps, fake_oauth, clock, caplog, answer):
+    aid = await kimi_account(deps, fake_oauth)
+    clock.advance(10 * 3600)
+    fake_oauth.usage = {"coding/v1/usages": OLD}
+    fake_oauth.calls.clear()
+    fake_oauth.script("refresh", answer)
+    assert await quota.poll(deps, aid) is False
+    assert fake_oauth.count("refresh") == 1 and fake_oauth.count("usage") == 0
+    assert any(r.levelname == "WARNING" and str(aid) in r.getMessage() for r in caplog.records)
+    assert await quota.poll(deps, aid) is False  # the refresh's own retry time holds
+    assert fake_oauth.count("refresh") == 1
+
+
+# ---------------------------------------------------------------- shared with all groups (test-plan 11)
+async def test_usage_flips_of_a_plan_for_all_groups(deps, fake_oauth, clock, monkeypatch):
+    from keyconnect_api.identity import tenancy
+
+    sent = []
+
+    async def fake_notify(session, user_id, type_, payload, dedupe_key=None):
+        sent.append((user_id, payload.get("usage_known")))
+
+    fake_oauth.usage = {"quota/limit": zai(tokens(3, 5, 7))}
+    root = Actor("ben", is_admin=True)
+    a = await logins.connect_api_key(deps, root, None, "zai_glm", {"api_key": "zk"}, None, None, shared_all=True)
+    async with deps.sessions() as s, s.begin():
+        (await s.get(Account, a.id)).shared_caps = {"g-data": 0, "*": 30}  # the data group doesn't see it
+        await s.flush()
+        await shared.mirror_caps(s, deps.redis)
+    monkeypatch.setattr(tenancy, "notify", fake_notify)
+    assert await quota.usage_flips(deps) == [] == sent
+    clock.advance(2 * 3600 + 1)
+    assert await quota.usage_flips(deps) == [a.id]
+    assert sorted(sent) == [("ben", False), ("priya", False)]
+    assert await quota.usage_flips(deps) == []
+    sent.clear()
+    assert await quota.poll_due(deps) == [a.id]
+    assert await quota.usage_flips(deps) == [a.id] and sorted(sent) == [("ben", True), ("priya", True)]
+
+
+async def test_no_snapshot_is_unknown_usage(deps, fake_oauth):
+    aid = await zai_account(deps, sharing_enabled=True)  # no usage endpoint
+    assert await quota.usage_flips(deps) == []
+    fake_oauth.usage = {"quota/limit": zai(tokens(3, 5, 7))}
+    await quota.poll(deps, aid)
+    assert await quota.usage_flips(deps) == [aid]
+
+
+# ---------------------------------------------------------------- caps on readings (test-plan 5, 6a at L1)
+async def test_a_group_cap_holds_over_several_readings(deps, fake_oauth, clock):
+    fake_oauth.usage = {"quota/limit": zai(tokens(3, 5, 0))}
+    aid = str(await zai_account(deps))
+    ledger = Ledger(deps.redis)
+    for i, used in enumerate((4, 7, 10)):
+        clock.advance(300)
+        now = int(clock.t * 1000)
+        await ledger.settle(f"r{i}", aid, "ben", "m", None, now, 0.5, 0, 1000, 0, lane_field="shared:g-data")
+        fake_oauth.usage = {"quota/limit": zai(tokens(3, 5, used))}
+        await quota.poll(deps, aid)
+    assert (await shared.group_window_pct(deps.redis, [aid]))[aid] == {"g-data": 10}
