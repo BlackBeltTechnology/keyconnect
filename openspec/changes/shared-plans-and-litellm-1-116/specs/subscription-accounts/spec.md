@@ -22,12 +22,17 @@ The system SHALL let a user connect Claude, ChatGPT, GitHub Copilot, Gemini and 
 - **WHEN** a user pastes a Z.ai key into "Z.ai GLM Coding Plan" and Z.ai answers that the key has no coding plan
 - **THEN** the connect is refused with "This key has no GLM Coding Plan. Connect it as Z.ai API instead." and nothing is created
 
+#### Scenario: Mistyped key in the plan entry
+- **WHEN** a user pastes a wrong key into "Z.ai GLM Coding Plan"
+- **THEN** the connect is refused with "This doesn't look like a key for this provider."
+
 #### Scenario: Z.ai API
 - **WHEN** a user connects "Z.ai API" with a key and a $20 weekly budget
 - **THEN** the account is `metered` and uses LiteLLM's own Z.ai route and prices
+- **AND** a conversation started on a Z.ai plan never moves to it, nor back
 
 ### Requirement: Credential checked before an account is created
-Before an API-key account is created keyconnect-api SHALL check the credential with a LiteLLM `/health/test_connection` call (max 16 output tokens) on the cheapest catalog chat model of the provider or the SageMaker endpoint. An authentication error or missing credit SHALL end the check. Missing credit is a 402 or a refusal whose text says the credit, balance or billing is used up; it SHALL refuse with "<provider> accepted the key but says it has no credit left. Add credit there and try again.", without the provider's text. After any other refusal up to 3 more chat models, spread over the price range, SHALL be asked, within 60 seconds in all, before the credential counts as refused. Each call SHALL carry a fresh `litellm_session_id`, which is not stored with the account. An authentication, permission, bad request or unreachable answer refuses: "This doesn't look like a key for this provider." for one key, else "These details were not accepted by <provider>.". A rate limit, timeout or 5xx as the first answer connects. No catalog model: no check, but an entered base URL SHALL answer `<base URL>/models`: a 401 or 403 refuses as above, and an address that answers without a model list (404, 405, a web page) refuses with "No model list at this address. Check the API base.". An empty list, a timeout or a 5xx connects. When neither call gives a verdict and nothing accepts a connection at the entered base URL, the connect SHALL be refused with "Nobody answers at this address. Check the API base."; for a provider of `seed.yaml` it is tried again, after the others. LiteLLM not answering SHALL be a 503 "Try again", nothing created.
+Before an API-key account is created keyconnect-api SHALL check the credential with a LiteLLM `/health/test_connection` call (max 16 output tokens) on the cheapest catalog chat model of the provider or the SageMaker endpoint. An authentication error or missing credit SHALL end the check. Missing credit is a 402, a 429 with a provider code for an empty balance (`insufficient_quota`, Z.ai 1113), or another 4xx that says the credit balance is too low or insufficient; it is decided before the rate-limit rule and SHALL refuse with "<provider> accepted the key but says it has no credit left. Add credit there and try again.", without the provider's text. After any other refusal up to 3 more chat models, spread over the price range, SHALL be asked, within 60 seconds in all, before the credential counts as refused. Each call SHALL carry a fresh `litellm_session_id`, which is not stored with the account. An authentication, permission, bad request or unreachable answer refuses: "This doesn't look like a key for this provider." for one key, else "These details were not accepted by <provider>.". A rate limit, timeout or 5xx as the first answer connects. No catalog model: no check, but an entered base URL SHALL answer `<base URL>/models`: a 401 or 403 refuses as above, and an address that answers without a model list (404, 405, a web page) refuses with "No model list at this address. Check the API base.". An empty list, a timeout or a 5xx connects. When neither call gives a verdict and nothing accepts a connection at the entered base URL, the connect SHALL be refused with "Nobody answers at this address. Check the API base."; for a provider of `seed.yaml` it is tried again, after the others. LiteLLM not answering SHALL be a 503 "Try again", nothing created.
 
 #### Scenario: Wrong key
 - **WHEN** the check answers an authentication error for a Groq key
@@ -65,6 +70,10 @@ Before an API-key account is created keyconnect-api SHALL check the credential w
 - **WHEN** the cheapest model of the catalog is an embedding model
 - **THEN** it is not asked
 
+#### Scenario: Rate limit that mentions billing
+- **WHEN** the check answers Google's per-minute 429 "You exceeded your current quota, please check your plan and billing details" without a code for an empty balance
+- **THEN** the account connects
+
 #### Scenario: Key without credit
 - **WHEN** the check answers 429 "insufficient_quota: You exceeded your current quota, please check your plan and billing details" for an OpenAI key
 - **THEN** the connect is refused with "OpenAI accepted the key but says it has no credit left. Add credit there and try again." and nothing is created
@@ -75,7 +84,7 @@ Every chat provider in the pinned LiteLLM's provider list SHALL be connectable w
 #### Scenario: Generated from the pinned LiteLLM
 - **WHEN** keyconnect-api starts on the pinned LiteLLM with no account connected
 - **THEN** `/api/app/providers` lists the 11 hand-written ones and one generated per remaining chat provider (Groq, Together AI, Amazon Bedrock, Vertex AI, Azure, Ollama and the rest), each with `generated` true or false
-- **AND** no generated OpenAI, Anthropic, DeepSeek, Mistral, OpenRouter, ChatGPT or GitHub Copilot entry exists, and Google AI Studio is `gemini_api` next to the Gemini subscription and Z.ai API is `zai` next to the Z.ai plan
+- **AND** no generated OpenAI, Anthropic, DeepSeek, Mistral, OpenRouter, ChatGPT or GitHub Copilot entry exists, and Google AI Studio is `gemini_api` next to the Gemini subscription and Z.ai API is `zai_api` next to the Z.ai plan
 
 #### Scenario: New version only on change
 - **WHEN** a catalog download changes the models.dev name of Groq and nothing else changes

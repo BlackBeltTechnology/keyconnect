@@ -1,7 +1,26 @@
 ## ADDED Requirements
 
+### Requirement: Limits hold on readings without headers
+For an account whose usage comes only from the usage endpoint, group caps, gifts and spare limits SHALL bind as for accounts with header readings: the reset time of a window SHALL NOT move while it lies ahead and the usage has not dropped, a request SHALL be attributed by its size from the tokens observed between two readings, and a window the provider no longer reports SHALL be removed.
+
+#### Scenario: Cap over several readings
+- **WHEN** Z.ai sends no reset time, group "data" has a 10% cap and has used 10% over three readings
+- **THEN** the group's next request is not served by the account
+
+#### Scenario: Large request
+- **WHEN** the readings show 20,000 weighted tokens per percent and a member sends a request of 100,000 weighted tokens
+- **THEN** 5% of the window is attributed to the member's group, not 0.5%
+
+#### Scenario: Weekly limit gone
+- **WHEN** a plan change makes Z.ai stop reporting the weekly limit
+- **THEN** the weekly window is removed and the account keeps serving others
+
+#### Scenario: Quiet night
+- **WHEN** a Kimi plan shared with all groups served nobody for 10 hours and its token expired
+- **THEN** the token is refreshed, the usage is read, and the first request in the morning is served
+
 ### Requirement: Usage read for Z.ai, Kimi and Gemini plans
-Every subscription provider KeyConnect offers SHALL have a usage reading. Z.ai GLM Coding Plan, Kimi and Gemini plans SHALL be read from the provider's usage endpoint with the account's own credential, sent to the provider's fixed address only. Z.ai's tool-call limit SHALL be ignored. When a provider reports one window twice, the higher usage SHALL count. Gemini, which reports per model, SHALL count with its fullest model as one daily window.
+Every subscription provider KeyConnect offers SHALL have a usage reading. Z.ai GLM Coding Plan, Kimi and Gemini plans SHALL be read from the provider's usage endpoint with the account's own credential, sent to the provider's fixed address only. Z.ai's tool-call limit SHALL be ignored. When a provider reports one window twice, the higher usage SHALL count. Gemini, which reports per model, SHALL count with its most used model as one daily window.
 
 #### Scenario: Z.ai plan shared with all groups
 - **WHEN** Z.ai reports 7% of the 5-hour and 53% of the weekly token limit for a plan shared with all groups
@@ -29,7 +48,7 @@ An answer of a usage endpoint in an unknown form SHALL change no snapshot and SH
 ## MODIFIED Requirements
 
 ### Requirement: Usage endpoints polled every 15 minutes
-KeyConnect SHALL poll the usage endpoint of every active account whose provider has one every 15 minutes plus a stable per-account jitter of up to 5 minutes, never more than once in 15 minutes. A new account SHALL be read once right after it connects; a failed or slow (10 s) reading MUST NOT undo the connect. While someone waits for an account (its unknown usage keeps them from being served), it SHALL be polled once its last poll is 15 minutes old, without the jitter; an account shared with all groups counts as waited for. An account without a usage endpoint SHALL stay closed to others until the owner's next request refreshes the snapshot.
+KeyConnect SHALL poll the usage endpoint of every active account whose provider has one every 15 minutes plus a stable per-account jitter of up to 5 minutes, never more than once in 15 minutes. A new account SHALL be read once right after it connects; a failed or slow (10 s) reading MUST NOT undo the connect. An expired token SHALL be refreshed before a reading. While someone waits for an account (its unknown usage keeps them from being served), it SHALL be polled once its last poll is 15 minutes old, without the jitter; an account shared with all groups counts as waited for. An account without a usage endpoint SHALL stay closed to others until the owner's next request refreshes the snapshot.
 
 #### Scenario: Polling while Priya waits
 - **WHEN** Ben's idle Claude account has a stale 5-hour snapshot and Priya's requests skip it

@@ -3,8 +3,8 @@
 ## Why
 
 - **A Z.ai, Kimi or Gemini plan shared with a group or with all groups never answers.** KeyConnect lets others use a
-  plan only while it knows the plan's usage, and it has no usage reading for these three. This contradicts our own
-  `quota` spec, which says a provider without usage data is never closed for that reason.
+  plan only while it knows the plan's usage, and it has no usage reading for these three. Our `quota` spec asks
+  for a reading or a plan type that needs none.
 - **LiteLLM is seven weeks old** (1.109.1; stable is 1.116.0). Newer models are missing, and a follow-up that only
   names the previous answer silently loses the conversation on providers without a Responses API. The Renovate pull
   requests the specs promise never came: nothing runs Renovate.
@@ -19,7 +19,7 @@
 - Z.ai becomes two entries: "Z.ai GLM Coding Plan" (as today) and "Z.ai API" (pay per use, weekly budget). A
   pay-per-use key in the plan entry is refused with a pointer to the other one.
 - LiteLLM 1.116.0: non-root image, our own orjson replacement removed (LiteLLM ships it), the routing install check and
-  the thinking guard follow LiteLLM's new router and signature, new admin routes and workspaces classified.
+  the thinking guard follow LiteLLM's new router; a guard for thinking LiteLLM now drops, new admin routes and workspaces classified.
 - LiteLLM is updated by hand, as part of preparing a release. Renovate's file and its promises in specs and docs go.
 - Clear messages for a key without credit, and the provider's own error when every account tried in a request failed.
 - The nine unusable providers are no longer offered; Heroku's address becomes required.

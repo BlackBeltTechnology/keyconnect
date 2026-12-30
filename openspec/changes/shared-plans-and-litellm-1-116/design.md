@@ -28,34 +28,56 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
   | Kimi | `GET https://api.kimi.com/coding/v1/usages`, Bearer | `limits[]` (`window`, `detail.limit/used/remaining/resetTime`), `usage` (7 days), `usages.limit_5h/limit_week/limit_month_total` (`used_ratio`, `reset_time`). Same window twice: the higher one |
   | Gemini | `POST https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` `{project}`, Bearer | `buckets[]` per model: `remainingFraction`, `resetTime`. One `1d` window: the fullest bucket |
 
-  Z.ai's `TIME_LIMIT` (tool calls) is ignored: it does not limit chat. A window without a reset time gets now plus its
-  length. Sources: Z.ai's ZCode docs, the Kimi and Gemini command line tools. Kimi and Gemini are built from those and
-  recorded bodies, not from a live account; the release notes say so.
+  Z.ai's `TIME_LIMIT` (tool calls) is ignored: it does not limit chat. Gemini's project comes from `loadCodeAssist`, as in
+  the plugin; without a project there is no reading. Sources: Z.ai's ZCode docs, the Kimi and Gemini command line tools.
+  Kimi and Gemini are built from those and recorded bodies, not from a live account; the release notes say so.
   Rejected: serving owner-less accounts with unknown usage. It would switch off the per-group caps an admin set.
-- **D2 First reading at connect.** After an account with a usage endpoint is created, one reading is taken in the same
-  request, at most 10 s; a failure does not undo the connect. `_pollable` treats `shared_all` like shared.
-- **D3 Two Z.ai entries.** The generated `zai` provider is skipped today because the hand-written plan claims it
-  (`generated.py` `_taken`). Only pay-per-token definitions claim a provider from now on, so `zai` appears by itself, with
-  LiteLLM's own route and prices. The plan entry asks the usage endpoint at connect: `success: false` with an answer
-  means the key has no plan and is refused with "This key has no GLM Coding Plan. Connect it as Z.ai API instead.";
-  no answer connects. Accounts already connected keep working for their owner; the release notes tell people with a
-  pay-per-use key to connect it again.
-- **D4 No credit.** 402, or an error text that says so (`insufficient`, `credit`, `balance`, `billing`, `quota` with a
-  4xx), refuses the connect with "<provider> accepted the key but says it has no credit left. Add credit there and try
-  again.". The provider's text is not shown: it may echo the request.
+- **D1a One window, one bucket.** Group and gift usage is counted per window and reset time (`kc:attr:<a>:<w>:<reset>`,
+  `ledger/keys.py:231`), so a reset time that moves with each reading would restart every cap at 0. For these three, the
+  stored reset stays while it lies ahead and the used percent has not dropped; else the provider's reset, or now plus
+  the length when it sends none.
+- **D1b Real cost per request.** Tokens per percent is learned from response headers only (`kc_observe_window.lua`), and
+  these three send none: every request would count as 0.5%, however large. Settling adds the request's weighted tokens
+  to `tokens_since` for accounts without quota headers, and a usage reading computes the rate from it as a header does.
+  Use outside KeyConnect makes the rate stricter, never looser.
+- **D1c Windows that disappear.** Stored windows are only added today and one stale window closes the account. A readable
+  answer removes the windows it no longer lists.
+- **D2 First reading at connect, and with a valid token.** After the connect is committed, in both connect paths, one
+  reading runs through `_claim` (so the runner does not repeat it), at most 10 s; a failure does not undo the connect.
+  `_pollable` and `usage_flips` treat `shared_all` like shared, and no snapshot as unknown. An expired token is refreshed
+  before the reading, and a refresh on an account with unknown usage is followed by a reading: Kimi and Gemini have no
+  keep-alive, so a shared plan would otherwise stay closed after a quiet night.
+- **D3 Two Z.ai entries.** The generated provider is skipped today because the hand-written plan claims it (`generated.py`
+  `_taken`). A hand-written plan no longer claims; the generated one becomes `zai_api`, "Z.ai API", as Gemini API stands
+  next to Gemini. Its family is `zai_api` too, so a conversation never moves between the two: the plan speaks
+  Anthropic's format, the API its own, and thinking would not survive. The plan is renamed "Z.ai GLM Coding Plan".
+  The plan entry asks the usage endpoint first. Only an answer that names the missing "coding plan" (Z.ai: code 500 in
+  the body) refuses with the pointer; anything else goes on to the normal key check, so a mistyped key keeps its message.
+  The same call is the first reading. Connected accounts keep working for their owner. The same key can't be connected
+  twice, so the release notes say: disconnect it, then connect it as Z.ai API.
+- **D4 No credit.** Ordinary rate limits also speak of quota and billing (Google, Groq), and a busy provider must still
+  connect. So: a 402; a 429 only with the code `insufficient_quota` or Z.ai's 1113; another 4xx whose text says
+  "credit balance is too low", "insufficient balance", "insufficient funds" or "insufficient credits". Checked before
+  the rate-limit rule. The provider's text is not shown: it may echo the request.
 - **D5 The provider's own error.** When no account is left and this request got at least one provider failure, the client
-  gets the last one (status, type, scrubbed message, Retry-After of the earliest cooldown) instead of
-  `keyconnect_no_room`. A request that reached no provider keeps `keyconnect_no_room`. The existing order stays: a 401
-  first, then a refusal of the model.
+  gets the last one instead of `keyconnect_no_room`: a new error with the provider's status and type and its scrubbed
+  message. Retry-After is today's earliest opening (`decision.refusal.retry_after_s`); an overload without a cooldown
+  keeps the provider's own value or has none. Order as today: a 401, then a refusal of the model, then this. The message
+  may come from someone else's account: scrubbing learns the account's own key, `gsk_`, `xai-`, Z.ai keys, organisation
+  ids and email addresses, and applies to the refusal of a model too.
 - **D6 Install check.** `installed()` is `router._core._custom_strategy is self.strategy`, checked again right after
-  installing. Still 503 when it is not ours. The touchpoint test reads the instance, not the class.
-- **D7 Thinking guard.** Accept any further arguments, and use LiteLLM's wider `is_anthropic_thinking_strip_error`; also
-  answer False for the new "must open with thinking" retry. No resend without thinking, as before.
-- **D8 Two thinking blocks before a text.** 1.116.0 drops both when such an answer is replayed over Responses; 1.109.1 did
-  not. LiteLLM did this on purpose (its pull request 55327): Claude refuses blocks side by side after a hidden tool
-  step. First find which rule drops them and whether a real answer has this form. A real form must survive: fixed in
-  our pre-call through a public hook or LiteLLM setting, else the release waits. A form no provider writes is recorded
-  in the test with the reason, never silently removed.
+  installing. That is per router object, so the old check of the router's identity goes. Still 503 when it is not ours. The touchpoint test reads the instance, not the class.
+- **D7 Thinking guard.** Take and pass on every further argument (`caller_messages` decides other retries), and use
+  LiteLLM's wider `is_anthropic_thinking_strip_error`; also answer False for the new "must open with thinking" retry. No
+  resend without thinking, as before.
+- **D8 Two thinking blocks before a text.** Found and reproduced with LiteLLM alone: `_kept_on_text_answer`
+  (`responses/litellm_completion_transformation/transformation.py:2906`) replays no thinking at all for a plain text answer
+  with several blocks and no position mark. LiteLLM's own comment says Claude 5.6 writes such a pair (thinking, then
+  narration). Turns with tool calls keep everything. 1.117.0rc1 is the same. Blocks with text between them are now kept
+  in place, which 1.109.1 did not do.
+  Decision: a second guard on `text_split_at_thinking_blocks` in that module: several unmarked blocks on replay count as
+  placed. Tried: every form keeps its blocks. The mark itself (`text_offset`) set by us does not help. A test names the
+  LiteLLM function, so an update that moves it stops the release.
 - **D9 New LiteLLM surface.** Each of the 89 new write routes gets a class in `litellm-write-routes.json`; anything that
   could write what KeyConnect owns is refused. The new workspaces (customer portal, conversations, lens) stay as
   LiteLLM ships them if they need no KeyConnect data, else they are switched off by LiteLLM's setting.
@@ -66,15 +88,22 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
   `server/plugin/pyproject.toml`; a test already fails when they differ. Renovate's file goes.
 - **D12 Not offered:** fal_ai, gdc, gradient_ai, microsoft_365_copilot, predibase, sagemaker, sagemaker_nova,
   vertex_ai_beta, vllm (its server form `hosted_vllm` stays). `SKIP` in `generated.py`, each with its reason. The sweep
-  fails when a provider that sends nothing in any form is still offered. Final list from the sweep on 1.116.0.
+  fails when a provider that sends nothing in any form is still offered. `sagemaker_chat` works and stays. The
+  sweep's `expected.json` decides; this list follows it.
 
 ## Risks
 
 - LiteLLM's database migration from 1.109.1 to 1.116.0 may not be readable by the old version. The upgrade and rollback
-  tests decide whether 0.5.2 raises the minimum rollback version.
+  tests decide whether `.github/rollback-floor` is raised for 0.5.2.
 - An endpoint may change without notice. Then the plan is closed to others again, as today, and a warning is logged.
 - `Router._core` stays private. The per-request check fails closed.
 
 ## Seams under test
 
 keyconnect-api routes, `/v1` over the full stack with the fake provider, the built LiteLLM image, `deploy.sh`.
+
+## Review
+
+Cycle 1: @validate (18 findings) and @propose-review-2 (12). All verified ones taken; D1a to D1c, the family of D3, the
+exact codes of D4 and the scrubbing of D5 come from them. D8's first explanation (LiteLLM pull request 55327) was wrong
+and is replaced by the traced cause.

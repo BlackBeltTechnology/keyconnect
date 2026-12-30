@@ -4,35 +4,37 @@ Tests first in every group: seen red, then green. Tests of `test-plan.md` are fo
 
 ## 1. LiteLLM 1.116.0
 
-- [ ] 1.1 Pin the digest and the Python version together, drop `meteorjson.txt`, build as root and end as `nonroot`,
+- [ ] 1.1 Pin the digest and the Python version together, drop `meteorjson.txt` with its tests and hash-check exception, build as root and end as `nonroot`,
   `model-map-init` as `0:0` in every example (D10, D11). Verify: image builds for both architectures, plugin unit suite runs.
-- [ ] 1.2 Install check on `_custom_strategy` (D6). Verify: `test_hooks`, `test_touchpoints`, routing stack tests.
-- [ ] 1.3 Thinking guard with LiteLLM's new signature and errors (D7). Verify: conformance 4.10.
-- [ ] 1.4 Two thinking blocks before a text: root cause, then keep them or record why not (D8). Verify: the recorded case.
-- [ ] 1.5 Classify the new write routes and workspaces (D9, `security-hardening`). Verify: `test_litellm_write_routes`.
+- [ ] 1.2 Install check on `_custom_strategy` (D6). Verify: test-plan 19, `test_touchpoints`.
+- [ ] 1.3 Thinking guard with LiteLLM's new signature and errors (D7). Verify: test-plan 20, conformance 4.10.
+- [ ] 1.4 Guard: adjacent thinking blocks of a text answer are replayed (D8). Verify: test-plan 21, 22.
+- [ ] 1.5 Classify the new write routes and workspaces (D9, `security-hardening`). Verify: test-plan 24.
 - [ ] 1.6 Adapt the remaining tests to renamed internals; the sweep sees Claude's Messages requests again. Verify: full stack run.
-- [ ] 1.7 Follow-up without its earlier turns refused, no provider called. Verify: conformance.
+- [ ] 1.7 Follow-up without its earlier turns refused, no provider called. Verify: test-plan 23.
 
 ## 2. Usage of Z.ai, Kimi and Gemini
 
-- [ ] 2.1 Definitions: request form, auth scheme, three body formats; parsers from recorded bodies (D1). Verify: L1.
-- [ ] 2.2 First reading at connect; `shared_all` waited for (D2). Verify: L1, L2 "shared with all groups answers at once".
-- [ ] 2.3 The fake provider can have no usage endpoint, and each new form. Verify: L2 red on 0.5.1 for all three.
-- [ ] 2.4 A test that every subscription definition has a usage reading. Verify: red without `quota`.
+- [ ] 2.1 Definitions: request form, auth scheme, three body formats, Gemini's project (D1). Verify: test-plan 1 to 3.
+- [ ] 2.1a Stable reset, learned rate, vanished windows (D1a to D1c). Verify: test-plan 4 to 7.
+- [ ] 2.2 First reading at connect, token refreshed first, `shared_all` waited for and announced (D2). Verify: 8 to 11.
+- [ ] 2.3 The fake provider can have no usage endpoint, and each new form. Verify: test-plan 8 red on 0.5.1.
+- [ ] 2.4 A test that every subscription definition has a usage reading. Verify: test-plan 12.
 
 ## 3. Connecting
 
-- [ ] 3.1 "Z.ai API" next to "Z.ai GLM Coding Plan", key without a plan refused (D3). Verify: L1, L2.
-- [ ] 3.2 No-credit message (D4). Verify: L1 over recorded provider texts; a wrong key keeps its message.
-- [ ] 3.3 Unusable providers not offered, Heroku address required, sweep rule (D12). Verify: L1, sweep.
+- [ ] 3.1 "Z.ai API" next to "Z.ai GLM Coding Plan", key without a plan refused (D3). Verify: test-plan 13, 14.
+- [ ] 3.2 No-credit message (D4). Verify: test-plan 15.
+- [ ] 3.3 Unusable providers not offered, Heroku address required, sweep rule (D12). Verify: test-plan 25.
 
 ## 4. Errors while chatting
 
-- [ ] 4.1 The provider's own error when every tried account failed (D5). Verify: L1, L2 in all three dialects, streamed too.
+- [ ] 4.1 The provider's own error when every tried account failed and wider scrubbing
+  (D5). Verify: test-plan 16 to 18.
 
 ## 5. Docs and release
 
 - [ ] 5.1 Remove `.github/renovate.json`; README, PROJECT.md, docs, `docs/architecture.md` section 5; release steps name the
   LiteLLM pin (`docs-sync`). Verify: docs tests, `ops/docs-impact.py`.
-- [ ] 5.2 Upgrade from 0.5.1 and roll back on a real install. Verify: `verify` passes; minimum rollback version decided.
+- [ ] 5.2 Upgrade from 0.5.1 and roll back on a real install. Verify: test-plan 27; `.github/rollback-floor` set to match.
 - [ ] 5.3 `code-review` and `code-quality`, dry run green, list of known bugs shown to the user before the tag.
