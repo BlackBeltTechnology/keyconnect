@@ -208,16 +208,6 @@ def test_old_signing_settings_do_not_override_the_new_release(tmp_path):
     assert s.get("KEYCONNECT_COSIGN_IDENTITY") != "^old$"
 
 
-def test_internal_ca_without_port_80_gets_the_litellm_forwarded_proto_overlay(tmp_path):
-    """No port 80 (old local staging): LiteLLM's SSO trailing-slash redirect needs FORWARDED_ALLOW_IPS, as the
-    staging example sets through its overlay; migrate carries it over."""
-    env = old_install(tmp_path, extra="KEYCONNECT_TLS_LOCAL_CERTS=local_certs\nKEYCONNECT_HTTPS_PORT=18943\n")
-    assert cli.main(["migrate", str(env), str(tmp_path / "new")]) == 0
-    s = settings_of(tmp_path / "new")
-    overlay = tmp_path / "new/single-host" / s["KEYCONNECT_COMPOSE_OVERLAYS"] / "litellm.yaml"
-    assert "FORWARDED_ALLOW_IPS" in overlay.read_text()
-
-
 def test_migrated_env_is_private_and_keeps_every_secret_exactly(tmp_path):
     """Security review L2: the new .env is created 0600 (never briefly readable) and each value is quoted, so a
     secret with ` #`, quotes or spaces reads back unchanged under the Compose comment rule."""

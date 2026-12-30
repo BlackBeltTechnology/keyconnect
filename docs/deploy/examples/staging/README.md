@@ -13,6 +13,6 @@ flowchart LR
   api & litellm --> rediskc[(redis-kc)]
 ```
 
-Differences from `single-host`: `KEYCONNECT_TLS=internal` (no ACME), only `127.0.0.1:8443` published, no port 80
-(so `overlays/litellm.yaml` lets LiteLLM read `X-Forwarded-Proto` for its redirects), local images, and `verify`
+Differences from `single-host`: `KEYCONNECT_TLS=internal` (no ACME), only `127.0.0.1:8443` published, no port 80,
+local images, and `verify`
 connects to 127.0.0.1:8443 trusting the internal CA the edge module copies to `root.crt`.

@@ -29,6 +29,5 @@ KEYCONNECT_COMPOSE_PROJECT = "keyconnect-staging"
 KEYCONNECT_REGISTRY = "keyconnect-staging"         # images built by ops/staging.sh
 KEYCONNECT_LOCAL_IMAGES = "keyconnect-staging"       # local builds: present on this machine, not signature-checked
 KEYCONNECT_VERSION = "0.0.0"
-KEYCONNECT_COMPOSE_OVERLAYS = "overlays"
 KEYCONNECT_VERIFY_CONNECT = "127.0.0.1:8443"       # verify connects here (kc.localhost resolves only in browsers)
 KEYCONNECT_VERIFY_CA = "root.crt"                  # the edge's internal CA, copied out on up (relative to the setup)

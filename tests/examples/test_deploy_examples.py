@@ -313,6 +313,14 @@ def test_own_certs(leg):
     lg = leg("own-certs")
     lg.edge_published("files")
     deployed(lg)
+    # no port 80 here: LiteLLM's own redirect in the admin sign-in must stay on https
+    code = (
+        "import http.client as h; c = h.HTTPConnection('127.0.0.1', 4000); "
+        "c.request('GET', '/sso/key/generate/', headers={'Host': 'gateway.test', 'X-Forwarded-Proto': 'https'}); "
+        "print(c.getresponse().headers['location'])"
+    )
+    out = lg.compose("exec", "-T", "litellm", "python", "-c", code)
+    assert out.stdout.strip().startswith("https://"), out
 
 
 def test_caddy_edge_import(leg):

@@ -8,6 +8,9 @@ services:
       LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?}
       KC_PLUGIN_URL: ${KC_LITELLM_ADMIN_ORIGIN:?}/kc-plugin
       ROOT_REDIRECT_URL: /kc-plugin/start
+      # LiteLLM builds its redirects (/sso/key/generate/) from the request scheme: take it from the edge, or the admin
+      # sign-in ends on http://, which nothing answers without port 80. Only the edge and keyconnect-api reach LiteLLM.
+      FORWARDED_ALLOW_IPS: "*"
       DOCS_URL: /docs
       LITELLM_DATABASE_URL: ${LITELLM_DATABASE_URL:?}
       DATABASE_URL: ${LITELLM_DATABASE_URL:?}

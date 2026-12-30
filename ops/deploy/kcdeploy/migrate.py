@@ -157,7 +157,6 @@ def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.
     if old.get("KEYCONNECT_COSIGN_KEY"):  # a registry mirror's public key, relative to the old install
         key = pathlib.Path(old["KEYCONNECT_COSIGN_KEY"])
         settings["KEYCONNECT_COSIGN_KEY"] = str(key if key.is_absolute() else (old_env.parent / key).resolve())
-    overlays = False
     if old.get("KEYCONNECT_TLS_LOCAL_CERTS"):
         settings["KEYCONNECT_TLS"] = "internal"
     if not prod and old.get("KEYCONNECT_HTTP_PORT"):  # the dev stack: plain HTTP on 127.0.0.1:<port>
@@ -173,7 +172,6 @@ def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.
             "KEYCONNECT_VERIFY_CA": "root.crt",
             "KEYCONNECT_VERIFY_CONNECT": f"127.0.0.1:{old['KEYCONNECT_HTTPS_PORT']}",
         }
-        overlays = True  # no port 80: LiteLLM takes the scheme from the edge (staging's overlay)
     if prod:
         settings["KEYCONNECT_BACKUP_PATH"] = old.get("BACKUP_PATH") or "/var/backups/keyconnect"
         config = pathlib.Path(old.get("KEYCONNECT_CONFIG_DIR") or "./config")
@@ -198,9 +196,6 @@ def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.
     target.mkdir(parents=True, exist_ok=True)
     shutil.copytree(src / "_shared", target / "_shared", symlinks=False, dirs_exist_ok=True)
     shutil.copytree(src / "single-host", target / "single-host", symlinks=False)
-    if overlays:
-        shutil.copytree(src / "staging/overlays", target / "single-host/overlays", symlinks=False)
-        settings["KEYCONNECT_COMPOSE_OVERLAYS"] = "overlays"
     setup = target / "single-host/setup.toml"
     text = setup.read_text()
     head, _, _ = text.partition("\n[settings]\n")

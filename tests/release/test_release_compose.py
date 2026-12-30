@@ -147,7 +147,7 @@ def test_local_staging_example(prod, tmp_path):
     assert litellm["PROXY_BASE_URL"] == "https://gateway.kc.localhost:8443"
     assert litellm["GENERIC_AUTHORIZATION_ENDPOINT"].startswith("https://kc.localhost:8443/auth/")
     assert s["keyconnect-api"]["environment"]["KEYCONNECT_PUBLIC_URL"] == "https://kc.localhost:8443"
-    assert litellm["FORWARDED_ALLOW_IPS"] == "*"  # https redirects (staging has no port 80)
+    assert litellm["FORWARDED_ALLOW_IPS"] == "*"  # https redirects (staging and own-certs have no port 80)
 
 
 def test_litellm_admin_site_goes_straight_to_sso(prod):
