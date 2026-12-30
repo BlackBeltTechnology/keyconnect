@@ -78,7 +78,7 @@ def test_heroku_asks_for_its_address():
 
 
 async def test_a_provider_that_is_not_offered_any_more_keeps_its_accounts(stored, fake_litellm, catalog, monkeypatch):
-    """0.5.1 stored definitions for every provider it offered, and people connected them."""
+    """An installed server stored definitions for every provider it offered, and people connected them."""
     with monkeypatch.context() as m:
         m.setattr(generated, "SKIP", frozenset({"chatgpt", "github_copilot", "openai_like"}))
         old = generated.generate(SNAP, MD, HAND)

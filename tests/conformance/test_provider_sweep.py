@@ -1,7 +1,8 @@
 """gateway-runtime "Every offered provider is swept before a release" (change align-conversation-id): every provider
 people can connect, asked once per dialect, streamed and not, in the built LiteLLM image without network. The request
 that would go out is the same with and without the conversation id, except where `expected.json` says a provider takes
-one. An offered provider that sends nothing in any form fails, unless the missing network is why. A LiteLLM update that drops, moves or adds a session header stops the release here."""
+one. An offered provider that sends nothing in any form fails, unless the missing network is why. A LiteLLM update that
+drops, moves or adds a session header stops the release here."""
 
 import collections
 import json

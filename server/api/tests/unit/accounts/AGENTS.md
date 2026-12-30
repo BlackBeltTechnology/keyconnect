@@ -6,7 +6,7 @@ L1 tests for accounts. Postgres via Docker (skipped without it), fakeredis, fake
 |---|---|
 | `conftest.py` | `fake_oauth`, `provider`, `ring`, `pg_base_url`/`pg_url`/`sessions`, `FakeLiteLLM` (`deployments`, `calls`, `fail[path]`), fake `clock`, wired `deps` (users ben/priya in platform, ana in data; also sets sharing's service deps, drains its after-commit hooks). |; `FakeLiteLLM.health` answers `/health/test_connection`.
 | `test_accounts_providers.py` | One contract test per provider (suite fails without one), copilot native vs fallback, custom provider only where LiteLLM lacks one, `supports_reasoning` on kimi/zai_glm/copilot deployments only. |
-| `test_accounts_generated.py` | Generated definitions on the pinned snapshot (136 = 11 + 125, skips, precedence, `gemini_api`, fields, straightforward, purity), `sync_generated` / `offered`, connect (one key, Bedrock, Vertex JSON, SageMaker endpoint, base-URL policy, credential check, entered endpoint's `/models`), `/api/app/providers`. |
+| `test_accounts_generated.py` | Generated definitions on the pinned snapshot (128 = 11 + 117, not offered + kept accounts, `zai_api`, skips, precedence, `gemini_api`, fields, straightforward, purity), `sync_generated` / `offered`, connect (one key, Bedrock, Vertex JSON, SageMaker endpoint, base-URL policy, credential check, entered endpoint's `/models`), `/api/app/providers`. |
 | `fixtures/litellm_providers.json` | Pinned `keyconnect_plugin.providers.snapshot` of LiteLLM 1.109.1 (written with the network blocked). |
 | `fixtures/models_dev_providers.json` | models.dev provider fixture (shape of `api.json`, hand-made; no real fetch). |
 | `test_accounts_oauth.py` | Loopback redirect rules, PKCE, error classes, 5 MB cap. |
@@ -17,6 +17,7 @@ L1 tests for accounts. Postgres via Docker (skipped without it), fakeredis, fake
 | `test_accounts_schedule.py` | Timing rules (80%, keep-alive, jitter, backoff, failing, expiring soon; no disabled-owner cutoff). See change: never-sign-users-out. |
 | `test_accounts_logins.py` | Logins: closed list, TTL, 3 pending, PKCE, reopen, loopback, duplicates + 429, parallel replay, budgets, fees from older apps ignored, mirror, defaults, device code, Google account chooser. |
 | `test_accounts_refresh.py` | Refresh: single flight, lock timeout drop, burst, pending pair, error classes, Copilot exchange, definition v2, failing state, notices (group members hear needs_login and its end, 6.41), unsynced deployment. |
+| `test_accounts_connect_refusals.py` | No-credit decision table (real LiteLLM error texts), Z.ai plan key without a plan (fake `quota.read_usage` / `no_plan`). See change: shared-plans-and-litellm-1-116. |
 | `test_accounts_credentials.py` | `credential_for`. |
 | `test_accounts_disconnect.py` | Disconnect: ties end via `sharing.account_gone` (events, redis gift gone), delete before credentials, backoff 30/60/120 s, owner only. |
 | `test_accounts_routes.py` | `/api/app/providers|accounts|logins` and `/api/web/accounts` over ASGI with the principal overridden: no token in bodies, reopen URL, group scope, 403 without group; rename and plan fee PATCH, plan/fee/email in own accounts (email never in web), no `default_fee_usd`. `test_snapshot_older_than_2_h_reads_unknown` also checks `last_used_pct` + `observed_at` on app and web views (9.11). |

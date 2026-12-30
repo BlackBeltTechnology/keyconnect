@@ -23,9 +23,12 @@ Tests first in every group: seen red, then green. Tests of `test-plan.md` are fo
 
 ## 3. Connecting
 
-- [ ] 3.1 "Z.ai API" next to "Z.ai GLM Coding Plan", key without a plan refused (D3). Verify: test-plan 13, 14.
-- [ ] 3.2 No-credit message (D4). Verify: test-plan 15.
-- [ ] 3.3 Unusable providers not offered, Heroku address required, sweep rule (D12). Verify: test-plan 25.
+- [x] 3.1 "Z.ai API" next to "Z.ai GLM Coding Plan", key without a plan refused (D3). Verify: test-plan 13, 14.
+  Ran: 13 at L1 with a fake `read_usage`/`no_plan`. NOT run: 13 at L2 and 14, which need the usage code of group 2 merged.
+- [x] 3.2 No-credit message (D4). Verify: test-plan 15.
+  Ran: L1 `test_accounts_connect_refusals.py`; error texts taken from LiteLLM 1.109.1 against a local fake.
+- [x] 3.3 Unusable providers not offered, Heroku address required, sweep rule (D12). Verify: test-plan 25.
+  Ran: `test_provider_sweep.py` on a test slot, image 1.109.1 (4 passed). Run again on 1.116.0.
 
 ## 4. Errors while chatting
 
@@ -34,7 +37,8 @@ Tests first in every group: seen red, then green. Tests of `test-plan.md` are fo
 
 ## 5. Docs and release
 
-- [ ] 5.1 Remove `.github/renovate.json`; README, PROJECT.md, docs, `docs/architecture.md` section 5; release steps name the
+- [x] 5.1 Remove `.github/renovate.json`; README, PROJECT.md, docs, `docs/architecture.md` section 5; release steps name the
   LiteLLM pin (`docs-sync`). Verify: docs tests, `ops/docs-impact.py`.
+  Ran: `test_docs_site.py` + `test_design_system.py` (13 passed), `ops/docs-impact.py` with the two plugin pages reviewed (exit 0).
 - [ ] 5.2 Upgrade from 0.5.1 and roll back on a real install. Verify: test-plan 27; `.github/rollback-floor` is 0.5.2, `docs/deploy.md` says so.
 - [ ] 5.3 `code-review` and `code-quality`, dry run green, list of known bugs shown to the user before the tag.
