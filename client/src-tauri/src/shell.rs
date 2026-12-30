@@ -636,6 +636,112 @@ fn apply_theme(app: &AppHandle, theme: Option<&str>) {
     }
 }
 
+/// The panel's web process ended (crash, out of memory, killed): the page is gone and the window shows its last picture.
+/// Load it again, a few times in a row at most; after that the next opening does (`check_panel`).
+fn web_process_ended(app: &AppHandle, why: &str) {
+    static PAST: std::sync::Mutex<Vec<Instant>> = std::sync::Mutex::new(Vec::new());
+    let again = keepalive::may_reload(
+        &mut PAST.lock().unwrap_or_else(|e| e.into_inner()),
+        Instant::now(),
+    );
+    eprintln!(
+        "panel: its web process ended ({why}), {}",
+        if again {
+            "loading it again"
+        } else {
+            "too often: loading it again when it is opened"
+        }
+    );
+    if again {
+        reload_panel(app);
+    }
+}
+
+fn reload_panel(app: &AppHandle) {
+    if let Some(Err(e)) = popover(app).map(|w| w.reload()) {
+        eprintln!("panel: could not load again: {e}");
+    }
+}
+
+/// Linux and Windows: tells `web_process_ended` (macOS: `on_web_content_process_terminate` in `run`).
+#[cfg(target_os = "linux")]
+fn watch_web_process(app: &AppHandle, w: &WebviewWindow) {
+    use webkit2gtk::{WebProcessTerminationReason, WebViewExt as _};
+    let app = app.clone();
+    let _ = w.with_webview(move |v| {
+        v.inner().connect_web_process_terminated(move |_, why| {
+            // `check_panel` ended it and loads the panel itself
+            if why != WebProcessTerminationReason::TerminatedByApi {
+                web_process_ended(&app, &format!("{why:?}"));
+            }
+        });
+    });
+}
+
+#[cfg(target_os = "windows")]
+fn watch_web_process(app: &AppHandle, w: &WebviewWindow) {
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
+    let app = app.clone();
+    let _ = w.with_webview(move |v| {
+        let ended = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            if let Some(a) = args {
+                // SAFETY: WebView2 calls this on the main thread with valid arguments; `kind` outlives the call.
+                unsafe { a.ProcessFailedKind(&mut kind)? };
+            }
+            // The other kinds (GPU, utility, a frame) come back by themselves.
+            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                web_process_ended(&app, "render process exited");
+            }
+            Ok(())
+        }));
+        // SAFETY: main thread, a live controller; WebView2 keeps its own reference to the handler.
+        let added = unsafe {
+            v.controller()
+                .CoreWebView2()
+                .and_then(|c| c.add_ProcessFailed(&ended, &mut 0))
+        };
+        if let Err(e) = added {
+            eprintln!("panel: its web process is not watched: {e}");
+        }
+    });
+}
+
+/// The panel was opened: its page must answer within 5 s, else its web process is gone or stuck and it loads again.
+fn check_panel(app: &AppHandle) {
+    static CHECKING: AtomicBool = AtomicBool::new(false);
+    if CHECKING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let alive = Arc::new(AtomicBool::new(false));
+        for _ in 0..5 {
+            let (Some(w), a) = (popover(&app), alive.clone()) else {
+                break;
+            };
+            let _ = w.eval_with_callback("1", move |r| {
+                a.fetch_or(r == "1", Ordering::SeqCst);
+            });
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if alive.load(Ordering::SeqCst) {
+                break;
+            }
+        }
+        if !alive.load(Ordering::SeqCst) {
+            eprintln!("panel: it does not answer, loading it again");
+            #[cfg(target_os = "linux")]
+            if let Some(w) = popover(&app) {
+                // A stuck process would not load anything.
+                use webkit2gtk::WebViewExt as _;
+                let _ = w.with_webview(|v| v.inner().terminate_web_process());
+            }
+            reload_panel(&app);
+        }
+        CHECKING.store(false, Ordering::SeqCst);
+    });
+}
+
 /// Show the popover in its platform place (macOS: NSPopover under the menu-bar icon; Windows: at the tray icon;
 /// GNOME: top right; other Linux desktops: centred).
 fn show(app: &AppHandle, screen: Option<&str>) {
@@ -655,6 +761,7 @@ fn show_at(app: &AppHandle, screen: Option<&str>, from_tray: bool) {
         let _ = w.center(); // no tray icon: a plain window
     }
     front(app);
+    check_panel(app);
     if let Some(s) = screen {
         let _ = app.emit("kc://go", s);
     }
@@ -2389,7 +2496,10 @@ pub fn run() {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let builder = builder.plugin(tauri_plugin_positioner::init());
     #[cfg(target_os = "macos")]
-    let builder = builder.plugin(tauri_plugin_nspopover::init());
+    let builder = builder
+        .plugin(tauri_plugin_nspopover::init())
+        // Instead of Tauri's own reload, which has no limit and no log line.
+        .on_web_content_process_terminate(|w| web_process_ended(w.app_handle(), "WebKit"));
     builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
@@ -2485,6 +2595,8 @@ pub fn run() {
             }
 
             if let Some(w) = popover(&handle) {
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                watch_web_process(&handle, &w);
                 // macOS: the view moves into a native NSPopover at the menu-bar icon (its material is behind).
                 #[cfg(target_os = "macos")]
                 if tray.is_ok() {

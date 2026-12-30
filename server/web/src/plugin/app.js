@@ -63,7 +63,7 @@ const forSave = (d) => ({ ...d, spareOrder: d.spareOrder || REALM_DEFAULT_ORDER 
 // A server set up from a file has groups but no people: the admin picks theirs instead of creating one.
 const pickFirst = () => GROUPS.length > 0 && PEOPLE.some((p) => p.id === ME.id) && !PEOPLE.some((p) => p.home);
 function firstPick() {
-  return html`<div class="first-run">${panel({ body: html`<div class="stack">
+  return html`<div class="first-run">${panel({ body: html`<div class="stack pt-4">
     <div><h1>Welcome to KeyConnect</h1><p class="muted">One step before anyone can use it: choose your group. Then add people.</p></div>
     ${field({ id: "fr-group", label: "Your group", hint: "You can change it later on the People page.", error: S.first?.err, control: html`<select class="select" id="fr-group">${GROUPS.map((g) => html`<option value="${g.id}">${g.name}</option>`)}</select>` })}
     <div class="row">${button({ label: "Join group", variant: "primary", action: "firstJoin" })}</div></div>` })}</div>`;

@@ -24,4 +24,8 @@
   server (D9), browser page after the app's outcome (D10). Verify: Rust, client UI, `linux-first-run.sh`.
 - [x] 6.3 Website: AppImage line, .deb button, "No models yet", no "Open in app" on phones. Verify: L1 web.
 - [x] 6.4 Sign-in pages: passkey button in view, password rules first, plain words. Verify: `tests/e2e/theme.spec.ts`.
+- [x] 6.5 Second acceptance round: panel recovers from a lost web process (D12), the account returns when the keychain opens (D13), Enter in a
+  server address, phone menu like a dialog, room above "Welcome to KeyConnect", "1 provider matches". Verify: Rust, client UI, web L1,
+  `group-admin`, `plugin-built`, `linux-first-run.sh` (kills and stops the web process, locks the keychain) with .deb and AppImage. Windows
+  is type-checked only, macOS compiled and not tried with a killed web process.
 - [ ] 5.1 Whole path by an agent on a fresh stack: register, download, install, sign in, passkey, pi package. Verify: report without open findings.

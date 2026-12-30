@@ -48,7 +48,12 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 version = "2"
 features = ["tray-icon"]
 
+# The panel's web process ending (easy-first-sign-in D12); the versions Tauri uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "2", features = ["v2_40"] }
+
 [target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = "0.39"
 window-vibrancy = "0.8"
 windows-version = "0.1"
 windows-sys = { version = ">=0.60, <=0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }

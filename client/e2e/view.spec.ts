@@ -1401,3 +1401,55 @@ test("Connect with an API key: the budget's example is a hint, and an error keep
   await sheet.getByRole("button", { name: "Connect", exact: true }).click();
   expect(JSON.parse((await post).postData() || "{}")).toMatchObject({ provider_id: "groq", label: "Work Groq", weekly_budget_usd: 100, fields: { api_key: "gsk-typed" } });
 });
+
+test("Enter in a server address continues like the button; an unusable one keeps the field", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { check_server: async (a: any) => { if (a.address === "nope") throw "Not a KeyConnect server"; return {}; } }; });
+  await open(page, fixtures(), { ...OFFER, suggested: null });
+  const field = page.getByLabel("Server address");
+  await field.fill("nope");
+  await field.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText("Not a KeyConnect server");
+  await expect(field).toBeFocused();
+  await field.fill("kc.example.org");
+  await field.press("Enter");
+  await expect(step(page)).toContainText("Sign in");
+  const signIns = () => page.evaluate(() => (globalThis as any).kcCalls.filter((c: any) => c.cmd === "sign_in").map((c: any) => c.args.address));
+  expect(await signIns()).toEqual([]); // the sign-in is its own click
+});
+
+test("Enter in Other server signs in there; nothing happens while the field is empty", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await open(page, fixtures(), { ...signedOut, onboarded: true, server: "https://kc.example.com", host: "kc.example.com", accounts: [] });
+  await page.getByRole("button", { name: "Other server" }).click();
+  const field = page.getByRole("textbox", { name: "Server" });
+  const signIns = () => page.evaluate(() => (globalThis as any).kcCalls.filter((c: any) => c.cmd === "sign_in").map((c: any) => c.args.address));
+  await field.fill("");
+  await field.press("Enter");
+  expect(await signIns()).toEqual([]);
+  await field.fill("kc.example.org");
+  await field.press("Enter");
+  await expect.poll(signIns).toEqual(["kc.example.org"]);
+});
+
+for (const late of [false, true]) test(`the keychain opens while a sign-in waits in the browser: the remembered account is back without Cancel or a restart${late ? ", then Sign out" : ""}`, async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { switch_account: async () => ({ signin: true }), sign_in: () => new Promise((_, no) => { (globalThis as any).kcEnd = () => no("Sign-in cancelled"); }) }; });
+  const nora = { id: "a1", name: "Nora", host: "kc.example.com", active: false, ended: false };
+  const locked = { ...signedOut, onboarded: true, server: "https://kc.example.com", host: "kc.example.com", accounts: [nora] };
+  await open(page, fixtures(), locked);
+  await page.getByRole("button", { name: /Nora/ }).click();
+  await expect(page.getByRole("heading", { name: "Finish in your browser" })).toBeVisible();
+  const back = { ...locked, setup: false, signed_in: true, footer: "connected", footer_text: "Connected · kc.example.com", accounts: [{ ...nora, active: true }] };
+  await emit(page, "kc://status", back);
+  await expect(page.getByText("Claude Max", { exact: true })).toBeVisible();
+  const end = () => page.evaluate(() => (globalThis as any).kcEnd()); // the page in the browser is given up
+  if (!late) await end();
+  await expect(page.getByText("Claude Max", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await emit(page, "kc://status", locked);
+  await expect(page.getByRole("button", { name: /Nora/ })).toBeVisible();
+  if (late) await end();
+  await expect(page.getByRole("alert")).toHaveCount(0); // its error belongs to a sign-in nobody waits for
+});

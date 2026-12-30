@@ -51,3 +51,27 @@ test("Tab goes round inside the open dialog, both ways, and comes back into it",
   await key("Tab");
   expect(document.activeElement).toBe(all[0]);
 });
+
+test("the phone menu is one of them: focus inside, Tab goes round, Escape and the backdrop close it, focus returns", async () => {
+  await open("/api-access");
+  const toggle = () => document.querySelector<HTMLElement>('[data-action="toggle-nav"]')!;
+  const menu = document.getElementsByClassName("sidebar"), isOpen = () => document.querySelector(".shell")!.getAttribute("data-nav") === "open";
+  await press(toggle());
+  expect(isOpen()).toBe(true);
+  expect(menu[0].contains(document.activeElement)).toBe(true);
+  expect(document.querySelector(".main")!.hasAttribute("inert")).toBe(true);
+  const all = [...menu[0].querySelectorAll<HTMLElement>("a, button")];
+  all.at(-1)!.focus();
+  await key("Tab");
+  expect(document.activeElement).toBe(all[0]);
+  await key("Tab", true);
+  expect(document.activeElement).toBe(all.at(-1));
+  await key("Escape");
+  expect(isOpen()).toBe(false);
+  expect(document.querySelector(".main")!.hasAttribute("inert")).toBe(false);
+  expect(document.activeElement).toBe(toggle());
+  await press(toggle());
+  await click(document.querySelector(".shell > .overlay"));
+  expect(isOpen()).toBe(false);
+  expect(document.activeElement).toBe(toggle());
+});

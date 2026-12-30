@@ -139,6 +139,7 @@ You sign in once. The app keeps your session alive by itself: it refreshes every
 and at least twice a day while it runs, also for accounts you are not using right now. A laptop that slept, a
 server restart, an upgrade of the server, a network outage or a keychain that is still locked after you log in do not
 sign you out: the footer shows "Reconnecting…" and the app carries on when the server answers again.
+If your keychain was locked, unlock it: the app connects again by itself, also while it waits for a sign-in in the browser.
 
 The app asks you to sign in again only when your session has really ended:
 

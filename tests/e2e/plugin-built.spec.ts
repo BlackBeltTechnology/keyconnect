@@ -127,6 +127,8 @@ test.describe("claim from LiteLLM", () => {
 });
 
 test.describe("first run and adding people", () => {
+  /** The title keeps the card's own padding above it, as at its sides. */
+  const roomAbove = async (page: Page) => expect(await page.evaluate(() => { const h = document.querySelector("h1")!.getBoundingClientRect(), c = document.querySelector(".first-run .panel")!.getBoundingClientRect(); return Math.round(h.top - c.top) - Math.round(h.left - c.left); })).toBeGreaterThanOrEqual(0);
   test("a server set up from a file: the first admin chooses a group, then is on People", async ({ page }) => {
     const s = story();
     s.people = s.people.filter((p: any) => p.id === "u-ben");
@@ -134,6 +136,7 @@ test.describe("first run and adding people", () => {
     await fakePlugin(page, s);
     await openPlugin(page);
     await expect(page.locator("h1")).toHaveText("Welcome to KeyConnect");
+    await roomAbove(page);
     await invariants(page);
     await page.getByLabel("Your group").selectOption("design");
     await page.getByRole("button", { name: "Join group" }).click();
@@ -147,6 +150,7 @@ test.describe("first run and adding people", () => {
     const s = await fakePlugin(page, story({ empty: true }));
     await openPlugin(page);
     await expect(page.locator("h1")).toHaveText("Welcome to KeyConnect");
+    await roomAbove(page);
     let clicks = 0;
     const click = async (loc: ReturnType<Page["locator"]>) => { clicks++; await loc.click(); };
     await page.locator("#fr-name").fill("team");
@@ -516,6 +520,9 @@ test.describe("Shared providers (D30)", () => {
     await expect(dialog).toContainText("Provider 12"); // never the raw id provider_12
     await page.locator("#sp-q").fill("claude");
     await expect(tiles("Sign in with an account")).toHaveCount(1);
+    await expect(dialog.getByRole("status")).toHaveText("1 provider matches");
+    await page.locator("#sp-q").fill("provider 1");
+    await expect(dialog.getByRole("status")).toHaveText(/^\d+ providers match$/);
     await page.locator("#sp-q").fill("no such provider");
     await expect(dialog).toContainText('No provider matches "no such provider".');
     await dialog.getByRole("button", { name: "Other (OpenAI-compatible)" }).click();
@@ -1189,6 +1196,28 @@ test.describe("keyboard in dialogs and drawers", () => {
       await expect(from).toBeFocused();
     });
   }
+
+  for (const framed of [false, true]) test(`the phone menu${framed ? " inside LiteLLM" : ""}: Tab stays inside, Escape closes it, focus returns to the menu button`, async ({ page }) => {
+    await fakePlugin(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (framed) { await page.goto(`${ORIGIN}/frame.html`); await page.locator("#f").evaluate((f) => { f.style.width = "380px"; }); } else await openPlugin(page);
+    const root = framed ? page.frameLocator("#f") : page, frame = framed ? page.frames().find((x) => x.url().includes("/kc-plugin/"))! : page.mainFrame();
+    const button = root.getByRole("button", { name: "Open menu" }), menu = root.locator("[data-slot=sidebar][data-mobile]");
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeVisible();
+    const inside = () => frame.evaluate(() => { const a = document.activeElement!; return document.hasFocus() && (!!a.closest("[data-slot=sidebar]") || a.matches("[data-base-ui-focus-guard]")); });
+    await expect.poll(inside).toBe(true);
+    for (const step of ["Tab", "Shift+Tab"]) for (let i = 0; i < 12; i++) { await page.keyboard.press(step); expect(await inside(), `${step} ${i + 1}`).toBe(true); }
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(button).toBeFocused();
+    await button.click();
+    await expect.poll(inside).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(button).toBeFocused();
+  });
 
   test("a confirmation over the account panel: Escape returns to the account's row, also after its data was loaded again", async ({ page }) => {
     await fakePlugin(page);
