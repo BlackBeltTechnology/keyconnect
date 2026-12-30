@@ -9,7 +9,8 @@
    narration). Its replay asks `text_split_at_thinking_blocks` whether their place is known; the guard says yes. Not
    when the request has a server-side tool: a hidden step may lie between the blocks, and Claude refuses them side by
    side then. The same holds for a text before a client tool call, where LiteLLM keeps only the newest
-   (`_are_side_by_side_thinking_blocks_of_unknown_place`). LiteLLM also calls the function to build answers, with a list instead of a tuple: unchanged.
+   (`_are_side_by_side_thinking_blocks_of_unknown_place`). LiteLLM also calls the first function to build answers, with
+   a list instead of a tuple: unchanged.
 3. Native /v1/messages runs in Python: LiteLLM's Rust path strips thinking and re-sends on its own, past guard 1, and
    `LITELLM_RUST` does not turn it off for Claude (`rust_bridge.catalog.RULES`: RUST_REQUIRED). The guard sets that one
    rule to PYTHON_ONLY; LiteLLM keeps the Python handler.

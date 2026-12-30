@@ -41,6 +41,7 @@ POPULAR = (
     "azure",
     "bedrock",
     "zai_glm",
+    "zai_api",
     "moonshot",
 )
 

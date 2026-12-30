@@ -1,7 +1,7 @@
 {
   "id": "zai_glm",
   "version": 4,
-  "name": "Z.ai GLM",
+  "name": "Z.ai GLM Coding Plan",
   "family": "zai",
   "login": "api_key",
   "plan": "subscription_window",

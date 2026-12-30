@@ -10,7 +10,7 @@
   requests the specs promise never came: nothing runs Renovate.
 - **Wrong messages.** A key without credit gets "This doesn't look like a key". An overloaded provider gets "No account
   with room".
-- **Nine offered providers can't answer a chat request at all**, whatever is entered.
+- **Eight offered providers can't answer a chat request at all**, whatever is entered.
 
 ## What Changes
 
@@ -22,7 +22,7 @@
   the thinking guard follow LiteLLM's new router; a guard for thinking LiteLLM now drops, new admin routes and workspaces classified.
 - LiteLLM is updated by hand, as part of preparing a release. Renovate's file and its promises in specs and docs go.
 - Clear messages for a key without credit, and the provider's own error when every account tried in a request failed.
-- The nine unusable providers are no longer offered; Heroku's address becomes required.
+- The eight unusable providers are no longer offered; Heroku's address becomes required.
 
 Not in this change: servers updating LiteLLM by themselves, SageMaker or Vertex (beta) forms, Claude-format models of
 OpenCode Go beyond what LiteLLM 1.116.0 brings.

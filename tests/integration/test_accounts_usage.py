@@ -160,7 +160,7 @@ def test_shared_plans_answer_the_first_request(realm, fo, keys):
 
 
 def test_without_a_usage_endpoint_the_plan_stays_closed(realm, fo, keys, rkc):
-    """What 0.5.1 did with every Z.ai plan: no usage, so nobody but an owner is served."""
+    """What the release before did with every Z.ai plan: no usage, so nobody but an owner is served."""
     root, (_, ana), _, made = realm
     _point()
     aid, secret, _ = _share_key(root, made)

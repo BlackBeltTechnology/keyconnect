@@ -170,7 +170,7 @@ still works).
 | Google AI Pro (Gemini) | Automatic, per session | Sends the conversation id as session id | Not yet |
 | OpenCode Go | Automatic, routed by the session | Sends the conversation id (OpenCode refuses requests without one) | Not yet |
 | Fireworks | Automatic, routed by the session | Sends the conversation id | Not yet |
-| Z.ai GLM | Automatic | Nothing | Not yet |
+| Z.ai GLM Coding Plan, Z.ai API | Automatic | Nothing | Not yet |
 | Mistral | No prompt caching | Nothing | Not applicable |
 
 The conversation id is a random-looking code made from the person's API key and the conversation; what the client uses
@@ -552,6 +552,10 @@ owner does it):
    trusted publisher (a tag run in the tag-only `release` environment) can publish;
 3. verify with a pre-release tag (`vX.Y.Z-rc.N`): the `npm` job publishes it with `next` and no token. No `NPM_TOKEN`
    secret exists anywhere.
+
+Before a release, on a branch: set the newest LiteLLM `main-stable` digest (`ARG LITELLM_IMAGE` in
+`ops/litellm/Dockerfile`) and the same version in `server/plugin/pyproject.toml` (a test fails when they differ), then
+run the dry run and the live conformance suite on it.
 
 Re-running a failed run stamps nothing twice (the stamp commit is deterministic; an already-stamped tag is reused).
 GITHUB_TOKEN cannot move `master` over commits that change `.github/workflows/`: then either add a repository

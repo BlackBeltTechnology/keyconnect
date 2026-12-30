@@ -431,7 +431,7 @@ test.describe("add shared provider (mock, design D18)", () => {
     await expect(page.locator("#sp-q")).toBeFocused();
     const tiles = (group: string) => dialog.getByRole("region", { name: group }).locator("[data-action=spPick]");
     await expect(tiles("Sign in with an account")).toHaveCount(5);
-    await expect(tiles("Use an API key")).toHaveCount(13); // 12 most used + Other
+    await expect(tiles("Use an API key")).toHaveCount(14); // 13 most used + Other
     await invariants(page);
     await dialog.getByRole("button", { name: /^Show all \d+$/ }).click();
     expect(await tiles("Use an API key").count()).toBeGreaterThan(80);

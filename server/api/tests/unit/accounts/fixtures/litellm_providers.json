@@ -1,5 +1,5 @@
 {
- "litellm_version": "1.109.1",
+ "litellm_version": "1.116.0",
  "providers": {
   "a2a": {
    "api_key_env": null,
@@ -214,6 +214,55 @@
      "placeholder": "sk-",
      "required": false,
      "tooltip": "Leave empty for BYOK (bring-your-own-key) flows, where clients forward their own Anthropic key via the x-api-key header. Requires the 'Forward LLM provider auth headers' UI setting to be enabled."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "anthropic_google_cloud": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Anthropic on Google Cloud",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "upload",
+     "key": "vertex_credentials",
+     "label": "Google Cloud Credentials",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Optional. Upload your Google Cloud service account JSON file. If not provided, uses Application Default Credentials (ADC)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "vertex_project",
+     "label": "Google Cloud Project",
+     "options": null,
+     "placeholder": "my-project-id",
+     "required": false,
+     "tooltip": "Optional. Defaults to the ANTHROPIC_GOOGLE_CLOUD_PROJECT environment variable, then the project of the uploaded credentials. Without uploaded credentials, GOOGLE_CLOUD_PROJECT comes before the project of the default credentials."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "workspace_id",
+     "label": "Workspace ID",
+     "options": null,
+     "placeholder": "wrkspc_...",
+     "required": false,
+     "tooltip": "Claude workspace on Google Cloud. Defaults to the ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID environment variable."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base (Optional)",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Overrides the whole invoke base, e.g. https://claude.googleapis.com/v1/projects/<project>/locations/global/workspaces/<workspace>/invoke"
     }
    ],
    "openai_compatible": false
@@ -525,8 +574,48 @@
      "label": "Azure API Key",
      "options": null,
      "placeholder": null,
-     "required": true,
+     "required": false,
      "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "azure_ad_token",
+     "label": "Azure AD Token",
+     "options": null,
+     "placeholder": "Enter your Azure AD Token",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "tenant_id",
+     "label": "Tenant ID",
+     "options": null,
+     "placeholder": "Enter your Azure AD tenant ID",
+     "required": false,
+     "tooltip": "Entra ID (Service Principal) auth. Provide tenant id, client id, and client secret together as an alternative to api key."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "client_id",
+     "label": "Client ID",
+     "options": null,
+     "placeholder": "Enter your Service Principal client ID",
+     "required": false,
+     "tooltip": "Entra ID (Service Principal) auth. Provide tenant id, client id, and client secret together as an alternative to api key."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "client_secret",
+     "label": "Client Secret",
+     "options": null,
+     "placeholder": "Enter your Service Principal client secret",
+     "required": false,
+     "tooltip": "Entra ID (Service Principal) auth. Provide tenant id, client id, and client secret together as an alternative to api key."
     }
    ],
    "openai_compatible": true
@@ -879,6 +968,35 @@
      "options": null,
      "placeholder": "https://open.bigmodel.cn",
      "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "bivia": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Bivia (Articul8)",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.articul8.ai/bivia",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
      "tooltip": null
     }
    ],
@@ -1626,6 +1744,35 @@
    ],
    "openai_compatible": false
   },
+  "empiriolabs": {
+   "api_key_env": "EMPIRIOLABS_API_KEY",
+   "base_url": "https://api.empiriolabs.ai/v1",
+   "chat": true,
+   "display_name": "EmpirioLabs AI",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.empiriolabs.ai/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
   "empower": {
    "api_key_env": null,
    "base_url": "https://app.empower.dev/api/v1",
@@ -1973,9 +2120,78 @@
      "placeholder": "github.com",
      "required": false,
      "tooltip": "Leave empty for github.com. For GHE.com data residency enter your SUBDOMAIN.ghe.com host"
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "github_copilot_app_id",
+     "label": "App client ID",
+     "options": null,
+     "placeholder": "Iv23...",
+     "required": false,
+     "tooltip": "The public client ID shown in GitHub Settings > Developer settings > GitHub Apps > your App. It usually starts with Iv. A numeric App ID also works as text. This is not the client secret."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "github_copilot_app_installation_id",
+     "label": "Installation ID",
+     "options": null,
+     "placeholder": "12345678",
+     "required": false,
+     "tooltip": "The numeric ID in the URL when you open organization Settings > GitHub Apps > Installed GitHub Apps > Configure. It identifies this App installation, not the organization or App itself. The App needs Copilot Requests read permission."
+    },
+    {
+     "default_value": null,
+     "field_type": "upload",
+     "key": "github_copilot_app_private_key",
+     "label": "Private key (PEM)",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Upload the PEM downloaded from your GitHub App Credentials > Key pairs. LiteLLM encrypts it in its credential database. The saved key is never returned to this form. Upload a replacement here to rotate it. Use HTTPS for your dashboard."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "github_copilot_app_private_key_ref",
+     "label": "Private key secret reference",
+     "options": null,
+     "placeholder": "oidc/file//run/secrets/copilot-app.pem",
+     "required": false,
+     "tooltip": "Generate a PEM in your GitHub App Credentials > Key pairs. Store it securely on the server, then enter a reference such as oidc/file//run/secrets/copilot-app.pem or a secret name in your configured LiteLLM secret manager. os.environ/VARIABLE_NAME is also supported. Never paste PEM contents or a path on your laptop."
     }
    ],
    "openai_compatible": true
+  },
+  "gnani": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Gnani",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.vachana.ai",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "Gnani API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": "Supports Prisma v3 and v2.5 Speech-to-Text on /v1/audio/transcriptions."
+    }
+   ],
+   "openai_compatible": false
   },
   "gradient_ai": {
    "api_key_env": null,
@@ -2002,6 +2218,39 @@
      "placeholder": null,
      "required": true,
      "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "gradium": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Gradium",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": "https://api.gradium.ai",
+     "field_type": "select",
+     "key": "api_base",
+     "label": "API Base",
+     "options": [
+      "https://api.gradium.ai",
+      "https://eu.api.gradium.ai",
+      "https://us.api.gradium.ai"
+     ],
+     "placeholder": null,
+     "required": true,
+     "tooltip": "Gradium endpoint. Use api.gradium.ai to route to the closest region."
     }
    ],
    "openai_compatible": false
@@ -2120,6 +2369,35 @@
    ],
    "openai_compatible": true
   },
+  "huawei_maas": {
+   "api_key_env": "HUAWEI_MAAS_API_KEY",
+   "base_url": "https://api-ap-southeast-1.modelarts-maas.com/openai/v1",
+   "chat": true,
+   "display_name": "Huawei Cloud MaaS",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api-ap-southeast-1.modelarts-maas.com/openai/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
   "huggingface": {
    "api_key_env": null,
    "base_url": null,
@@ -2180,7 +2458,7 @@
   },
   "hyperbolic": {
    "api_key_env": null,
-   "base_url": "https://api.hyperbolic.xyz/v1",
+   "base_url": "https://api.hyperbolic.ai/inference/v1",
    "chat": true,
    "display_name": "Hyperbolic",
    "fields": [
@@ -2463,7 +2741,7 @@
    "api_key_env": null,
    "base_url": null,
    "chat": true,
-   "display_name": "Litellm Proxy",
+   "display_name": "LiteLLM Gateway",
    "fields": [
     {
      "default_value": null,
@@ -2541,6 +2819,35 @@
      "options": null,
      "placeholder": null,
      "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "lyceum": {
+   "api_key_env": "LYCEUM_API_KEY",
+   "base_url": "https://api.lyceum.technology/openai/v1",
+   "chat": true,
+   "display_name": "Lyceum",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.lyceum.technology/openai/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
      "tooltip": null
     }
    ],
@@ -3440,6 +3747,35 @@
    ],
    "openai_compatible": false
   },
+  "parallel_ai": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Parallel AI",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.parallel.ai",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
   "parasail": {
    "api_key_env": "PARASAIL_API_KEY",
    "base_url": "https://api.parasail.io/v1",
@@ -3454,6 +3790,35 @@
    "chat": true,
    "display_name": "Perplexity",
    "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "perplexity_orchestrator": {
+   "api_key_env": "PERPLEXITYAI_API_KEY",
+   "base_url": "https://api.perplexity.ai/orchestrator/v1",
+   "chat": true,
+   "display_name": "Perplexity Orchestrator",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.perplexity.ai/orchestrator/v1",
+     "required": false,
+     "tooltip": null
+    },
     {
      "default_value": null,
      "field_type": "password",
@@ -3797,6 +4162,35 @@
    ],
    "openai_compatible": false
   },
+  "resetdata": {
+   "api_key_env": "RESETDATA_API_KEY",
+   "base_url": "https://api.resetdata.ai/api/v1",
+   "chat": true,
+   "display_name": "ResetData",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.resetdata.ai/api/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
   "runwayml": {
    "api_key_env": null,
    "base_url": null,
@@ -3976,6 +4370,35 @@
     }
    ],
    "openai_compatible": false
+  },
+  "sarvam": {
+   "api_key_env": "SARVAM_API_KEY",
+   "base_url": "https://api.sarvam.ai/v2",
+   "chat": true,
+   "display_name": "Sarvam",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.sarvam.ai/v2",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
   },
   "scaledown": {
    "api_key_env": null,
@@ -4526,6 +4949,35 @@
    ],
    "openai_compatible": false
   },
+  "vispark": {
+   "api_key_env": "VISPARK_LAB_API_KEY",
+   "base_url": "https://api.lab.vispark.in/v1",
+   "chat": true,
+   "display_name": "Vispark",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.lab.vispark.in/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
   "vllm": {
    "api_key_env": null,
    "base_url": null,
@@ -4592,6 +5044,35 @@
     }
    ],
    "openai_compatible": false
+  },
+  "wally": {
+   "api_key_env": "WALLY_API_KEY",
+   "base_url": "https://inference.runanywhere.ai/v1",
+   "chat": true,
+   "display_name": "Wally",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://inference.runanywhere.ai/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
   },
   "wandb": {
    "api_key_env": null,
@@ -4833,6 +5314,25 @@
     }
    ],
    "openai_compatible": true
+  },
+  "zoom_ai": {
+   "api_key_env": null,
+   "base_url": "https://api.zoom.us/v2/aiservices",
+   "chat": false,
+   "display_name": "Zoom AI Services",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "Zoom AI Services API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": "Get your credentials at https://www.zoom.ai/. Supports Zoom Scribe Fast on /v1/audio/transcriptions and the Zoom Voice Agent on /v1/realtime."
+    }
+   ],
+   "openai_compatible": false
   }
  }
 }

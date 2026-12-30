@@ -3,7 +3,7 @@
 KeyConnect lets a team share its AI subscriptions. Connect your Claude, ChatGPT/Codex, Gemini and Copilot accounts
 and API keys once; every member gets one API key for pi, Codex, Claude Code or any SDK, and each request goes to an
 account in the group that has room, with quota sharing, gifts and a queue, inside KeyConnect groups. It runs on
-**unmodified, auto-updated LiteLLM**. Main goal: no silent message drops and no lost thinking signatures.
+**unmodified LiteLLM**, updated with each release. Main goal: no silent message drops and no lost thinking signatures.
 
 **Documentation:** [docs/index.md](docs/index.md), or as a website: `uv run mkdocs serve -a 127.0.0.1:8090` and open
 <http://127.0.0.1:8090>.
@@ -68,8 +68,9 @@ Requirements: `openspec/specs/` (current), changes in `openspec/changes/`. Work 
 
 ## LiteLLM
 
-KeyConnect pins a LiteLLM release and uses only its extension points. LiteLLM updates arrive as Renovate pull
-requests; a maintainer runs the release dry run and the live conformance suite on them before merging. What stays in
+KeyConnect pins a LiteLLM release and uses only its extension points. A maintainer updates LiteLLM by hand while
+preparing a KeyConnect release, and runs the release dry run and the live conformance suite before merging. A server
+gets it when you upgrade KeyConnect. What stays in
 LiteLLM's own admin pages and links to LiteLLM's documentation: [LiteLLM and KeyConnect](docs/admins/litellm.md).
 LiteLLM itself: [github.com/BerriAI/litellm](https://github.com/BerriAI/litellm),
 [docs.litellm.ai](https://docs.litellm.ai/).

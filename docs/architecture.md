@@ -254,7 +254,9 @@ WP-gateway's and WP-sync's (append-only rule).
 ## 5. LiteLLM internal touchpoints
 
 Public extension points (D1): `CustomLogger` hooks from `litellm_settings.callbacks`, management endpoints,
-`LITELLM_MODEL_COST_MAP_URL`, `/reload/model_cost_map`. Everything below is internal, pinned to LiteLLM
+`LITELLM_MODEL_COST_MAP_URL`, `/reload/model_cost_map`. LiteLLM is updated by hand while preparing a release: the newest
+`main-stable` digest in `ops/litellm/Dockerfile` and the same version in `server/plugin/pyproject.toml`
+(`docs/deploy.md`, releases). Everything below is internal, pinned to LiteLLM
 1.109.1 and covered by the kept spike tests on every bump (fail closed: 503 `keyconnect_routing_unavailable`):
 
 | Touchpoint | Source (1.109.1) | Why | Kept test |

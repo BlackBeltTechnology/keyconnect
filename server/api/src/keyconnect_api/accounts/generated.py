@@ -7,8 +7,9 @@ provider. The form fields are LiteLLM's own credential fields (`provider_create_
 minus the ones that make LiteLLM use the gateway host's identity or files. Rules:
 
 - not chat-capable, text-completion variants and LiteLLM's own logins (`chatgpt`, `github_copilot`) are skipped;
-- hand-written definitions win: a provider served by a hand-written API-key definition (same model prefix or
-  LiteLLM backend) is skipped; an id taken by a hand-written subscription gets `_api` (Gemini API next to Gemini);
+- hand-written definitions win: a provider served by a hand-written pay-per-token definition (same model prefix or
+  LiteLLM backend) is skipped. A hand-written plan claims nothing: a provider whose id or model prefix a hand-written
+  definition has gets `_api` (Gemini API next to Gemini, Z.ai API next to the Z.ai plan);
 - the base URL is required where LiteLLM requires it, where the only known default is loopback / private (Ollama),
   and for self-hosted or bring-your-own-endpoint providers (`SELF_HOSTED`: LiteLLM has no flag for those);
 - with no base URL to enter, at least one secret is required (`require_secret`): a deployment never falls back to
@@ -22,12 +23,26 @@ import re
 from typing import Any
 from urllib.parse import urlsplit
 
-from .definitions import PRICE_FIELDS, ConnectField, Definition, parse
+from .definitions import DOLLAR_PLANS, PRICE_FIELDS, ConnectField, Definition, parse
 
 SOURCE = "litellm provider_create_fields.json"
-# LiteLLM's own logins; `openai_like` is listed as a chat provider but LiteLLM's completion() has no route for it
-# (embeddings only): `custom_openai` is the OpenAI-compatible chat entry
-SKIP = frozenset({"chatgpt", "github_copilot", "openai_like"})
+# not offered, each with why: LiteLLM's own logins, and providers no chat request can reach with what the form asks.
+# The provider sweep (tests/conformance) fails when an offered one sends nothing.
+SKIP = {
+    "chatgpt": "LiteLLM's own login",
+    "github_copilot": "LiteLLM's own login",
+    "openai_like": "completion() has no route (embeddings only); `custom_openai` is the chat entry",
+    "fal_ai": "takes a single user message, no system prompt",
+    "gdc": "needs vertex_project, which the form has no field for",
+    "microsoft_365_copilot": "needs token_exchange_endpoint, which the form leaves out",
+    "predibase": "needs tenant_id, which the form has no field for",
+    "sagemaker": "needs AWS keys, which the form has no field for (`sagemaker_chat` works)",
+    "sagemaker_nova": "needs AWS keys, which the form has no field for",
+    "vertex_ai_beta": "needs vertex_credentials, which the form has no field for",
+    "vllm": "needs the vllm library; `hosted_vllm` is the server form",
+}
+# names models.dev and LiteLLM would not tell apart from the plan's
+NAMES = {"zai": "Z.ai API"}
 # credential params that make LiteLLM use the gateway host's identity, files or a token URL of the user's choice
 AMBIENT = frozenset(
     {
@@ -62,6 +77,7 @@ SELF_HOSTED = frozenset(
         "xinference",
         "databricks",
         "cloudflare",
+        "heroku",
         "predibase",
         "watsonx",
     }
@@ -162,7 +178,7 @@ def require_secret(d: Definition) -> bool:
 def _taken(handwritten: dict[str, Definition]) -> set[str]:
     out = set()
     for d in handwritten.values():
-        if d.login == "api_key":
+        if d.plan in DOLLAR_PLANS:
             out |= {
                 d.deployment.model_prefix,
                 d.deployment.custom_llm_provider or d.deployment.litellm_model.split("/")[0],
@@ -183,6 +199,7 @@ def generate(
     """Generated definitions by id (sorted). Same inputs -> same output. `priced`: the model prefixes with a catalog
     price (None: no catalog, nobody is asked for a price)."""
     taken = _taken(handwritten)
+    claimed = set(handwritten) | {d.deployment.model_prefix for d in handwritten.values()}
     out: dict[str, Definition] = {}
     for pid, row in sorted((litellm.get("providers") or {}).items()):
         if pid in SKIP or pid in taken or not _chat(pid, row):
@@ -191,7 +208,7 @@ def generate(
         api = md.get("api") if isinstance(md.get("api"), str) and "${" not in md["api"] else None
         base = row.get("base_url") or api
         did = re.sub(r"[^a-z0-9_]", "_", pid.lower())
-        if did in handwritten:
+        if did in claimed:
             did = f"{did}_api"
         env = row.get("api_key_env") or next(iter(md.get("env") or []), None)
         form = fields(pid, row, base)
@@ -209,7 +226,7 @@ def generate(
                 **({"models": models} if models else {}),
                 "id": did,
                 "version": 1,
-                "name": str(md.get("name") or row.get("display_name") or pid),
+                "name": NAMES.get(pid) or str(md.get("name") or row.get("display_name") or pid),
                 "family": did,
                 "login": "api_key",
                 "plan": "metered",

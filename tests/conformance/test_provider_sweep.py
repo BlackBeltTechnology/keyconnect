@@ -1,7 +1,8 @@
 """gateway-runtime "Every offered provider is swept before a release" (change align-conversation-id): every provider
 people can connect, asked once per dialect, streamed and not, in the built LiteLLM image without network. The request
 that would go out is the same with and without the conversation id, except where `expected.json` says a provider takes
-one. A LiteLLM update that drops, moves or adds a session header stops the release here."""
+one. An offered provider that sends nothing in any form fails, unless the missing network is why. A LiteLLM update that
+drops, moves or adds a session header stops the release here."""
 
 import collections
 import json
@@ -57,6 +58,10 @@ def in_body(o: object, path: str = "body") -> list[str]:
 def problems(sent: Sent, providers: set[str], expected: dict) -> list[str]:
     out = []
     for p in sorted(providers):
+        mute = not any(sent.get((p, *c), {}).get("without") for c in COMBINATIONS)
+        if mute and "no network" not in expected["silent"].get(p, {}).get("why", ""):
+            out.append(f"{p}: sends nothing in any form: skip it in accounts/generated.py")
+            continue
         for dialect, stream in COMBINATIONS:
             at = f"{p} {dialect} {stream}"
             got = sent.get((p, dialect, stream), {"with": [], "without": []})
@@ -116,3 +121,12 @@ def test_the_expectations_name_offered_providers(swept):
     _, providers = swept
     assert set(EXPECTED["session"]) | set(EXPECTED["silent"]) <= providers
     assert all(v["why"] for v in EXPECTED["silent"].values())
+
+
+def test_an_offered_provider_that_sends_nothing_fails_unless_the_network_is_why():
+    silent = {
+        "mute": {"where": ["all"], "why": "needs a field the form does not have"},
+        "hub": {"where": ["all"], "why": "looks the model up first, no network here"},
+    }
+    found = problems({}, {"mute", "hub"}, {"session": {}, "silent": silent})
+    assert found == ["mute: sends nothing in any form: skip it in accounts/generated.py"]

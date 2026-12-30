@@ -419,7 +419,7 @@ async def test_download_stores_provider_meta_and_regenerates_definitions(session
     await runtime.run_once(sessions, map_dir, config, Upstream(md))
     meta = [r for r in await rows(sessions, CatalogVersion) if r.source == runtime.MD_PROVIDERS]
     assert len(meta) == 1 and meta[0].accepted and meta[0].payload["groq"]["name"] == "GroqCloud"
-    assert await runtime.refresh_generated(sessions, map_dir) == 125
+    assert await runtime.refresh_generated(sessions, map_dir) == 127
     assert await runtime.refresh_generated(sessions, map_dir) == 0  # unchanged: no new version
     async with sessions() as s:
         groq = await definitions.active(s, "groq")
