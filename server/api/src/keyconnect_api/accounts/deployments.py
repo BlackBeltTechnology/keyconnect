@@ -8,12 +8,13 @@ and the exchange's `api_base`. A refresh writes only `api_key` and `kc_token_exp
 (`supports_reasoning`) go into `model_info` at create.
 """
 
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..litellm_admin.client import LiteLLM
-from .definitions import Definition
+from .definitions import PRICE_PARAMS, Definition
 
 
 def deployment_id(account_id: str) -> str:
@@ -58,13 +59,15 @@ def model_info(
 def litellm_params(
     d: Definition, api_key: str, api_base: str | None = None, extra: dict[str, str] | None = None
 ) -> dict[str, Any]:
-    """`extra`: the connect form's other LiteLLM params (AWS keys, Vertex credentials, api_version, api_base)."""
+    """`extra`: the connect form's other LiteLLM params (AWS keys, Vertex credentials, api_version, api_base); its
+    prices ($ per 1M tokens) become LiteLLM's custom price per token."""
     params: dict[str, Any] = {"model": d.deployment.litellm_model}
     if api_key:
         params["api_key"] = api_key
     if d.deployment.custom_llm_provider:
         params["custom_llm_provider"] = d.deployment.custom_llm_provider
-    params.update({k: v for k, v in (extra or {}).items() if k not in ("model", "api_key")})
+    params.update({k: v for k, v in (extra or {}).items() if k not in ("model", "api_key", *PRICE_PARAMS)})
+    params.update({p: float(Decimal(extra[f]) / 1_000_000) for f, p in PRICE_PARAMS.items() if extra and f in extra})
     base = api_base or params.get("api_base") or d.deployment.api_base
     if base:
         params["api_base"] = base

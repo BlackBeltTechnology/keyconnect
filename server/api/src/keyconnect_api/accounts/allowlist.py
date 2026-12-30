@@ -59,6 +59,15 @@ def catalog(prefix: str) -> list[str]:
     return sorted(_by_prefix().get(prefix, ()))
 
 
+def priced_prefixes() -> set[str]:
+    """Prefixes with at least one chat model whose price the served catalog knows ($0 is a price)."""
+    return {
+        p
+        for p, ids in _by_prefix().items()
+        if any(isinstance((served.lookup(i) or {}).get("input_cost_per_token"), int | float) for i in ids)
+    }
+
+
 def catalog_counts() -> dict[str, int]:
     """Served-catalog chat models per prefix (the Connect sheet's model count), one pass over the map."""
     return {p: len(ids) for p, ids in _by_prefix().items()}
@@ -104,6 +113,22 @@ async def from_base(deps: Deps, d: Definition, token: str, base: str) -> list[st
     if not ids:
         raise oauth.ProviderError("retry", "model list without models")
     return ids
+
+
+async def answers(deps: Deps, base: str) -> bool:
+    """Something answers at the entered address: any HTTP status, a slow one and a failed TLS handshake count."""
+    if await basehost.check(base, deps.base_hosts(), deps.resolver):
+        return False
+    try:
+        async with (
+            httpx.AsyncClient(transport=deps.base_transport, follow_redirects=False, timeout=10) as c,
+            c.stream("GET", base),
+        ):
+            return True
+    except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+        return "SSL" in str(e)
+    except httpx.HTTPError:
+        return True
 
 
 async def fetch(

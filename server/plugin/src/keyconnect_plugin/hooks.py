@@ -24,7 +24,7 @@ import re
 import sys
 import time
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from litellm.integrations.custom_logger import CustomLogger
@@ -350,9 +350,9 @@ class KeyConnectHandler(CustomLogger):
         for _ in range(RACE_TRIES):
             now = await self.now_ms()
             try:
-                decision = await self._decide(ctx, model, set(by_id), now, frozenset(excluded))
+                decision = await self._decide(ctx, model, by_id, now, frozenset(excluded))
             except LedgerUnavailable as e:
-                decision = self._decide_degraded(ctx, model, set(by_id), now, str(e), frozenset(excluded))
+                decision = self._decide_degraded(ctx, model, by_id, now, str(e), frozenset(excluded))
             if decision.refusal is not None:
                 if decision.refresh and decision.refusal.code == "keyconnect_no_room" and not ctx.refresh_waited:
                     # no other source can take it: wait for the refresh just asked for instead of refusing the
@@ -409,13 +409,15 @@ class KeyConnectHandler(CustomLogger):
         return None
 
     async def _decide(
-        self, ctx: Ctx, model: str, deployments: set[str], now: int, excluded: frozenset[str]
+        self, ctx: Ctx, model: str, by_id: dict[str, dict[str, Any]], now: int, excluded: frozenset[str]
     ) -> routing.Decision:
+        deployments = set(by_id)
         caller = await state.load_caller(self.r, ctx.user_id)
         self._check_caller(caller)
         assert caller is not None
         ctx.group_id = caller.group_id
         snap = await state.load(self.r, caller, model, deployments, ctx.key_hash, ctx.conv, now)
+        snap = _with_prices(snap, by_id)
         ctx.pinned = ctx.pinned or snap.pin_account is not None
         decision = routing.decide(snap, model, deployments, now, excluded=excluded)
         if decision.refusal is not None and decision.refusal.code == "keyconnect_no_room":
@@ -427,7 +429,7 @@ class KeyConnectHandler(CustomLogger):
         return decision
 
     def _decide_degraded(
-        self, ctx: Ctx, model: str, deployments: set[str], now: int, why: str, excluded: frozenset[str]
+        self, ctx: Ctx, model: str, by_id: dict[str, dict[str, Any]], now: int, why: str, excluded: frozenset[str]
     ) -> routing.Decision:
         log.warning("keyconnect: redis-kc unavailable (%s); shared sources disabled, own accounts only", why)
         ctx.degraded = True
@@ -436,7 +438,7 @@ class KeyConnectHandler(CustomLogger):
             raise failure.refusal(503, "keyconnect_routing_unavailable", "KeyConnect routing is unavailable")
         self._check_caller(self.copy.users.get(ctx.user_id))
         ctx.group_id = snap.group_id
-        return routing.decide(snap, model, deployments, now, degraded=True, excluded=excluded)
+        return routing.decide(_with_prices(snap, by_id), model, set(by_id), now, degraded=True, excluded=excluded)
 
     @staticmethod
     def _check_caller(caller: state.Caller | None) -> None:
@@ -943,12 +945,14 @@ class KeyConnectHandler(CustomLogger):
         a = choice.account
         usage = _usage(resp)
         cost = float(kwargs.get("response_cost") or 0.0)
-        guess = estimate_cost(ctx.model, usage)
+        if a.price is not None:  # entered for this server: counts for every model on it, also a free one
+            cost, guess, actual = usage["input"] * a.price[0] + usage["output"] * a.price[1], None, None
+        else:
+            guess, actual = estimate_cost(ctx.model, usage), _actual_cost(resp)
         if guess is not None:
             cost = guess
             ev["cost_estimate"] = True
-        actual = _actual_cost(resp)
-        weighted = _weighted(ctx.model, usage, cost)
+        weighted = _weighted(ctx.model, usage, cost, a.price)
         rate = min(a.windows, key=lambda w: w.length_s).rate if a.windows else None
         pct = quota.attribute_pct(weighted, rate) if a.unit == "pct" else None
         req = a.request_pct(ctx.model)
@@ -1036,15 +1040,30 @@ def _get(obj: Any, name: str) -> Any:
     return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
 
 
-def _weighted(model: str, usage: dict[str, int], cost_usd: float) -> float:
+def _with_prices(snap: state.Snapshot, by_id: dict[str, dict[str, Any]]) -> state.Snapshot:
+    """The accounts whose deployment carries a price a person entered (own server; LiteLLM's custom price params)."""
+    for i, a in snap.accounts.items():
+        params = (by_id.get(a.deployment_id) or {}).get("litellm_params") or {}
+        p_in, p_out = params.get("input_cost_per_token"), params.get("output_cost_per_token")
+        if p_in is not None and p_out is not None:
+            snap.accounts[i] = replace(a, price=(float(p_in), float(p_out)))
+    return snap
+
+
+def _weighted(
+    model: str, usage: dict[str, int], cost_usd: float, entered: tuple[float, float] | None = None
+) -> float:
     """Price-weighted tokens: the list cost in units of the model's input price, else plain tokens."""
     import litellm
 
     info = litellm.model_cost.get(model) or litellm.model_cost.get(model.split("/", 1)[-1]) or {}
-    price = float(info.get("input_cost_per_token") or 0)
+    price = entered[0] if entered else float(info.get("input_cost_per_token") or 0)
     if cost_usd > 0 and price > 0:
         return cost_usd / price
     return float(usage["input"] + usage["output"] + usage["cache_read"])
+
+
+OWN_PRICE = "kc-acct-"  # LiteLLM keeps a deployment's custom price under its id: it prices no other account
 
 
 def _priced(info: Any) -> bool:
@@ -1079,7 +1098,7 @@ def _map_index() -> _MapIndex:
         for k, v in served.items():
             if "/" in k:
                 prefixed.setdefault(k.split("/", 1)[1], []).append(k)
-            if not _priced(v):
+            if not _priced(v) or k.startswith(OWN_PRICE):
                 continue
             price = float(v["input_cost_per_token"])
             fam = v.get("litellm_provider")

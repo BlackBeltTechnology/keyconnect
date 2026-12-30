@@ -13,6 +13,7 @@ minus the ones that make LiteLLM use the gateway host's identity or files. Rules
   and for self-hosted or bring-your-own-endpoint providers (`SELF_HOSTED`: LiteLLM has no flag for those);
 - with no base URL to enter, at least one secret is required (`require_secret`): a deployment never falls back to
   the gateway's own environment;
+- an own endpoint whose models the catalog does not price (`priced`) asks for the input and output price;
 - SageMaker gets an "Endpoint name" field (`model`: the deployment's model, not a credential).
 """
 
@@ -21,7 +22,7 @@ import re
 from typing import Any
 from urllib.parse import urlsplit
 
-from .definitions import ConnectField, Definition, parse
+from .definitions import PRICE_FIELDS, ConnectField, Definition, parse
 
 SOURCE = "litellm provider_create_fields.json"
 # LiteLLM's own logins; `openai_like` is listed as a chat provider but LiteLLM's completion() has no route for it
@@ -174,9 +175,13 @@ def _chat(pid: str, row: dict[str, Any]) -> bool:
 
 
 def generate(
-    litellm: dict[str, Any], models_dev: dict[str, dict[str, Any]], handwritten: dict[str, Definition]
+    litellm: dict[str, Any],
+    models_dev: dict[str, dict[str, Any]],
+    handwritten: dict[str, Definition],
+    priced: set[str] | None = None,
 ) -> dict[str, Definition]:
-    """Generated definitions by id (sorted). Same inputs -> same output."""
+    """Generated definitions by id (sorted). Same inputs -> same output. `priced`: the model prefixes with a catalog
+    price (None: no catalog, nobody is asked for a price)."""
     taken = _taken(handwritten)
     out: dict[str, Definition] = {}
     for pid, row in sorted((litellm.get("providers") or {}).items()):
@@ -191,6 +196,8 @@ def generate(
         env = row.get("api_key_env") or next(iter(md.get("env") or []), None)
         form = fields(pid, row, base)
         own_base = any(f.name == "api_base" and f.required for f in form)
+        if own_base and priced is not None and pid not in priced:
+            form += PRICE_FIELDS
         # OpenAI-style `/models` at the known endpoint: asked only when the catalog has no model of the provider
         models = (
             {"url": base.rstrip("/") + "/models"}

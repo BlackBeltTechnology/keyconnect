@@ -107,6 +107,26 @@ def test_a_key_in_the_other_fields_is_refused(tmp_path: Path) -> None:
     assert found == ["sharedProviders[0].fields.api_key: put the key in a file and name it in keyFile"]
 
 
+def _own_server(tmp_path: Path, fields: str) -> list[str]:
+    path = _file(tmp_path, _provider(tmp_path, f"    fields: {fields}\n"))
+    d = definitions.shipped()["deepseek"]
+    base = definitions.ConnectField(name="api_base", label="API Base", kind="url", required=True)
+    d = d.model_copy(update={"fields": [definitions.API_KEY_FIELD, base, *definitions.PRICE_FIELDS]})
+    return seed.problems(seed.read(path), tmp_path, {"deepseek": d})
+
+
+def test_own_server_takes_its_price_as_a_number_or_text(tmp_path: Path) -> None:
+    fields = "{api_base: https://llm.example.com/v1, input_price_per_1m: 0.5, output_price_per_1m: '0'}"
+    assert _own_server(tmp_path, fields) == []
+
+
+def test_own_server_without_a_price_is_named(tmp_path: Path) -> None:
+    assert _own_server(tmp_path, "{api_base: https://llm.example.com/v1, input_price_per_1m: -1}") == [
+        "sharedProviders[0].fields.input_price_per_1m: use a number such as 0.50, or 0 if it costs nothing",
+        "sharedProviders[0].fields.output_price_per_1m: Output price, $ per 1M tokens is missing",
+    ]
+
+
 @pytest.mark.parametrize("name", ["../deepseek.key", "/etc/passwd", "link.key"])
 def test_key_file_outside_the_folder_is_refused(tmp_path: Path, name: str) -> None:
     folder = tmp_path / "config"

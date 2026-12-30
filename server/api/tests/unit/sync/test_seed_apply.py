@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from keyconnect_api import seed
-from keyconnect_api.accounts import route_settings, shared
+from keyconnect_api.accounts import logins, route_settings, shared
 from keyconnect_api.db.models import AuditEvent, Group, GroupSharingRules, Setting
 from keyconnect_api.errors import Code, KeyConnectError
 from keyconnect_api.gateway import durable
@@ -160,6 +160,30 @@ async def test_refused_key_is_logged_and_not_tried_again(sessions, redis, folder
     assert await seed.connect_waiting(SimpleNamespace(sessions=sessions, redis=redis), folder) == 0
     assert "Company DeepSeek from the settings file was not connected" in caplog.text
     assert [e.action for e in await _all(sessions, AuditEvent)].count("settings.seed_provider") == 1
+
+
+async def test_a_server_nobody_answers_for_waits_behind_the_others(sessions, redis, folder, monkeypatch):
+    """The person's own server may start after KeyConnect: tried again, and the next provider is not held up."""
+    second = PROVIDER.replace("sharedProviders:\n", "").replace("Company DeepSeek", "Second")
+    (folder / "seed.yaml").write_text(FILE + PROVIDER + second)
+    await _apply(sessions, folder)
+    calls = []
+
+    async def connect(*_a, label, **_kw):
+        calls.append(label)
+        if calls == ["Company DeepSeek"]:
+            raise KeyConnectError(400, Code.BAD_REQUEST, logins.NO_ANSWER)
+        return SimpleNamespace(id="a-1")
+
+    async def set_caps(*_a) -> None: ...
+
+    monkeypatch.setattr(shared, "connect", connect)
+    monkeypatch.setattr(shared, "set_caps", set_caps)
+    deps = SimpleNamespace(sessions=sessions, redis=redis)
+    with pytest.raises(KeyConnectError):
+        await seed.connect_waiting(deps, folder)
+    assert [await seed.connect_waiting(deps, folder) for _ in range(2)] == [1, 0]
+    assert calls == ["Company DeepSeek", "Second", "Company DeepSeek"]
 
 
 async def test_empty_redis_gets_short_names_and_timeouts_back(sessions, redis, folder):

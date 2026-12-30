@@ -896,6 +896,51 @@ async def test_unknown_model_cost_is_recorded_as_estimate(gw, priced, seed):
     assert await gw.r.zrange(keys.spend(account_id="A"), 0, -1) == ["req-u|15"]
 
 
+@pytest.fixture
+async def own_server(gw, priced, seed):
+    """A person's own server with an entered price, in LiteLLM's custom price params of its deployment."""
+    model = "custom_openai/fake-chat"
+    await seed.account(gw.r, "OWN", "priya", "platform", [model], windows=(), plan="metered", weekly_budget_usd=1)
+
+    def price(p_in, p_out):
+        params = {"model": "custom_openai/*", "input_cost_per_token": p_in, "output_cost_per_token": p_out}
+        gw.router.deployments_ = [{**dep("dep-OWN", "custom_openai/*"), "litellm_params": params}]
+        priced["kc-acct-1"] = {"litellm_provider": "custom_openai", **params}  # as LiteLLM registers it
+
+    async def ask(cid, usage, cost=99.0):
+        data = {**request(cid), "model": model}
+        await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+        await gw.h.route(model, {"litellm_call_id": cid})
+        await settle(gw, cid, cost=cost, usage=usage)
+
+    return SimpleNamespace(price=price, ask=ask)
+
+
+async def test_entered_price_is_the_cost_and_no_estimate(gw, own_server):
+    own_server.price(0.5e-6, 2e-6)
+    await own_server.ask("req-e", {"input_tokens": 100_000, "output_tokens": 10_000, "cost": 7.0})
+    (ev,) = await events(gw.r)
+    assert ev.cost_list_usd == pytest.approx(0.07) and not ev.cost_estimate and ev.cost_actual_usd is None
+    (spent,) = await gw.r.zrange(keys.spend(account_id="OWN"), 0, -1)
+    assert float(spent.split("|")[1]) == pytest.approx(0.07)
+
+
+async def test_free_server_passes_its_budget_also_after_dear_estimates(gw, own_server):
+    """The caller's history says $41.71 a request (counted before the price was known): it must not hold that."""
+    for i in range(3):
+        await gw.r.lpush(keys.cost_history(user_id="priya", model="custom_openai/fake-chat"), f"{11_000 + i}|41.71")
+    own_server.price(0, 0)
+    for i in range(12):
+        await own_server.ask(f"req-{i}", {"input_tokens": 10_000, "output_tokens": 1_000})
+    assert [(e.cost_list_usd, e.cost_estimate or False) for e in await events(gw.r)] == [(0.0, False)] * 12
+
+
+def test_an_entered_price_prices_no_other_account(priced):
+    priced["kc-acct-1"] = {"litellm_provider": "custom_openai", "input_cost_per_token": 0.0}
+    usage = {"input": 1_000_000, "output": 0, "cache_read": 0}
+    assert hooks.estimate_cost("custom_openai/fake-chat", usage) == pytest.approx(75.0)
+
+
 async def test_client_headers_forwarded_without_the_proxy_hops(gw):
     # 6.34 (E230) / D1: LiteLLM forwards the client's x-* and anthropic-beta headers
     # (`forward_client_headers_to_llm_api`); the X-Forwarded-* Caddy adds are the proxy's own and never forwarded

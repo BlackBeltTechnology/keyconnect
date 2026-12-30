@@ -147,8 +147,10 @@ ACTIONS = {
 def _words(v: Any) -> str:
     if v is None:
         return ""
+    if isinstance(v, bool):
+        return "yes" if v else "no"
     if isinstance(v, dict):
-        return ", ".join(f"{k.replace('_', ' ')} {_words(x)}" for k, x in v.items() if k not in ("outcome",))
+        return ", ".join(f"{'realm admin' if k == 'admin' else k.replace('_', ' ')} {_words(x)}" for k, x in v.items() if k not in ("outcome",))
     if isinstance(v, list):
         return ", ".join(_words(x) for x in v)
     return str(v)
