@@ -111,6 +111,8 @@ async def test_tick_polls_usage_of_shared_account_with_unknown_usage(deps, fake_
     aid = await _claude(deps, fake_oauth)
     async with deps.sessions() as s, s.begin():
         (await s.get(Account, aid)).sharing_enabled = True
+    clock.advance(15 * 60)  # after the reading at connect, which this provider did not answer
+    fake_oauth.calls.clear()
     fake_oauth.script("usage", (200, {"five_hour": {"utilization": 3, "resets_at": "2030-01-01T00:00:00Z"}}))
     await runner.tick(deps)
     assert fake_oauth.count("usage") == 1

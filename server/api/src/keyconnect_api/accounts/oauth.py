@@ -171,6 +171,7 @@ def provider_hosts(d: Definition) -> frozenset[str]:
         *((d.exchange.url,) if d.exchange else ()),
         *((d.identity.url,) if d.identity and d.identity.url else ()),
         *((d.quota.usage_url,) if d.quota.usage_url else ()),
+        *((d.quota.usage_project.url,) if d.quota.usage_project else ()),
         *((d.models.url,) if d.models else ()),
         *((d.plans.detect.url,) if d.plans and d.plans.detect.url else ()),
     ]
@@ -339,14 +340,28 @@ class ProviderClient:
             raise ProviderError("retry", "exchange api_base not allowed", status)  # never written to LiteLLM
         return Exchanged(b["token"], float(b["expires_at"]), base)
 
-    async def usage(self, d: Definition, token: str) -> dict[str, Any]:
-        """The provider's usage endpoint (quota snapshots). Copilot takes the GitHub token (`token` scheme)."""
+    async def usage_answer(self, d: Definition, token: str) -> tuple[int, dict[str, Any], httpx.Headers]:
+        """The usage endpoint's answer, whatever its status. Copilot takes the GitHub token (`token` scheme), Z.ai the
+        bare key, Gemini a POST with the account's project."""
         q = d.quota
         assert q.usage_url
-        scheme = "token" if d.exchange is not None else "Bearer"
-        status, b, rh = await self._send_h(
-            d, "GET", q.usage_url, headers={**q.usage_headers, "Authorization": f"{scheme} {token}"}
-        )
+        auth = token if q.usage_auth == "key" else f"{'token' if d.exchange is not None else 'Bearer'} {token}"
+        h = {**q.usage_headers, "Authorization": auth}
+        if q.usage_project is None:
+            return await self._send_h(d, "GET", q.usage_url, headers=h)
+        status, b, rh = await self._send_h(d, "POST", q.usage_project.url, js=q.usage_project.body, headers=h)
+        if status >= 400:
+            return status, b, rh
+        project = b.get("cloudaicompanionProject")
+        if isinstance(project, dict):
+            project = project.get("id")
+        if not isinstance(project, str) or not project:
+            raise ProviderError("retry", "no project")
+        return await self._send_h(d, "POST", q.usage_url, js={"project": project}, headers=h)
+
+    async def usage(self, d: Definition, token: str) -> dict[str, Any]:
+        """The provider's usage endpoint (quota snapshots)."""
+        status, b, rh = await self.usage_answer(d, token)
         if status >= 400:
             ra = rh.get("retry-after", "")
             raise ProviderError("retry", f"usage {status}", status, int(ra) if ra.isdigit() else None)

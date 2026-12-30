@@ -999,7 +999,9 @@ class KeyConnectHandler(CustomLogger):
         if ctx.degraded:
             return ev
         spent = cost if actual is None else actual  # list price until the provider reports the actual cost
-        await self.ledger.settle(
+        by_lane = choice.lane == "own" or choice.gift_id or choice.shared_group is not None  # shared: per group
+        field_name = choice.lane if by_lane else f"spare:{ctx.user_id}"
+        settled = await self.ledger.settle(
             ctx.call_id,
             a.account_id,
             ctx.user_id,
@@ -1011,10 +1013,9 @@ class KeyConnectHandler(CustomLogger):
             weighted,
             cost,
             shared_group=choice.shared_group,
+            lane_field=field_name,
         )
-        if pct:
-            by_lane = choice.lane == "own" or choice.gift_id or choice.shared_group is not None  # shared: per group
-            field_name = choice.lane if by_lane else f"spare:{ctx.user_id}"
+        if pct and settled != 2:  # 2: attributed with the settle (account without quota headers)
             p = self.r.pipeline(transaction=False)
             for w in a.windows:
                 k = keys.attribution(account_id=a.account_id, window=w.name, reset_ms=str(w.reset_ms))

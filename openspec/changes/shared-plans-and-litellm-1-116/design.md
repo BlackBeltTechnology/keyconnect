@@ -39,6 +39,10 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
   tokens, and gives the new tokens-per-percent. Use outside KeyConnect is charged to the lanes, so limits get stricter.
   A reading below the last reading (not below an estimate) is a reset: every lane starts at 0 and the whole new percent
   is divided. Accounts with quota headers keep today's rule.
+  Details: requests settled after the provider was asked are not in its answer, so they keep their estimate until the
+  next reading. Z.ai counts in whole percents: tokens of a reading without an increase wait for the next one. A rate no
+  request used between two readings is forgotten (back to 0.5%): a tiny request next to use outside KeyConnect measures
+  a rate that closes the plan to everybody, and without a request it would never be measured again.
 - **D1b Moving reset times.** Lane usage is stored under the window's reset time (`ledger/keys.py:231`). The stored reset
   stays while it lies ahead and nothing dropped. When it passes without a drop, the new reset takes over and lane usage
   is carried along, so a cap never starts anew in mid-window.

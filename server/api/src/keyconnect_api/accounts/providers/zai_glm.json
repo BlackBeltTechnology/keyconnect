@@ -1,6 +1,6 @@
 {
   "id": "zai_glm",
-  "version": 3,
+  "version": 4,
   "name": "Z.ai GLM",
   "family": "zai",
   "login": "api_key",
@@ -11,7 +11,13 @@
     "litellmModel": "anthropic/*",
     "apiBase": "https://api.z.ai/api/anthropic"
   },
+  "quota": {
+    "usageUrl": "https://api.z.ai/api/monitor/usage/quota/limit",
+    "usageAuth": "key",
+    "usageFormat": "zai"
+  },
   "unverified": [
+    "quota.usageFormat",
     "login (spec says provider login; key paste per parent decision)"
   ]
 }

@@ -77,7 +77,10 @@ def test_malformed_usage_bodies_give_no_reading():
 
 # ---------------------------------------------------------------- persisted snapshots
 async def _claude(deps, fake, sharing=True):
+    """A connected Claude account nobody has polled yet (the first reading at connect: `test_accounts_usage.py`)."""
     _, done = await connect(deps, fake, user="ben", account="acct-q")
+    await deps.redis.delete(keys.api_job_lock(job=f"quotapoll:{done.account_id}"))
+    fake.calls.clear()
     async with deps.sessions() as s, s.begin():
         a = await s.get(Account, done.account_id)
         a.sharing_enabled = sharing
@@ -236,7 +239,7 @@ async def test_7_101_poll_is_not_use(deps, fake_oauth, clock):
 async def test_provider_without_usage_endpoint_not_polled(deps, clock):
     from keyconnect_api.accounts import logins
 
-    a = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", {"api_key": "zai-key-123"}, None, None)
+    a = await logins.connect_api_key(deps, "ben", "g-platform", "deepseek", {"api_key": "sk-ds-123"}, 50, None)
     async with deps.sessions() as s, s.begin():
         (await s.get(Account, a.id)).sharing_enabled = True
     assert await quota.poll_due(deps) == []

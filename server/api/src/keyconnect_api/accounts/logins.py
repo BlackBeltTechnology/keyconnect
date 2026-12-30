@@ -35,6 +35,7 @@ from . import (
     naming,
     oauth,
     plans,
+    quota,
     refresh,
     route_settings,
     schedule,
@@ -368,6 +369,8 @@ async def finish_redirect(deps: Deps, user_id: str, login_id: uuid.UUID, redirec
         await complete(deps, session, d, login, tokens)
         result = _status(deps, login, now)
     _raise_if_rate_limited(login)
+    if login.status == "done" and login.result_account_id:
+        await quota.first_reading(deps, login.result_account_id)
     return result
 
 
@@ -415,7 +418,9 @@ async def poll_once(deps: Deps, login_id: uuid.UUID) -> float | None:
         assert p.tokens is not None
         login.used_at = _dt(now)
         await complete(deps, session, d, login, p.tokens)
-        return None
+    if login.status == "done" and login.result_account_id:
+        await quota.first_reading(deps, login.result_account_id)
+    return None
 
 
 async def run_device_login(deps: Deps, login_id: uuid.UUID, sleep: Any = asyncio.sleep) -> None:
@@ -870,14 +875,14 @@ async def connect_api_key(
     if c.endpoint:
         payload["endpoint"] = c.endpoint
     async with deps.sessions() as session, session.begin():
-        taken = await _taken(session, d, ident)
+        taken, acc = await _taken(session, d, ident), None
         if taken is not None:  # generic (the owner's own: named), audited, rate-limited like the OAuth path (D6)
             retry = await _dup_attempt(deps, session, user_id, d)
             message = _dup_message(d, user_id, taken)
         else:
             await naming.lock_owner(session, owner, group_id)
             try:
-                return await create_account(
+                acc = await create_account(
                     deps,
                     session,
                     d,
@@ -903,6 +908,9 @@ async def connect_api_key(
                 )
             except LiteLLMError as e:
                 raise _bad("The gateway did not accept the account. Try again.", 503, Code.UNAVAILABLE) from e
+    if acc is not None:
+        await quota.first_reading(deps, acc.id)
+        return acc
     if retry:  # raised after the audit row commits
         raise KeyConnectError(
             429, Code.RATE_LIMITED, "Too many attempts. Try again later.", {"Retry-After": str(retry)}

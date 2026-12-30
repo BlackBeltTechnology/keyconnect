@@ -132,14 +132,22 @@ async def _push(deps: Deps, session: AsyncSession, a: Account, cred: AccountCred
 
 
 async def notify_status(session: AsyncSession, a: Account, **extra: Any) -> None:
-    """`account.changed` to the owner and every member of the account's group (their "Ask <owner>" rows follow it,
-    subscription-accounts "Sign in again only on a revoked grant"); `extra` joins the payload."""
+    """`account.changed` to the owner and every member of the account's group or groups (their "Ask <owner>" rows
+    follow it, subscription-accounts "Sign in again only on a revoked grant"); `extra` joins the payload."""
     payload = {"account_id": str(a.id), "status": a.status, **extra}
     members = [a.owner_id] if a.owner_id else []  # a group account has no owner (D24)
     if a.group_id:
         q = select(Membership.user_id).where(Membership.group_id == a.group_id, Membership.kind == "home")
         if a.owner_id:
             q = q.where(Membership.user_id != a.owner_id)
+        members += list((await session.execute(q.order_by(Membership.user_id))).scalars())
+    if a.shared_all:  # everybody whose group has a share of it (D18)
+        from . import shared  # builds on this module
+
+        caps = shared.effective(a.shared_caps or {}, await shared.live_groups(session))
+        q = select(Membership.user_id).where(
+            Membership.group_id.in_([g for g, cap in caps.items() if cap > 0]), Membership.kind == "home"
+        )
         members += list((await session.execute(q.order_by(Membership.user_id))).scalars())
     for uid in members:
         await tenancy.notify(session, uid, AppEventType.ACCOUNT_CHANGED, payload)

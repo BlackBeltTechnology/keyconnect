@@ -1341,6 +1341,19 @@ async def test_shared_sign_in_attributes_the_window_percent_to_the_group(gw, see
     assert set(attr) == {"shared:platform"} and float(attr["shared:platform"]) > 0
 
 
+async def test_an_account_without_quota_headers_counts_the_request_at_once(gw):
+    """Z.ai, Kimi, Gemini (D1a): the settle raises the window's used percent and the caller's lane, once."""
+    win = keys.window(account_id="A", window="5h")
+    await gw.r.hset(win, "source", "endpoint")
+    before = float(await gw.r.hget(win, "used_pct"))
+    await call(gw, "req-z")
+    await settle(gw, "req-z")
+    assert float(await gw.r.hget(win, "used_pct")) == before + 0.5
+    reset = await gw.r.hget(win, "reset_ms")
+    assert await gw.r.hgetall(keys.attribution(account_id="A", window="5h", reset_ms=reset)) == {"spare:priya": "0.5"}
+    assert await gw.r.zcard(keys.pending_use(account_id="A", window="5h")) == 1
+
+
 @pytest.mark.parametrize(
     "body",
     [
