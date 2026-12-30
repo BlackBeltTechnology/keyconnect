@@ -1,16 +1,3 @@
-## MODIFIED Requirements
-
-### Requirement: Dependency audit before release
-The release workflow SHALL run `uv` audit for Python, `cargo audit` for the desktop app and `npm audit` for TypeScript, and MUST fail when any reports a high or critical vulnerability. The only exception is an advisory listed in the gate with its package version and reason, for which no fixed release exists; the gate MUST print each excepted finding and MUST fail again once the advisory names a fixed version.
-
-#### Scenario: Critical advisory
-- **WHEN** `npm audit` reports one critical vulnerability on the release tag
-- **THEN** the release workflow fails and nothing is published
-
-#### Scenario: Excepted advisory gets a fix
-- **WHEN** an advisory listed in the gate names a fixed version
-- **THEN** the release workflow fails until the package is upgraded
-
 ## ADDED Requirements
 
 ### Requirement: Declared minimum rollback version

@@ -13,7 +13,11 @@ ARG LITELLM_IMAGE
 ENV KC_LITELLM_IMAGE=${LITELLM_IMAGE}
 COPY --from=uv /uv /bin/uv
 COPY --from=wheel /dist/*.whl /tmp/
-RUN uv pip install --python /app/.venv/bin/python --no-deps /tmp/*.whl && rm /tmp/*.whl /bin/uv
+# orjson -> meteorjson (hash-pinned wheels; `import orjson` in LiteLLM then loads meteorjson). No LiteLLM file changes.
+COPY ops/litellm/meteorjson.txt /tmp/
+RUN uv pip uninstall --python /app/.venv/bin/python orjson \
+ && uv pip install --python /app/.venv/bin/python --no-deps --no-cache --require-hashes --only-binary :all: -r /tmp/meteorjson.txt \
+ && uv pip install --python /app/.venv/bin/python --no-deps --no-cache /tmp/*.whl && rm /tmp/*.whl /tmp/meteorjson.txt /bin/uv
 COPY ops/litellm/config.yaml /app/keyconnect-config.yaml
 # break-glass config: the live one with the master-key UI login back on (docs/deploy.md section 8)
 RUN sed 's/disable_env_credential_login: true/disable_env_credential_login: false/' /app/keyconnect-config.yaml > /app/keyconnect-breakglass.yaml \
