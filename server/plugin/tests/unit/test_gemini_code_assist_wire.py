@@ -245,8 +245,8 @@ async def test_429_before_the_first_chunk_fails_over(fake, monkeypatch, dialect)
     monkeypatch.setattr(gca, "_loop", asyncio.get_running_loop())
     fake.status = {"A": 429}
     router = litellm.Router(model_list=[deployment("A"), deployment("B")], num_retries=2)
-    tried = set()
-    for _ in range(8):  # simple-shuffle: A comes first in some of the runs
+    tried: set[str] = set()
+    while "A" not in tried:  # simple-shuffle: until A came first once (8 runs missed it once in 256)
         fake.calls.clear()
         if dialect == "responses":
             stream = await router.aresponses(model="g", input="hi", stream=True)
@@ -260,7 +260,6 @@ async def test_429_before_the_first_chunk_fails_over(fake, monkeypatch, dialect)
                 pass
         assert [c["model"] for c in fake.calls][-1] == "B"
         tried |= {c["model"] for c in fake.calls}
-    assert "A" in tried
 
 
 async def test_bind_loop_records_the_running_loop(monkeypatch):
