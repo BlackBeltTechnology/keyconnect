@@ -201,7 +201,8 @@ class AccountQuota(BaseModel):
     id: uuid.UUID
     label: str  # the account name (title)
     provider_name: str  # "Claude", shown under the name
-    owner: Person
+    owner: Person | None  # None: a group account, or one shared with all groups (`shared_all`, scope all only)
+    shared_all: bool = False
     plan: Plan
     status: AccountStatus
     windows: list[WindowSplit]

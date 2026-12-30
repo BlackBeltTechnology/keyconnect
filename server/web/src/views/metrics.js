@@ -117,7 +117,7 @@ const performance = tabView("Performance", () => `How fast and how reliably ${wh
 
 /* ---------------- accounts (quota) ---------------- */
 const accountsView = tabView("Accounts", () => `Quota use on ${who()} accounts: who used each window and how much is left.`, (d) => !d.accounts.length, (d) => html`<div class="stack">${asksNote(state.me.open_asks)}${panel({ flush: true, body: table({ caption: "Quota by account", columns: [
-    { label: "Account", render: (a) => html`<div class="row">${providerMark(a.provider, a.provider_name)}<div class="cell-main"><span>${a.label}</span><small>${[a.provider_name, a.owner.name].filter(Boolean).join(" · ")}</small></div></div>` },
+    { label: "Account", render: (a) => html`<div class="row">${providerMark(a.provider, a.provider_name)}<div class="cell-main"><span>${a.label}</span><small>${[a.provider_name, a.owner?.name ?? (a.shared_all ? "shared with all groups" : "group account")].filter(Boolean).join(" · ")}</small></div></div>` },
     { label: "Usage", render: (a) => html`<div class="stack gap-3 min-w-bar">${a.windows.length ? a.windows.map((w) => splitBar(a, w, { compact: true, meId: state.me.user_id }))
       : html`<span class="muted text-sm">${a.spend_7d_usd == null ? dash : `${f.usd(a.spend_7d_usd)}${a.weekly_budget_usd == null ? "" : ` of ${f.usd(a.weekly_budget_usd)}`} this week`}</span>`}</div>` },
     { label: "Value this month", align: "right", value: (a) => a.value_this_month_usd, render: (a) => html`<span class="num">${f.usd(a.value_this_month_usd)}</span>${a.fee_usd == null ? "" : html`<div class="faint text-xs">for ${f.usd(a.fee_usd)} fee</div>`}` },

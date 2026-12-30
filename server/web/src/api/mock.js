@@ -126,9 +126,10 @@ const KPI = {
       windows: [{ window: "5h", used_pct: 40, reset_at: iso(-90), owner_pct: 20, gifts_pct: 6, group_pct: 6, outside_pct: 8 },
         { window: "7d", used_pct: 32, reset_at: iso(-3000), owner_pct: 20, gifts_pct: 4, group_pct: 8, outside_pct: 0 }],
       spend_7d_usd: null, weekly_budget_usd: null, value_this_month_usd: 412.3, fee_usd: 200 },
+    { id: "ga-1", label: "Team Claude", provider_name: "Claude", owner: null, shared_all: false, plan: "subscription_window", status: "active", windows: [], spend_7d_usd: null, weekly_budget_usd: null, value_this_month_usd: 0, fee_usd: null },
     { id: "a-4", label: "Team OpenAI key", provider_name: "OpenAI", owner: person("u-ben", "Ben Ortiz"), plan: "metered", status: "active", windows: [],
       spend_7d_usd: 42.5, weekly_budget_usd: 150, value_this_month_usd: 96.1, fee_usd: null },
-  ].filter((a) => (!chosen(q.people) || chosen(q.people).includes(a.owner.user_id)) && (!chosen(q.models) || chosen(q.models).some((m) => m.startsWith(a.id === "a-1" ? "anthropic/" : "openai/")))) }),
+  ].filter((a) => (!chosen(q.people) || chosen(q.people).includes(a.owner?.user_id)) && (!chosen(q.models) || chosen(q.models).some((m) => m.startsWith(a.id === "a-1" ? "anthropic/" : "openai/")))) }),
   people: (q) => ({ meta: meta(q), people: [
     { person: person("u-ben", "Ben Ortiz"), requests: 802, tokens: 16_800_000, cost_usd: 88.2, own_accounts: 2, used_from_others_pct: 12, signed_in: true, last_sign_in: iso(7200) },
     { person: person("u-ana", "Ana Lima"), requests: 559, tokens: 11_700_000, cost_usd: 61.4, own_accounts: 1, used_from_others_pct: 30, signed_in: true, last_sign_in: iso(600) },

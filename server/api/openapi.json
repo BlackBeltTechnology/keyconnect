@@ -83,7 +83,14 @@
             "type": "string"
           },
           "owner": {
-            "$ref": "#/components/schemas/Person"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "plan": {
             "enum": [
@@ -100,6 +107,11 @@
           "provider_name": {
             "title": "Provider Name",
             "type": "string"
+          },
+          "shared_all": {
+            "default": false,
+            "title": "Shared All",
+            "type": "boolean"
           },
           "spend_7d_usd": {
             "anyOf": [

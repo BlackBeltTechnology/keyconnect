@@ -808,7 +808,7 @@ async def accounts(s: AsyncSession, r: aioredis.Redis, scope: Scope, w: Window, 
 
     q = (
         select(Account, User.display_name)
-        .join(User, User.id == Account.owner_id)
+        .outerjoin(User, User.id == Account.owner_id)  # group and shared accounts have no owner
         .where(*scope.accounts(), ~Account.admin_removed, Account.status != "removed")
         .order_by(Account.label, Account.id)
     )
@@ -833,7 +833,8 @@ async def accounts(s: AsyncSession, r: aioredis.Redis, scope: Scope, w: Window, 
                 "id": a.id,
                 "label": a.label,
                 "provider_name": providers[a.provider_id],
-                "owner": {"user_id": a.owner_id, "name": name or a.owner_id},
+                "owner": {"user_id": a.owner_id, "name": name or a.owner_id} if a.owner_id else None,
+                "shared_all": a.shared_all,
                 "plan": a.plan,
                 "status": a.status,
                 "windows": [] if dollar else led["windows"],
