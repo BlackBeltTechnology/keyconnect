@@ -2214,6 +2214,12 @@ async fn suggest(app: &AppHandle) {
         .ok();
     let find = tauri::async_runtime::spawn_blocking(move || crate::origin::find(downloads));
     if let Ok(Ok(found)) = tokio::time::timeout(Duration::from_secs(5), find).await {
+        // Read by the package checks (.github/scripts); "none" proves the lookup ran.
+        let host = found.as_deref().map(crate::address::host);
+        println!(
+            "server address from the installer's name: {}",
+            host.as_deref().unwrap_or("none")
+        );
         shell.lock().await.suggested = found;
     }
 }

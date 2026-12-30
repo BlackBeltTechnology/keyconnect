@@ -6,8 +6,13 @@
 - [x] 2.2 App: first screen (D3). Verify: client UI tests in every theme.
 - [x] 2.3 The real Linux app in a container: installer from the site to "Connected", `.deb` and AppImage
   (`client/scripts/linux-first-run.sh <slot>`; also issue #3: token in gnome-keyring, and issue #4: panel top right).
-- [ ] 2.4 The real macOS app from a DMG with the address in its name finds the server. (Done: the lookup itself on macOS, with a real
-  disk image and a quarantine record, `tests/origin.rs`. Open: the built app started from such a DMG.)
+- [ ] 2.4 The real macOS app from a DMG with the address in its name finds the server. Done: the lookup itself on macOS, with a
+  real disk image and a quarantine record (`tests/origin.rs`); the package check with a stub app around that lookup. Open until
+  CI runs `_desktop-build.yml` (tick then): the package checks on the built apps of all six legs. Each puts the installer in
+  Downloads under the website's name and expects `server address from the installer's name: kc.example.com`, then `none`
+  under the plain name (`macos-dmg-checks.sh`: mount, copy the app out, start; `linux-package-smoke.sh`: AppImage and `.deb`,
+  proven locally on arm64; `windows-nsis-smoke.ps1`). `.deb` and NSIS also: `keyconnect://` opens the installed app. Not
+  covered by CI: a browser's quarantine record with the built app (only `tests/origin.rs`).
 - [x] 3.1 Passkey offer after sign-up (D4). Verify: L3 on a real Keycloak with a virtual authenticator.
 - [x] 3.2 Passkey page without the name prompt and "Sign out from other devices"; offer at most once in 30 days. Verify: L1, L3.
 - [x] 3.3 A new person lands on the Desktop app page (D6). Verify: L1 web, L3 incl. phone.

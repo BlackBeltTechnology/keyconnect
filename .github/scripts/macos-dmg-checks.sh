@@ -2,7 +2,9 @@
 # macOS release checks on the built DMG (release-deployment "Installers per platform"): the .app inside passes
 # `codesign --verify --deep --strict` (Developer ID when signed, ad-hoc otherwise), declares MIN_MACOS as its minimum
 # macOS (Info.plist LSMinimumSystemVersion) with the main binary's Mach-O minos no higher, and launches from the DMG
-# (`--smoke`). With NOTARIZED=1 `spctl --assess` must accept it too.
+# (`--smoke`). With NOTARIZED=1 `spctl --assess` must accept it too. Then, with a clean HOME: the DMG downloaded under
+# the website's name (`…@kc.example.com.dmg`), mounted, the app copied out and started, finds that server; under the
+# plain release name it finds none.
 # Usage: macos-dmg-checks.sh <dmg>
 set -euo pipefail
 dmg=${1:?usage: macos-dmg-checks.sh <dmg>}
@@ -24,4 +26,20 @@ minos=$(otool -l "$bin" | awk '/cmd LC_BUILD_VERSION/ { b = 1 } /cmd LC_VERSION_
 echo "LSMinimumSystemVersion=$plist_min minos=$minos floor=$min"
 [ "$plist_min" = "$min" ] || { echo "::error::LSMinimumSystemVersion $plist_min, expected $min"; exit 1; }
 [ -n "$minos" ] && le "$minos" "$min" || { echo "::error::binary minos '$minos' is above the $min floor"; exit 1; }
-"$(dirname "$0")/../../client/scripts/startup-smoke.sh" "$bin"
+scripts=$(cd "$(dirname "$0")/../../client/scripts" && pwd)
+"$scripts/startup-smoke.sh" "$bin"
+
+hdiutil detach "$mnt" -quiet
+home=$(mktemp -d)
+mkdir "$home/Downloads"
+name=$(basename "$dmg" .dmg)
+copied="$home/Applications/$(basename "$app")"
+for case in "$name@kc.example.com.dmg kc.example.com" "$name.dmg none"; do
+  read -r file want <<< "$case"
+  cp "$dmg" "$home/Downloads/$file"
+  hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$home/Downloads/$file" >/dev/null
+  rm -rf "$home/Applications" && mkdir "$home/Applications"
+  cp -R "$app" "$copied" # $app is under $mnt, the same mount point for every image
+  HOME=$home "$scripts/installer-suggests.sh" "$copied/Contents/MacOS/$(basename "$bin")" "$want"
+  hdiutil detach "$mnt" -quiet
+done
