@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-30)
 
 - fix(desktop): a panel whose web process ended comes back by itself, at the latest when it is opened. The remembered
   account returns as soon as the keychain is unlocked, also during a sign-in. Enter works in the server address.

@@ -59,7 +59,7 @@ Keep the same public URL (`KEYCONNECT_PUBLIC_URL`). Passkeys belong to the domai
 
 `.env` holds the keys that decrypt your data. Send it over a safe channel. You also need the backup key `keyconnect-backup.key` from your own computer.
 
-If you use your own Postgres (`external-postgres`), KeyConnect makes no backups. Move the databases with your own tools.
+If you use your own Postgres (`external-postgres`), KeyConnect makes no backups. See [Your own Postgres](#your-own-postgres).
 
 ### On the new server
 
@@ -87,6 +87,29 @@ The backup holds the three databases (KeyConnect, LiteLLM, Keycloak). Redis is n
 - LiteLLM's routing state and rate limit counters
 
 The server also gets new TLS certificates.
+
+## Your own Postgres
+
+People, API keys and accounts are in the databases, not in `seed.yaml`. A new server that uses the same databases has the same people. It ignores `seed.yaml`, because the groups are already there.
+
+The new server needs all of these:
+
+- **All three databases:** `keycloak` (sign-in, passwords, passkeys), `keyconnect` (groups, connected accounts, gifts, audit log) and `litellm` (API keys, request logs).
+- **The same `.env`:** `KEYCONNECT_ENCRYPTION_KEY` decrypts the connected accounts and `LITELLM_SALT_KEY` the provider keys in LiteLLM. With new values this data cannot be read. The database passwords and Keycloak client secrets must also match.
+- **The same public URL.** Passkeys only work on the same domain.
+- **The same release or a newer one.** A newer release upgrades the databases. To go back, you need a backup.
+
+| The new server gets | Result |
+|---|---|
+| The databases and the same `.env` | The same server, with its people |
+| The databases and a new `.env` | Stored accounts and keys cannot be read |
+| Empty databases and `seed.yaml` | The same groups and settings, no people |
+
+1. Stop the old server. Two servers on the same databases renew the same account sign-ins and can sign each other out.
+2. Back up the three databases with your own tools. Try the move with a copy of them first.
+3. Copy the setup folder `/etc/keyconnect`, with `.env`, to the new server.
+4. If the databases moved too, change the four `db.*` addresses in `setup.toml`. The roles they need are in [Your Postgres](../deploy.md#your-postgres).
+5. Point the DNS records to the new server and run `deploy.sh up`.
 
 ## Settings only
 

@@ -631,6 +631,9 @@ GRANT SELECT ON public."LiteLLM_SpendLogs" TO litellm_spend_ro;
 Version: tested with Postgres 18 (the `single-host` example's image). Backups of your Postgres are yours; give
 your setup a module with a `backup` hook that triggers them, or run `upgrade --no-backup` after your own backup.
 
+To use databases that already hold a KeyConnect server's data, see
+[Your own Postgres](operate/move-server.md#your-own-postgres): the new server needs the same `.env`.
+
 ### Public URL and hostnames
 
 | Setting | Default | Meaning |
