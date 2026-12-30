@@ -167,7 +167,6 @@ class KeyConnectHandler(CustomLogger):
     def __init__(self, redis_url: str | None = None):
         super().__init__()
         self.strategy = KeyConnectStrategy(self)
-        self.installed_on: tuple[int, Any] | None = None
         self.redis_url = redis_url
         self._r: Any = None
         self._ledger: Ledger | None = None
@@ -225,8 +224,7 @@ class KeyConnectHandler(CustomLogger):
             self._ready_task = loop.create_task(readiness.serve(self.copy, port, app_port=app_port))
 
     def installed(self, router: Any) -> bool:
-        fn = router._core.__dict__.get("_core_async_get_available_deployment")
-        return self.installed_on is not None and self.installed_on[0] == id(router) and fn is self.installed_on[1]
+        return getattr(router._core, "_custom_strategy", None) is self.strategy
 
     def ensure_installed(self) -> None:
         """Per-request check (spikes 2.1, 2.3); no router yet = not serving yet."""
@@ -235,7 +233,8 @@ class KeyConnectHandler(CustomLogger):
             return
         try:
             router.set_custom_routing_strategy(self.strategy)
-            self.installed_on = (id(router), router._core.__dict__["_core_async_get_available_deployment"])
+            if not self.installed(router):
+                raise RuntimeError("the router did not keep the strategy")
         except Exception as e:
             log.error("keyconnect: routing strategy install failed: %s", type(e).__name__)
             raise failure.refusal(503, "keyconnect_routing_unavailable", "KeyConnect routing is unavailable") from e
@@ -259,6 +258,7 @@ class KeyConnectHandler(CustomLogger):
             short = (await self._short_names()).get(str(data["model"]))
             data["model"] = short or bare_to_prefixed(str(data["model"]), _families())
         await self._apply_timeouts(data)
+        thinking_guard.note_request(data)
         key_hash = str(getattr(user_api_key_dict, "api_key", None) or getattr(user_api_key_dict, "token", ""))
         await self._check_moved(data, str(user_id))
         conv = await self._conversation(data, key_hash)

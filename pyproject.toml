@@ -5,8 +5,6 @@ requires-python = ">=3.13,<3.14"
 
 [tool.uv]
 package = false
-# orjson 3.13.0 has no fixed release: `meteorjson[orjson]` (plugin dev group, ops/litellm/meteorjson.txt) replaces it
-exclude-dependencies = ["orjson"]
 
 [tool.uv.workspace]
 members = ["server/plugin", "server/api"]

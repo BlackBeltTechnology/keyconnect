@@ -23,7 +23,6 @@ from litellm.router import CustomRoutingStrategyBase, Router
 
 TOUCHPOINTS = [
     (Router, "set_custom_routing_strategy"),
-    (Router, "_core_async_get_available_deployment"),
     (CustomRoutingStrategyBase, "async_get_available_deployment"),
     (BaseAnthropicMessagesConfig, "should_retry_anthropic_messages_on_http_error"),
     (CustomLogger, "log_post_api_call"),
@@ -44,6 +43,16 @@ def missing() -> list[str]:
     out = [f"{cls.__name__}.{name}" for cls, name in TOUCHPOINTS if not callable(getattr(cls, name, None))]
     out += [f"CustomLogger.{name}" for name in _overridden_hooks() if not callable(getattr(CustomLogger, name, None))]
     return out
+
+
+def test_the_router_holds_the_installed_strategy():
+    router = Router(model_list=[{"model_name": "m", "litellm_params": {"model": "openai/m", "api_key": "k"}}])
+    assert router._core._custom_strategy is None
+    strategy = CustomRoutingStrategyBase()
+    router.set_custom_routing_strategy(strategy)
+    assert router._core._custom_strategy is strategy
+    router.update_settings(routing_strategy="least-busy")  # drops it: `ensure_installed` runs per request
+    assert router._core._custom_strategy is None
 
 
 def test_every_touchpoint_exists_in_the_installed_litellm():

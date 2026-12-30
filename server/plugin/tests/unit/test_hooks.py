@@ -15,8 +15,7 @@ CLAUDE = "anthropic/claude-sonnet-4-5"
 
 
 class StubCore:
-    async def _core_async_get_available_deployment(self, *a, **kw):  # LiteLLM default selector
-        return None
+    _custom_strategy = None  # LiteLLM: the strategy that picks every deployment, or None
 
 
 class StubRouter:
@@ -35,7 +34,7 @@ class StubRouter:
         if self.fail_install:
             raise RuntimeError("touchpoint moved")
         self.installs += 1
-        self._core.__dict__["_core_async_get_available_deployment"] = strategy.async_get_available_deployment
+        self._core._custom_strategy = strategy
 
 
 def dep(dep_id, model="anthropic/*"):
@@ -77,7 +76,7 @@ def request(cid="req-1", stream=False, path="/v1/responses"):
 async def call(gw, cid="req-1", **kw):
     data = request(cid, **kw)
     await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
-    return data, await gw.router._core.__dict__["_core_async_get_available_deployment"](
+    return data, await gw.router._core._custom_strategy.async_get_available_deployment(
         CLAUDE, request_kwargs={"litellm_call_id": cid}
     )
 
@@ -367,10 +366,24 @@ async def test_reinstall_failure_is_503(gw):
     assert ei.value.type == "keyconnect_routing_unavailable" and ei.value.code == "503"
 
 
+async def test_an_install_the_router_does_not_keep_is_503(gw, monkeypatch):
+    monkeypatch.setattr(gw.router, "set_custom_routing_strategy", lambda strategy: None)
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_pre_call_hook(key(), None, request(), "aresponses")
+    assert ei.value.type == "keyconnect_routing_unavailable" and ei.value.code == "503"
+
+
+async def test_a_strange_strategy_is_replaced(gw):
+    await call(gw)
+    gw.router._core._custom_strategy = object()
+    await call(gw, cid="req-2")
+    assert gw.router.installs == 2 and gw.router._core._custom_strategy is gw.h.strategy
+
+
 async def test_strategy_replaced_in_place_is_reinstalled(gw):
     # spike 2.3: a routing_strategy write resets the selector without a new Router object
     await call(gw)
-    gw.router._core.__dict__.pop("_core_async_get_available_deployment")
+    gw.router._core._custom_strategy = None
     await call(gw, cid="req-2")
     assert gw.router.installs == 2
 

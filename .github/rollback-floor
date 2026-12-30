@@ -3,4 +3,5 @@
 # rollback_notes.py (rollback from an older release = restore the pre-upgrade backup). Raise it only in the release
 # that ships a contract step.
 # 0.5.0: membership moved from Keycloak into KeyConnect (migration 0006 drops the columns 0.4 reads).
-0.5.0
+# 0.5.2: provider definitions carry fields 0.5.1 refuses, and LiteLLM 1.116 migrates its database.
+0.5.2
