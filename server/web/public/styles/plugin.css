@@ -455,7 +455,7 @@ details.adv[open] summary { margin-bottom: var(--space-2); }
 @media (max-width: 720px) { .prov-head { grid-template-areas: "t" "s" "a"; grid-template-columns: minmax(0, 1fr); } .prov-actions { justify-self: start; margin-top: var(--space-2); } }
 
 /* Groups: one card per question (who, how much, how they join); rare rules folded. */
-.grp-detail > .settings + .settings { margin-top: var(--space-5); }
+.grp-detail > .settings + .settings { margin-top: var(--space-6); }
 .settings .grp-more { display: block; padding: var(--space-2) 0 0; }
 .settings .grp-more > .btn { justify-self: start; min-width: 0; margin-left: calc(-1 * var(--space-2)); }
 .grp-order { border-top: 1px solid var(--border); padding-top: var(--space-3); }

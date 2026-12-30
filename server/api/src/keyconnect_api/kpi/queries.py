@@ -258,6 +258,21 @@ async def _rolled_up(s: AsyncSession, scope: Scope, start: float, end: float, b:
     return Src(tmp, await _temp(s, "kpi_hist", cols, hrows))
 
 
+def _hourly(scope: Scope, start: float, end: float) -> FromClause:
+    """(t, requests) of the scope from the hourly rollups, raw rows at the edges: counted where they are, without the
+    copy `_rolled_up` makes (every person and model of 720 hours)."""
+    segs, raw = _cover(start, end, (3600,))
+    parts: list[Any] = [
+        select(R.t.label("t"), R.requests.label("requests")).where(
+            R.bucket_s == lvl, R.t >= _dt(x), R.t < _dt(y), *scope.on(R)
+        )
+        for lvl, x, y in segs
+    ]
+    e = _raw(*scope.rows(), or_(false(), *[and_(T.ts >= _dt(x), T.ts < _dt(y)) for x, y in raw])).subquery("e")
+    parts.append(select(e.c.t.label("t"), e.c.requests.label("requests")))
+    return union_all(*parts).subquery("hourly")
+
+
 async def _rollup_bucket(s: AsyncSession, scope: Scope, w: Window) -> int | None:
     """The rollup bucket to read this window from, or None for the raw rows."""
     b = ROLLUP_BUCKETS.get(w.range)
@@ -604,8 +619,7 @@ async def usage(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
     hours = None
     if w.range in ROLLUP_BUCKETS:
         rolled = await _rollup_bucket(s, every, w)
-        rows = whole if rolled is None else (await _rolled_up(s, every, w.start, w.end, 3600, hist=False)).rows
-        h = only(rows).c
+        h = (only(whole) if rolled is None else _hourly(scope, w.start, w.end)).c
         t = _rebin(3600, h.t)
         found = (await s.execute(select(t, func.sum(h.requests)).group_by(t).order_by(t))).all()
         hours = [{"t": iso(at.timestamp()), "requests": int(n)} for at, n in found]
