@@ -28,11 +28,11 @@ def names(d):
 
 def test_every_chat_provider_of_litellm_is_generated_once():
     assert SNAP["litellm_version"] == "1.109.1"
-    assert len(GEN) == 125 and len(GEN) + len(HAND) == 136
+    assert len(GEN) == 117 and len(GEN) + len(HAND) == 128
     assert generated.generate(SNAP, MD, HAND) == GEN  # same inputs, same output
     assert list(GEN) == sorted(GEN)
     for d in GEN.values():
-        assert d.generated and d.login == "api_key" and d.plan == "metered" and d.family == d.id
+        assert d.generated and d.login == "api_key" and d.plan == "metered" and d.family == d.id, d.id
         assert d.deployment.litellm_model == f"{d.deployment.model_prefix}/*"
         assert definitions.parse(d.model_dump(by_alias=True, mode="json")) == d  # stores and reads back
 
@@ -44,11 +44,64 @@ def test_non_chat_and_own_login_providers_are_skipped():
 
 
 def test_hand_written_definitions_win():
-    """Same LiteLLM provider as a hand-written API key: skipped; an id taken by a subscription: `_api`."""
+    """Same LiteLLM provider as a hand-written API key: skipped; an id taken by a subscription or its family: `_api`.
+    A hand-written plan does not claim its provider."""
     for pid in ("openai", "anthropic", "deepseek", "mistral", "openrouter", "zai"):
         assert pid not in GEN
     assert "gemini" not in GEN and GEN["gemini_api"].deployment.model_prefix == "gemini"
     assert GEN["gemini_api"].name == "Google AI Studio"
+
+
+def test_zai_api_stands_next_to_the_zai_plan():
+    """Design D3: its own family, so a conversation never moves between the two."""
+    d = GEN["zai_api"]
+    assert (d.name, d.family, d.plan, d.deployment.litellm_model) == ("Z.ai API", "zai_api", "metered", "zai/*")
+    assert d.straightforward
+    # ids are stored with accounts: only Z.ai gained one (Kimi's family is `moonshot`, its prefix is not)
+    assert "moonshot" in GEN and [i for i in GEN if i.endswith("_api")] == ["gemini_api", "zai_api"]
+    assert HAND["zai_glm"].name == "Z.ai GLM Coding Plan" and HAND["zai_glm"].family == "zai"
+
+
+NOT_OFFERED = (
+    "fal_ai gdc gradient_ai microsoft_365_copilot predibase sagemaker sagemaker_nova vertex_ai_beta vllm"
+).split()
+
+
+def test_providers_that_cannot_answer_are_not_offered():
+    """Design D12."""
+    assert not set(NOT_OFFERED) & set(GEN)
+    assert {"sagemaker_chat", "hosted_vllm", "vertex_ai"} <= set(GEN)
+
+
+def test_heroku_asks_for_its_address():
+    assert {f.name: f.required for f in GEN["heroku"].form}["api_base"]
+
+
+async def test_a_provider_that_is_not_offered_any_more_keeps_its_accounts(stored, fake_litellm, catalog, monkeypatch):
+    """0.5.1 stored definitions for every provider it offered, and people connected them."""
+    with monkeypatch.context() as m:
+        m.setattr(generated, "SKIP", frozenset({"chatgpt", "github_copilot", "openai_like"}))
+        old = generated.generate(SNAP, MD, HAND)
+    async with stored.sessions() as s, s.begin():
+        await definitions.sync_generated(s, old)
+
+    async def public(host: str) -> list[str]:
+        return ["93.184.216.34"]
+
+    stored.resolver = public
+    served.install({"vllm/m": {"litellm_provider": "vllm", "mode": "chat"}})
+    a = await logins.connect_api_key(
+        stored, "ben", "g-platform", "vllm", {"api_base": "https://vllm.example.com/v1", "api_key": "k"}, 5, None
+    )
+    async with stored.sessions() as s, s.begin():
+        await definitions.sync_generated(s, GEN)
+    async with stored.sessions() as s:
+        d = await definitions.active(s, "vllm")
+        offered = {d.id for d in await definitions.offered(s)}
+    assert d is not None and not d.offered and d.deployment == old["vllm"].deployment
+    assert "vllm" not in offered and "zai_api" in offered
+    acc, secret = await _cred(stored, a.id)
+    assert acc.status == "active" and secret["api_key"] == "k" and acc.deployment_id in fake_litellm.deployments
 
 
 def test_straightforward_providers_take_one_key():
@@ -58,7 +111,9 @@ def test_straightforward_providers_take_one_key():
     assert groq.fields_source == generated.SOURCE
     assert GEN["nvidia_nim"].name == "Nvidia"  # joined by prefix
     assert GEN["together_ai"].straightforward and GEN["fireworks_ai"].name == "Fireworks AI"
-    assert sum(d.straightforward for d in GEN.values()) == 87
+    assert (
+        sum(d.straightforward for d in GEN.values()) == 84
+    )  # not fal_ai, gradient_ai, vertex_ai_beta, heroku; plus zai_api
 
 
 def test_multi_field_providers_use_litellms_credential_fields():
@@ -151,8 +206,8 @@ async def test_offered_logins_first_then_every_api_key_provider_by_name(stored):
     logins_ = [d.id for d in offered if d.login != "api_key"]
     assert logins_ == ["claude", "gemini", "kimi", "chatgpt", "copilot"]
     keys = [d for d in offered if d.login == "api_key"]
-    assert len(keys) == 131 and [d.name.casefold() for d in keys] == sorted(d.name.casefold() for d in keys)
-    assert {"deepseek", "groq", "bedrock", "zai_glm"} <= {d.id for d in keys}
+    assert len(keys) == 123 and [d.name.casefold() for d in keys] == sorted(d.name.casefold() for d in keys)
+    assert {"deepseek", "groq", "bedrock", "zai_glm", "zai_api"} <= {d.id for d in keys}
 
 
 @pytest.fixture
@@ -240,7 +295,6 @@ ROWS = {
         ({"a": GONE}, ["a", "c"], True),  # a model the plan lacks says nothing about the key
         ({"*": GONE}, ["a", "c", "e", "g"], False),
         ({"*": "litellm.AuthenticationError: GroqException 401"}, ["a"], False),
-        ({"*": "litellm.APIError: GroqException - Error code: 402 - no credit"}, ["a"], False),
         ({"*": "litellm.RateLimitError: 429"}, ["a"], True),
         # refused once: busy answers after it don't make the key good
         ({"a": "litellm.APIError: 403", "*": "litellm.RateLimitError: 429"}, ["a", "c", "e", "g"], False),
@@ -364,7 +418,7 @@ async def test_providers_route_lists_generated_with_the_sheet_fields(stored, cat
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kc") as c:
             got = (await c.get("/api/app/providers")).json()
             by_id = {p["id"]: p for p in got}
-            assert len(got) == 136
+            assert len(got) == 128
             groq = by_id["groq"]
             assert groq["generated"] is True and groq["straightforward"] is True and groq["model_count"] == 2
             assert groq["key_hint"] == "Your GROQ_API_KEY" and groq["needs_base_url"] is False

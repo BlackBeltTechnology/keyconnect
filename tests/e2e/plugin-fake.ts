@@ -31,8 +31,8 @@ const key = { name: "api_key", label: "API key", kind: "secret", required: true,
 const CATALOGUE: Json[] = [
   ...([["anthropic", "Claude", "paste"], ["chatgpt", "ChatGPT", "device"], ["copilot", "GitHub Copilot", "device"], ["gemini", "Gemini", "paste"], ["kimi", "Kimi", "device"]] as const)
     .map(([id, name, sign_in]) => ({ id, name, sign_in, terms: true, needs_weekly_budget: false, popular: null, fields: [] })),
-  ...["Anthropic API", "OpenAI API", "DeepSeek", "Mistral", "OpenRouter", "Google AI Studio", "xAI", "Groq", "Azure", "Amazon Bedrock", "Z.ai GLM", "Moonshot"].map((name, i) => ({
-    id: { "Google AI Studio": "gemini_api", "Amazon Bedrock": "bedrock" }[name] || name.toLowerCase().replace(/[^a-z0-9]+/g, "_"), name, sign_in: "api_key", terms: name === "Z.ai GLM", needs_weekly_budget: name !== "Z.ai GLM", popular: i + 1,
+  ...["Anthropic API", "OpenAI API", "DeepSeek", "Mistral", "OpenRouter", "Google AI Studio", "xAI", "Groq", "Azure", "Amazon Bedrock", "Z.ai GLM Coding Plan", "Z.ai API", "Moonshot"].map((name, i) => ({
+    id: { "Google AI Studio": "gemini_api", "Amazon Bedrock": "bedrock", "Z.ai GLM Coding Plan": "zai_glm", "Z.ai API": "zai_api" }[name] || name.toLowerCase().replace(/[^a-z0-9]+/g, "_"), name, sign_in: "api_key", terms: name === "Z.ai GLM Coding Plan", needs_weekly_budget: name !== "Z.ai GLM Coding Plan", popular: i + 1,
     fields: name === "Azure" ? [{ name: "api_base", label: "API Base", kind: "url", required: true, hint: "For example https://...", options: null }, { ...key, required: false, label: "Azure API Key", hint: "For example Enter your Azure API Key" },
       ...["Tenant ID", "Client ID", "API Version", "Base Model"].map((l) => ({ name: l.toLowerCase().replace(" ", "_"), label: l, kind: "text", required: false, hint: null, options: null }))] : [key] })),
   ...Array.from({ length: 80 }, (_, i) => ({ id: `provider_${i}`, name: i ? `provider_${i}` : "Cohere", sign_in: "api_key", terms: false, needs_weekly_budget: true, popular: null, fields: [key] })),

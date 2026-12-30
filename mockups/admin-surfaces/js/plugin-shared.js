@@ -11,15 +11,15 @@ const log = (action, subject, before, after) => AUDIT.unshift({ t: "Just now", a
 const SIGN_IN = [["anthropic", "Claude", "An"], ["chatgpt", "ChatGPT", "Ch"], ["copilot", "GitHub Copilot", "Gh"], ["gemini", "Gemini", "Ge"], ["kimi", "Kimi", "Ki"]]
   .map(([id, name, short]) => ({ id, name, short, login: true }));
 const DEVICE_CODE = new Set(["copilot", "chatgpt", "kimi"]); // a code to enter; the others: paste the address
-const POPULAR = ["Anthropic API", "OpenAI API", "DeepSeek", "Mistral", "OpenRouter", "Google AI Studio", "xAI", "Groq", "Azure", "Amazon Bedrock", "Z.ai GLM", "Moonshot"];
+const POPULAR = ["Anthropic API", "OpenAI API", "DeepSeek", "Mistral", "OpenRouter", "Google AI Studio", "xAI", "Groq", "Azure", "Amazon Bedrock", "Z.ai GLM Coding Plan", "Z.ai API", "Moonshot"];
 // The server's catalogue (accounts/generated.py on LiteLLM's provider list, plus the hand-written definitions).
 const NAMES = [...POPULAR, "Abliteration", "AI21", "AssemblyAI", "Azure AI Foundry", "Baseten", "BigModel (Zhipu AI)", "Bytez", "Cerebras", "Chutes", "Clarifai", "Cloudflare", "Codestral", "Cognition",
-  "Cohere", "CometAPI", "CoralBricks", "Cortecs", "DashScope", "Databricks", "DataRobot", "DeepInfra", "Docker Model Runner", "Eden AI", "Empower", "Fal AI", "Featherless AI", "Fireworks AI", "FriendliAI",
-  "Galadriel", "GigaChat", "GitHub Models", "GradientAI", "Helicone", "Heroku", "Hostinger Router", "Hugging Face", "Hyperbolic", "Inception", "Kyma API", "Lambda AI", "Lemonade", "LibertAI", "LiteLLM Proxy",
+  "Cohere", "CometAPI", "CoralBricks", "Cortecs", "DashScope", "Databricks", "DataRobot", "DeepInfra", "Docker Model Runner", "Eden AI", "Empower", "Featherless AI", "Fireworks AI", "FriendliAI",
+  "Galadriel", "GigaChat", "GitHub Models", "Helicone", "Heroku", "Hostinger Router", "Hugging Face", "Hyperbolic", "Inception", "Kyma API", "Lambda AI", "Lemonade", "LibertAI", "LiteLLM Proxy",
   "Llamafile", "LM Studio", "Maritalk", "Meta Llama", "MiniMax", "ModelScope", "Morph", "NanoGPT", "Nebius", "NLP Cloud", "Novita", "Nscale", "NVIDIA NIM", "Ollama", "OpenInfer", "Oracle Cloud (OCI)", "OVHcloud",
-  "Parasail", "Perplexity", "Petals", "Poe", "Predibase", "PublicAI", "QwenCloud", "Reka", "Replicate", "SageMaker", "SambaNova", "Scaleway", "Snowflake", "StreamLake", "Synthetic", "Tencent", "Together AI",
+  "Parasail", "Perplexity", "Petals", "Poe", "PublicAI", "QwenCloud", "Reka", "Replicate", "SageMaker", "SambaNova", "Scaleway", "Snowflake", "StreamLake", "Synthetic", "Tencent", "Together AI",
   "Triton", "v0", "Vercel AI Gateway", "Vertex AI", "vLLM", "VolcEngine", "Weights & Biases", "watsonx"];
-const KNOWN = { "DeepSeek": "deepseek", "OpenAI API": "openai", "Z.ai GLM": "glm" };
+const KNOWN = { "DeepSeek": "deepseek", "OpenAI API": "openai", "Z.ai GLM Coding Plan": "glm" };
 const slug = (n) => KNOWN[n] || n.toLowerCase().replace(/[^a-z0-9]+/g, "_");
 const short = (n) => PROVIDERS[slug(n)]?.short || n.replace(/[^A-Za-z0-9]/g, "").slice(0, 2);
 const KEYS = NAMES.map((name) => ({ id: slug(name), name, short: short(name) }));

@@ -99,7 +99,7 @@ export const ROUTES = {
   gemini: { name: "Gemini", kind: "subscription", host: "cloudcode-pa.googleapis.com", litellm: "kc_gemini_code_assist/*" },
   mistral: { name: "Mistral API", kind: "api", host: "api.mistral.ai", litellm: "mistral/*" },
   deepseek: { name: "DeepSeek", kind: "api", host: "api.deepseek.com", litellm: "deepseek/*" },
-  glm: { name: "Z.ai GLM", kind: "subscription", host: "api.z.ai", litellm: "anthropic/*" },
+  glm: { name: "Z.ai GLM Coding Plan", kind: "subscription", host: "api.z.ai", litellm: "anthropic/*" },
 };
 
 const COPILOT = ["anthropic/claude-sonnet-4-5", "anthropic/claude-sonnet-4", "anthropic/claude-haiku-4-5", "anthropic/claude-opus-4-1",
