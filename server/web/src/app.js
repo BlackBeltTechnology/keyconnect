@@ -68,6 +68,7 @@ function shell(meta, body) {
   const crumbs = html`${meta.section ? html`<span>${meta.section}</span>${icon("chevron-right", "icon-sm")}` : ""}<strong>${meta.title}</strong>`;
   return html`<a class="skip-link" href="#main">Skip to content</a>
   <div class="shell" data-nav="${state.nav}">
+    ${state.nav === "open" ? html`<div class="overlay" data-action="toggle-nav"></div>` : ""}
     <nav class="sidebar" aria-label="Main">
       <a class="brand" href="/metrics"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
       ${navLink(["/api-access", "API access", "key"])}${navLink(["/download", "Desktop app", "device-desktop"])}
@@ -83,7 +84,7 @@ function shell(meta, body) {
         ${button({ label: "Add a passkey", icon: "key", variant: "ghost", size: "sm", href: `/api/web/auth/passkey?return_to=${encodeURIComponent(current)}` })}
       </div>
     </nav>
-    <div class="main">
+    <div class="main" ${state.nav === "open" ? "inert" : ""}>
       <header class="topbar">
         <button type="button" class="btn btn-ghost btn-icon menu-btn" data-action="toggle-nav" aria-label="Open navigation">${icon("menu-2")}</button>
         <div class="crumbs">${crumbs}</div>
@@ -332,7 +333,8 @@ const ACTIONS = {
     state.ui.devices = state.ui.devices.filter((x) => x !== d); render();
     toast("Device signed out", `${d.label} stops working within 5 minutes and must sign in again.`, "circle-x");
   },
-  "toggle-nav": () => { state.nav = state.nav === "open" ? "closed" : "open"; render(); },
+  // the phone menu behaves like a dialog: the focus goes in, and back to the menu button
+  "toggle-nav": () => { state.nav = state.nav === "open" ? "closed" : "open"; render(); document.querySelector(state.nav === "open" ? "nav.sidebar a" : ".menu-btn")?.focus(); },
   "cycle-theme": () => { state.theme = THEME_ORDER[(THEME_ORDER.indexOf(state.theme) + 1) % THEME_ORDER.length]; localStorage.setItem("kc-theme-pref", state.theme); render(); },
   // the 2nd click of a double click that opened a dialog lands on its backdrop: keep the dialog open
   "close-overlay": (el, e) => { if (e?.detail > 1 && el.classList.contains("overlay")) return; closeOverlay(); },
@@ -362,7 +364,11 @@ document.addEventListener("click", (e) => {
   const a = e.target.closest("a[href]");
   if (isPageLink(a, e)) { e.preventDefault(); navigate(a.getAttribute("href")); }
 });
-document.addEventListener("keydown", (e) => { if (!state.overlay) return; if (e.key === "Escape") closeOverlay(); else trapTab(e); });
+document.addEventListener("keydown", (e) => {
+  if (state.overlay) { if (e.key === "Escape") closeOverlay(); else trapTab(e); }
+  else if (state.nav === "open") { if (e.key === "Escape") ACTIONS["toggle-nav"](); else trapTab(e, document.querySelector("nav.sidebar")); }
+});
+matchMedia("(max-width: 900px)").addEventListener("change", () => { if (state.nav === "open") ACTIONS["toggle-nav"](); }); // the menu is a column again
 document.addEventListener("submit", (e) => {
   const form = e.target.closest("form[data-form]"); if (!form) return;
   e.preventDefault(); action(form.dataset.form)?.(form, e);

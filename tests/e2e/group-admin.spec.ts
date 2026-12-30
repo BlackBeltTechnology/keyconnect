@@ -525,4 +525,31 @@ test.describe("keyboard in the web client's dialogs", () => {
     await page.keyboard.press("Escape");
     await expect(more).toBeFocused();
   });
+
+  test("the phone menu: Tab stays inside, Escape and a tap beside it close it, focus returns to the menu button", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await go(page, "/api-access");
+    const button = page.getByRole("button", { name: "Open navigation" }), menu = page.locator("nav.sidebar");
+    await expect(page.locator("main .island").first()).toBeVisible();
+    await expect(menu).toBeHidden(); // closed: Tab does not go through it unseen
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeVisible();
+    const inside = () => page.evaluate(() => !!document.activeElement!.closest("nav.sidebar"));
+    expect(await inside()).toBe(true);
+    const stops = await menu.locator("a, button").count();
+    for (const step of ["Tab", "Shift+Tab"]) for (let i = 0; i < stops + 2; i++) { await page.keyboard.press(step); expect(await inside(), `${step} ${i + 1}`).toBe(true); }
+    const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(axe.violations.map((v) => v.id)).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(button).toBeFocused();
+    await button.click();
+    await page.mouse.click(375, 500);
+    await expect(menu).toBeHidden();
+    await expect(button).toBeFocused();
+    await button.click();
+    await page.setViewportSize({ width: 1200, height: 844 }); // turned or widened: the page works again
+    await expect(page.locator(".shell")).toHaveAttribute("data-nav", "closed");
+  });
 });

@@ -2,6 +2,7 @@
 // provider (sign-in.jsx). The key lives only in this component's state until it is sent.
 import { useEffect, useRef, useState } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
+import { count } from "../../lib/format.js";
 import { api } from "../api.js";
 import { message } from "../ctx.js";
 import { toast } from "../kit.js";
@@ -50,7 +51,7 @@ function Picker({ providers, search, setSearch, all, setAll, onPick }) {
         <Icon name="search" className="tw:pointer-events-none tw:absolute tw:top-1/2 tw:left-3 tw:-translate-y-1/2 tw:text-muted-foreground" />
         <Input ref={input} id="sp-q" type="search" className="tw:pl-9" placeholder={`Search ${providers.length} providers`} aria-label="Search providers" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
-      <p className="sr-only" role="status">{q ? `${logins.length + shown.length} providers match` : ""}</p>
+      <p className="sr-only" role="status">{q ? count(logins.length + shown.length, "provider matches", "providers match") : ""}</p>
       {q && !logins.length && !shown.length && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No provider matches "{search.trim()}". Most others work as an OpenAI-compatible endpoint.</p>}
       <Group id="sp-g-login" title="Sign in with an account" list={logins} onPick={onPick} />
       <Group id="sp-g-key" title="Use an API key" list={[...shown, ...custom]} onPick={onPick}
