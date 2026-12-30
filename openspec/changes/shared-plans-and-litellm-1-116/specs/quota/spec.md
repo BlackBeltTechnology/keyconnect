@@ -11,6 +11,14 @@ For an account whose usage comes only from the usage endpoint, group caps, gifts
 - **WHEN** a plan was just connected at 0%, group "data" sent 90,000 and group "web" 10,000 weighted tokens, and the next reading shows 20%
 - **THEN** 18% is attributed to "data" and 2% to "web"
 
+#### Scenario: Tiny request next to outside use
+- **WHEN** a small request and 5% of use outside KeyConnect were measured together, and nobody sent a request until the next reading
+- **THEN** requests count 0.5% again and others are served
+
+#### Scenario: Request finished during a reading
+- **WHEN** a request finishes after the provider was asked and before its answer is stored
+- **THEN** its estimate stays until the next reading
+
 #### Scenario: Owner's limit between two readings
 - **WHEN** Ben shares his Kimi plan up to 50%, the last reading says 49% and a request estimated at 2% has finished since
 - **THEN** others are not served by it before the next reading
