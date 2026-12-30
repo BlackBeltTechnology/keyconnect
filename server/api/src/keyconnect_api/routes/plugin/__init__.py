@@ -44,13 +44,11 @@ class PluginMe(BaseModel):
 @router.post("/plugin-auth", response_model=PluginMe)
 async def plugin_auth(body: ClaimBody, request: Request, response: Response) -> PluginMe:
     """Exchange LiteLLM's 30-second claim for a plugin session (D8). The CSRF token is in the body only."""
-    from ...security import runtime
-
-    user_id, name, token, ttl = await pauth.exchange(request, body.session_claim[:4096])
+    user_id, name, token, ttl, csrf = await pauth.exchange(request, body.session_claim[:4096])
     response.set_cookie(
         pauth.COOKIE, token, max_age=ttl, path=pauth.COOKIE_PATH, secure=True, httponly=True, samesite="strict"
     )
-    return PluginMe(user_id=user_id, name=name, csrf=pauth.csrf_for(runtime.get(), token))
+    return PluginMe(user_id=user_id, name=name, csrf=csrf)
 
 
 @router.get("/me", response_model=PluginMe)

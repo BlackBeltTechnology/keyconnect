@@ -206,6 +206,57 @@ def test_compose_hook_fails_when_the_compose_config_is_invalid(tmp_path):
     assert r.returncode != 0 and "NEEDED" in r.stderr
 
 
+@pytest.mark.parametrize(
+    ("state", "recreated"),
+    [
+        ("", False),  # first start
+        ("a running healthy 4", False),
+        ("a running starting 0", False),
+        ("a running none 0", False),
+        ("a running unhealthy 0", True),
+        ("a restarting unhealthy 3", True),
+        ("a running starting 3", True),
+        ("a exited none 0", True),
+    ],
+)
+def test_up_starts_a_failed_container_afresh(tmp_path, state, recreated):
+    """A corrected seed.yaml works on the first `up`: a container that failed before is not judged by its old state."""
+    import subprocess
+
+    mod, bin_ = tmp_path / "m", tmp_path / "bin"
+    mod.mkdir()
+    bin_.mkdir()
+    docker = bin_ / "docker"
+    docker.write_text(
+        f"""#!/bin/sh
+echo "$*" >> "{tmp_path}/calls"
+case "$*" in
+  *"config --services"*) echo a ;;
+  *"ps -aq a"*) [ -z "{state}" ] || echo id1 ;;
+  inspect*) echo "{state}" ;;
+esac
+"""
+    )
+    docker.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_}:{os.environ['PATH']}",
+        "KEYCONNECT_COMPOSE_PROJECT": "kc-hook-failed",
+        "KC_DEPLOY_MODULE_DIR": str(mod),
+        "KC_DEPLOY_MODULE": "m",
+        "KC_DEPLOY_SETUP_DIR": str(tmp_path),
+        "KC_DEPLOY_HOOK": "up",
+        "KEYCONNECT_PUBLIC_URL": "https://kc.example.org",
+    }
+    r = subprocess.run(
+        [str(EXAMPLES / "_shared/lib/compose-hook")], env=env, capture_output=True, text=True, check=False
+    )
+    assert r.returncode == 0, r.stderr
+    ups = [c for c in (tmp_path / "calls").read_text().splitlines() if " up -d " in c]
+    assert [c.endswith("--force-recreate a") for c in ups] == ([True, False] if recreated else [False])
+    assert "--wait" in ups[-1]
+
+
 def test_offline_modules_use_the_loaded_tags_without_digest(tmp_path):
     """KEYCONNECT_OFFLINE=1: a loaded set has tags only (`docker load` records no repository digest on the classic
     store), so compose-hook points each digest-pinned image at its tag and never pulls (the set's SHA256SUMS is the

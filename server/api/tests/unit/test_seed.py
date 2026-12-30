@@ -38,6 +38,19 @@ def test_default_file_is_valid_and_changes_nothing() -> None:
     assert (s.groups, s.sharedProviders, s.inviteLinkMaxDays) == ([], [], 7)
 
 
+@pytest.mark.parametrize(
+    ("body", "problem"),
+    [
+        ("groups:\n  - name: a\n\trules: {}\n", "line 4: not valid YAML (found character '\\t' that cannot start any"),
+        ("groups:\n  - name: platform\n    rules: {highestLimit: 70\nmodels: {}\n", "line 5: not valid YAML ("),
+        ('groups:\n  - name: "sk-secret\nmodels: {}\n', "; check from line 3 on"),
+    ],
+)
+def test_yaml_mistake_names_the_line_and_the_reason(tmp_path: Path, body: str, problem: str) -> None:
+    [found] = _problems(tmp_path, body)
+    assert problem in found and "sk-secret" not in found
+
+
 def test_every_field_of_the_default_file_works_when_uncommented(tmp_path: Path) -> None:
     lines = DEFAULT.read_text().splitlines()
     start = lines.index("groups: []")
@@ -74,7 +87,7 @@ def test_limit_out_of_range_names_the_field(tmp_path: Path) -> None:
         ("inviteLinkMaxDays: 5", "inviteLinkMaxDays: 1, 7, 14 or 30"),
         ("models: {shortNames: {a/b: x/y}}", "models.shortNames.a/b: a short name is one word without a slash"),
         ("models: {timeouts: {x/y: {timeout: 5}}}", "models.timeouts.x/y.timeout: At least 30 s."),
-        ("groups: [", "line 2: not valid YAML"),
+        ("groups: [", "line 2: not valid YAML (expected the node content, but found '<stream end>')"),
     ],
 )
 def test_mistakes_are_named(tmp_path: Path, body: str, said: str) -> None:

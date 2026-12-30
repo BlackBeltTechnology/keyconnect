@@ -5,8 +5,9 @@
    salt), names plugin `keyconnect`, is unexpired, names the gate session's user, and that user holds
    `keyconnect-admin` in KeyConnect's records (the claim's role is never trusted).
 2. Success issues a plugin session: an opaque token in a host-only `HttpOnly`, `SameSite=Strict`, `Path=/kc-plugin/`
-   cookie, stored hashed in redis-kc, bound to the gate session and living no longer than it. The CSRF token is
-   derived from it and returned once in the body (the frame keeps it in memory only).
+   cookie, stored hashed in redis-kc, bound to the gate session and living no longer than it. The CSRF token is an
+   HMAC of the gate session, returned in the body (the frame keeps it in memory only): a second tab replaces the
+   plugin cookie, but both tabs' tokens stay valid; another sign-in or person has another one.
 3. Every page API needs the gate session, the plugin session (same gate), the role re-read from the records; writes
    need `X-CSRF-Token` and count against the plugin write limit (60 per admin per minute).
 """
@@ -67,8 +68,8 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def csrf_for(rt: runtime.Runtime, token: str) -> str:
-    mac = hmac.new(rt.settings.require("session_secret").encode(), f"plugin-csrf:{token}".encode(), hashlib.sha256)
+def csrf_for(rt: runtime.Runtime, gate_id: str) -> str:
+    mac = hmac.new(rt.settings.require("session_secret").encode(), f"plugin-csrf:{gate_id}".encode(), hashlib.sha256)
     return base64.urlsafe_b64encode(mac.digest()).rstrip(b"=").decode()
 
 
@@ -101,8 +102,8 @@ async def _gate(request: Request, host: str, db):  # type: ignore[no-untyped-def
     return row
 
 
-async def exchange(request: Request, session_claim: str) -> tuple[str, str, str, int]:
-    """Claim -> (user_id, name, plugin session token, max age s). Raises 401/403."""
+async def exchange(request: Request, session_claim: str) -> tuple[str, str, str, int, str]:
+    """Claim -> (user_id, name, plugin session token, max age s, CSRF token). Raises 401/403."""
     rt = runtime.get()
     host = admin_host(request)
     try:
@@ -126,7 +127,7 @@ async def exchange(request: Request, session_claim: str) -> tuple[str, str, str,
             await rt.redis.set(_KEY.format(_hash(token)), json.dumps({"u": who.user_id, "g": row.id_hash}), ex=ttl)
     except (SQLAlchemyError, RedisError, OSError):
         raise unavailable() from None
-    return who.user_id, name, token, ttl
+    return who.user_id, name, token, ttl, csrf_for(rt, row.id_hash)
 
 
 async def plugin_admin(request: Request) -> PluginAdmin:
@@ -153,9 +154,8 @@ async def plugin_admin(request: Request) -> PluginAdmin:
 
 async def plugin_writer(request: Request, who: Annotated[PluginAdmin, Depends(plugin_admin)]) -> PluginAdmin:
     """Page API writes: `plugin_admin` + CSRF + 60 writes per admin per minute."""
-    token = request.cookies.get(COOKIE) or ""
     sent = request.headers.get("X-CSRF-Token") or ""
-    if not sent or not hmac.compare_digest(csrf_for(runtime.get(), token), sent):
+    if not sent or not hmac.compare_digest(csrf_for(runtime.get(), who.gate_id), sent):
         raise KeyConnectError(403, Code.CSRF, "This page is out of date, please reload it")
     await ratelimit.hit(runtime.get(), "plugin", who.user_id)
     return who

@@ -103,14 +103,24 @@ def _problem(e: Any) -> str:
     return f"{_where(loc)}: {e['msg']}"  # pydantic's text never holds the value
 
 
+def _yaml_problem(e: yaml.YAMLError) -> str:
+    """The line, YAML's reason, and where the broken part begins (the mistake may be there)."""
+    mark, start = getattr(e, "problem_mark", None), getattr(e, "context_mark", None)
+    if mark is None:
+        return "not valid YAML"
+    # these two name a sign or a token kind, never a value of the file
+    why = f" ({e.problem})" if isinstance(e, yaml.scanner.ScannerError | yaml.parser.ParserError) else ""
+    since = f"; check from line {start.line + 1} on" if start and start.line != mark.line else ""
+    return f"line {mark.line + 1}: not valid YAML{why}{since}"
+
+
 def read(path: Path) -> Seed:
     try:
         data = yaml.safe_load(path.read_text())
     except (OSError, UnicodeDecodeError):
         raise SeedError(path, ["keyconnect-api can't read the file; make it readable (chmod 644)"]) from None
     except yaml.YAMLError as e:
-        mark = getattr(e, "problem_mark", None)
-        raise SeedError(path, [f"line {mark.line + 1}: not valid YAML" if mark else "not valid YAML"]) from None
+        raise SeedError(path, [_yaml_problem(e)]) from None
     if not isinstance(data, dict):
         raise SeedError(path, ["the file must be a list of settings, starting with version: 1"])
     try:
