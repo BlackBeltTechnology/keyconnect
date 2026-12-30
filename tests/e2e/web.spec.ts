@@ -335,6 +335,7 @@ test.describe("download page by device", () => {
   for (const [name, ua, file, extra] of cases) {
     test(`E417 ${name}`, async ({ browser }) => {
       const page = await (await browser.newContext({ userAgent: ua })).newPage();
+      if (/^macOS/.test(name)) await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined })); // Safari has none
       if (ua.includes("Safari/605")) await page.addInitScript(() => { delete (Navigator.prototype as any).userAgentData; }); // Safari has none
       await mockApi(page);
       await page.goto("/download");
