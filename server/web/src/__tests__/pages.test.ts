@@ -261,12 +261,34 @@ test("Desktop app page: download, install, sign in; the saved name carries the s
   ua("Mozilla/5.0 (Linux; Android 14; Pixel 8)");
   await open("/download");
   expect(steps()).toEqual([]);
+  expect(byText("a", "Open in app")).toBeNull(); // no app on a phone
+  await click(byText('[data-action="dl-os"]', "macOS"));
+  expect(steps()).toHaveLength(3);
+  expect(byText("a", "Open in app")).toBeNull();
 });
 
-test("E420 Open in app carries only the server address", async () => {
+test("Linux: how to start the AppImage in one line, and the .deb as a second button; first where the browser says Debian or Ubuntu", async () => {
+  ua("Mozilla/5.0 (X11; Linux x86_64)");
+  await open("/download");
+  expect(byText("ol.path > li", /Install/)!.textContent).toContain("right-click the file, choose Properties, allow it to run as a program");
+  expect(byText("a.btn", "Download the .deb (Debian, Ubuntu)")?.getAttribute("href")).toContain("keyconnect_0.9.0_amd64.deb");
+  ua("Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0");
+  await open("/download");
+  expect(byText("a.btn", "Download for Linux")?.getAttribute("href")).toContain("keyconnect_0.9.0_amd64.deb");
+  expect(byText("a.btn", "Download the AppImage")?.getAttribute("href")).toContain("KeyConnect-0.9.0-x64.AppImage");
+});
+
+test("API access without a usable account in the group: No models yet and what to do", async () => {
+  await open("/api-access", { access: { base_url: "https://kc.test.example/v1", key_prefix: "sk-kc-", chat_completions_families: [], has_models: false } });
+  expect(byText(".alert", /No models yet/)!.textContent).toContain("Connect an account in the desktop app, or ask your group to share one.");
+  await open("/api-access");
+  expect(text()).not.toContain("No models yet");
+});
+
+test("E420 Open in app carries the server address and a short code of who is signed in here, no name, email or id", async () => {
   ua("Mozilla/5.0 (X11; Linux x86_64)");
   await open("/download", { access: { base_url: "https://kc.test.example/v1", key_prefix: "sk-kc-", chat_completions_families: [] } });
-  expect(byText("a", "Open in app")?.getAttribute("href")).toBe("keyconnect://open?server=https://kc.test.example");
+  expect(byText("a", "Open in app")?.getAttribute("href")).toBe("keyconnect://open?server=https://kc.test.example&who=447f82267460"); // the same vector in client/src-tauri/tests/rules.rs
 });
 
 test("no checksums, keys or verify commands on the page (they are in the docs)", async () => {

@@ -34,6 +34,7 @@ from ...litellm_admin import keys as api_keys
 from ...litellm_admin.client import LiteLLMError
 from ...litellm_admin.teams import ensure_team
 from ..common import StrictBody
+from ..models_v1 import reachable
 
 router = APIRouter()
 log = logging.getLogger("keyconnect.identity")
@@ -44,6 +45,7 @@ class Access(BaseModel):
     base_url: str  # https://<domain>/v1
     key_prefix: str  # sk-kc- (or LiteLLM's sk- when custom values are refused)
     chat_completions_families: list[str]  # families listed for the chat completions fallback
+    has_models: bool  # the caller's /v1/models lists at least one
 
 
 class KeyOut(BaseModel):
@@ -109,6 +111,7 @@ async def access(who: WebUser) -> Access:
         base_url=settings_mod.load().origin + "/v1",
         key_prefix=api_keys.PREFIX,
         chat_completions_families=sorted(await chat_families_async()),
+        has_models=bool(who.group_id and await reachable(who.user_id, who.group_id)),
     )
 
 

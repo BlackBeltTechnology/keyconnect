@@ -153,7 +153,7 @@ export function createMock(overrides = {}) {
   const state = {
     me: { ...ME, ...(overrides.me || {}) },
     devices: overrides.devices || [{ id: "d-1", label: "work-laptop", app_version: "0.9.0", created_at: iso(20000), last_seen_at: iso(120) }],
-    access: overrides.access || { base_url: "https://keyconnect.example.com/v1", key_prefix: "sk-kc-", chat_completions_families: [] },
+    access: overrides.access || { base_url: "https://keyconnect.example.com/v1", key_prefix: "sk-kc-", chat_completions_families: [], has_models: true },
     keys: overrides.keys || [
       { id: "k-1", name: "laptop", prefix: "sk-kc-7Hq2", status: "active", models: "All models of your group", created_at: iso(40000), last_used_at: iso(12) },
       { id: "k-2", name: "ci", prefix: "sk-kc-Pz81", status: "active", models: "All models of your group", created_at: iso(30000), last_used_at: iso(180) },

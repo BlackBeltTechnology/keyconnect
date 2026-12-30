@@ -661,8 +661,69 @@ async def test_add_a_passkey_starts_the_registration_action(ws, client, keycloak
     signs in without offering again."""
     await ws.add_user(db)
     start = await client.get("/api/web/auth/passkey", params={"return_to": "/api-access"})
-    q = {k: v[0] for k, v in parse_qs(urlparse(start.headers["location"]).query).items()}
-    assert start.status_code == 302 and q["kc_action"] == "webauthn-register-passwordless"
-    done = await _callback(client, keycloak, ws, start)
+    register = await _callback(client, keycloak, ws, start, auth_time=int(time.time()) - 600)  # silent: who is there
+    q = {k: v[0] for k, v in parse_qs(urlparse(register.headers["location"]).query).items()}
+    assert register.status_code == 302 and q["kc_action"] == "webauthn-register-passwordless"
+    done = await _callback(client, keycloak, ws, register)
     assert done.status_code == 302 and done.headers["location"] == "/api-access"
     assert ws.cookie_of(done, sessions.SESSION_COOKIE)
+
+
+# --- Another person's Keycloak session in the same browser (easy-first-sign-in D7) ---
+
+
+async def _as(client, keycloak, ws, start, user, **claims):
+    login = ws.cookie_of(start, sessions.LOGIN_COOKIE)["value"]
+    code, state = keycloak.authorize(start.headers["location"], user, **claims)
+    return await client.get(
+        "/api/web/auth/callback",
+        params={"code": code, "state": state},
+        headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}", **NAV},
+    )
+
+
+@pytest.mark.parametrize("ended", [True, False])
+async def test_a_silent_sign_in_as_somebody_else_asks_instead_of_switching(ws, client, keycloak, db, ended):
+    """Ben's website session ended (or still runs) and Keycloak's browser session is Nora's (she signed in through the
+    desktop app): no session for Nora; Keycloak's form asks. A sign-in on that form counts, whoever does it."""
+    await ws.add_user(db, "u-ben")
+    await ws.add_user(db, "u-nora")
+    sid = await ws.sign_in(client, keycloak, "u-ben")
+    if ended:
+        async with db() as s:
+            await s.execute(update(models.WebSession).values(revoked_at=sessions.dt(time.time())))
+            await s.commit()
+    start = await client.get("/api/web/auth/login", params={"return_to": "/api-access"}, headers=ws.web(sid))
+    ask = await _as(client, keycloak, ws, start, "u-nora", auth_time=int(time.time()) - 600)
+    q = {k: v[0] for k, v in parse_qs(urlparse(ask.headers["location"]).query).items()}
+    assert ask.status_code == 302 and q["prompt"] == "login"
+    assert ws.cookie_of(ask, sessions.SESSION_COOKIE) is None
+    done = await _as(client, keycloak, ws, ask, "u-nora")  # she typed her password: her choice
+    while "kc_action=" in done.headers["location"]:
+        done = await _as(client, keycloak, ws, done, "u-nora")
+    assert done.headers["location"] == "/api-access" and ws.cookie_of(done, sessions.SESSION_COOKIE)
+
+
+async def test_a_silent_sign_in_as_the_same_person_stays_silent(ws, client, keycloak, db):
+    await ws.add_user(db)
+    sid = await ws.sign_in(client, keycloak)
+    start = await client.get("/api/web/auth/login", headers=ws.web(sid))
+    done = await _as(client, keycloak, ws, start, "u-ana", auth_time=int(time.time()) - 600)
+    assert done.headers["location"] == "/metrics" and ws.cookie_of(done, sessions.SESSION_COOKIE)
+
+
+async def test_add_a_passkey_never_reaches_another_persons_registration(ws, client, keycloak, db):
+    """Ben clicks "Add a passkey" while Keycloak's browser session is Nora's: Keycloak's form asks, no registration (it
+    would put Ben's fingerprint on Nora's account). Another person at the registration's own callback asks as well."""
+    await ws.add_user(db, "u-ben")
+    await ws.add_user(db, "u-nora")
+    sid = await ws.sign_in(client, keycloak, "u-ben")
+    start = await client.get("/api/web/auth/passkey", headers=ws.web(sid))
+    assert "kc_action=" not in start.headers["location"]  # who is there comes first
+    ask = await _as(client, keycloak, ws, start, "u-nora", auth_time=int(time.time()) - 600)
+    assert "prompt=login" in ask.headers["location"] and "kc_action=" not in ask.headers["location"]
+    start = await client.get("/api/web/auth/passkey", headers=ws.web(sid))
+    register = await _as(client, keycloak, ws, start, "u-ben", auth_time=int(time.time()) - 600)
+    assert "kc_action=" in register.headers["location"]
+    late = await _as(client, keycloak, ws, register, "u-nora", auth_time=int(time.time()) - 600)
+    assert "prompt=login" in late.headers["location"] and ws.cookie_of(late, sessions.SESSION_COOKIE) is None
