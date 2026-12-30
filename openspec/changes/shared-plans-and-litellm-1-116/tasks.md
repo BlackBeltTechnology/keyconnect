@@ -16,7 +16,7 @@ Tests first in every group: seen red, then green. Tests of `test-plan.md` are fo
 ## 2. Usage of Z.ai, Kimi and Gemini
 
 - [x] 2.1 Definitions: request form, auth scheme, three body formats, Gemini's project (D1). Verify: test-plan 1 to 3.
-  Ran: `test_accounts_usage.py` (L1), red first. Bodies are from docs and recordings, no live account.
+  Ran: `test_accounts_usage.py` (L1), red first. Test bodies follow the forms in D1; no live account, no recorded body.
 - [x] 2.1a Readings divided among lanes, moving resets, vanished windows (D1a to D1c). Verify: test-plan 4 to 7, 6a.
   Ran: `test_ledger_readings.py` (L1), red first; 5 and 6a on the stack in `tests/integration/test_accounts_usage.py`.
 - [x] 2.2 First reading at connect, token refreshed first, `shared_all` waited for and announced (D2). Verify: 8 to 11.
