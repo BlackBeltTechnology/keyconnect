@@ -65,3 +65,27 @@ After a successful sign-in the app SHALL remember the account's server, Keycloak
 #### Scenario: Setup not finished before quitting
 - **WHEN** a user of an older version signed in, quit before Done on the Background step, and starts this version
 - **THEN** the app is signed in and shows Accounts, without a setup step
+
+## ADDED Requirements
+
+### Requirement: Links reach the AppImage
+On Linux nothing installs the AppImage, so the app SHALL register itself as the `keyconnect://` handler when it starts as
+an AppImage and the `.deb`'s entry is not installed. The user's desktop entry MUST start the AppImage file with the link
+(`%u`) and carry a name and the icon; after the file moved, the next start MUST point the entry to the new path. A link
+SHALL reach the running app. Missing xdg tools MUST NOT stop the start.
+
+#### Scenario: Link to the running AppImage
+- **WHEN** the AppImage is running and the desktop opens `keyconnect://open?server=https://keyconnect.example.com`
+- **THEN** the running app receives the link and no second app keeps running
+
+#### Scenario: Moved AppImage
+- **WHEN** the person moves the AppImage to another folder and starts it
+- **THEN** `keyconnect://` links open the file at its new place
+
+#### Scenario: .deb installed
+- **WHEN** the `.deb` is installed and an AppImage starts
+- **THEN** the AppImage registers nothing
+
+#### Scenario: No xdg tools
+- **WHEN** the AppImage starts on a system without the xdg tools
+- **THEN** the app starts and reports that links are not registered
