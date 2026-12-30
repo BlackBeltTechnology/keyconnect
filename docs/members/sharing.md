@@ -62,6 +62,9 @@ When this is on, others may also use tokens you are unlikely to need before the 
 | Dollar plans (API keys with a weekly budget) | A limit shown in dollars per week. No **Give away what I won't use**. |
 | Rate-limited and unlimited plans | Only **Let my group use it**. No slider and no gifts. |
 
+KeyConnect reads the usage of a Z.ai, Kimi or Gemini plan once right after you connect it, then every 15 minutes (plus
+up to 5 minutes of jitter), so the plan can be shared.
+
 ### Turn sharing off
 
 Turn off **Let my group use it**. It saves at once. People with an active gift still use it.

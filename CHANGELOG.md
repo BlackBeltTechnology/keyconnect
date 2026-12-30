@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- feat(accounts): Z.ai has two entries: **Z.ai GLM Coding Plan** (a coding plan) and **Z.ai API** (pay per use, with a
+  weekly budget). People who connected a pay-per-use Z.ai key as a plan should add it again as "Z.ai API".
+- feat(quota): usage of Z.ai, Kimi and Gemini plans is read after connecting and every 15 minutes, so these plans can be
+  shared. Readings of Kimi and Gemini could not be tested with a real account.
+- feat(gateway): LiteLLM 1.116.0, running without root. It is updated by hand with each KeyConnect release.
+- fix(gateway): a key without credit is reported as such, and when every account tried failed, the provider's own error
+  is shown.
+- fix(gateway): a follow-up that only names an earlier answer is refused on providers without a Responses API, instead
+  of starting a new conversation.
+- change: fal.ai, GDC, Microsoft 365 Copilot, Predibase, SageMaker, SageMaker Nova, Vertex AI (beta) and vLLM are no longer
+  offered. Heroku asks for its API base. Minimum rollback version is 0.5.2.
+
 ## 0.5.1 (2026-12-30)
 
 - fix(gateway): **OpenCode Go works.** KeyConnect and LiteLLM each worked out the conversation of a request and never

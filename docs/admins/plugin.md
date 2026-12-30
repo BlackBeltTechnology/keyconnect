@@ -261,7 +261,11 @@ provider. Pick one from:
 
 - **Sign in with an account**: Claude, ChatGPT, GitHub Copilot, Gemini or Kimi.
 - **Use an API key**: the common ones, or **Show all** for the rest. Pick **Other (OpenAI-compatible)** for any
-  other.
+  other. Heroku asks for its API base.
+
+Some LiteLLM providers are not offered, because no request to them can succeed through LiteLLM: fal.ai, GDC, Microsoft
+365 Copilot, Predibase, SageMaker, SageMaker Nova, Vertex AI (beta) and vLLM. The hosted vLLM entry stays. GradientAI is
+offered.
 
 For a personal plan, a warning asks you to check the provider's terms first: it may block a plan that a whole company
 uses. Your confirmation is recorded in the audit log.

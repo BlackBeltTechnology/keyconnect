@@ -200,13 +200,15 @@ Right-click the icon for the menu: **People asking you**, **Ask for tokens…**,
     **Z.ai API** is for a pay-per-use key: you share a weekly budget. KeyConnect refuses a key without a plan in the
     plan entry and tells you to connect it as Z.ai API.
 
+    If you connected a pay-per-use Z.ai key as a plan before, connect it again as **Z.ai API**.
+
 When the connection works, the app shows "Connected as '<name>' (<email>). Not shared until you choose."
 
 !!! note "Your login stays on the server"
     KeyConnect stores the login on the server, never on your computer. A new account starts with sharing off.
 
 If the app shows "Not connected", read the message and click **Try again**. "<provider> accepted the key but says it
-has no credit left" means the key is right and its balance is empty: add credit on the provider's site first. The same provider account can be connected only once. If a port is busy, the app shows "Port N is in use by another program" and may offer **Use a code instead**.
+has no credit left" means the key is right and its balance is empty: add credit on the provider's site first. KeyConnect reads the usage of a Z.ai, Kimi or Gemini plan after you connect it and every 15 minutes, so the app can show it and others can use it. The same provider account can be connected only once. If a port is busy, the app shows "Port N is in use by another program" and may offer **Use a code instead**.
 
 To rename an account, click the rename button on its card, type the name and press Enter or click elsewhere. Escape cancels. To remove it, expand the card and click **Disconnect**.
 

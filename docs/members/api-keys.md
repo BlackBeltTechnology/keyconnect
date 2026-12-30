@@ -131,6 +131,15 @@ When a Claude subscription account answers, KeyConnect passes Anthropic's usage 
 and weekly usage. The numbers describe the account that served the request, your own or one shared in your group,
 so they can change when KeyConnect routes the next request to another account. Other providers add no such headers.
 
+## When a request is refused
+
+If every account that KeyConnect tried for your request failed, your tool shows the provider's own error message, with
+its `Retry-After` when one is known. It does not show a generic "no room" message. The message never contains a key or
+an account email.
+
+A follow-up that only names an earlier answer (`previous_response_id`) is refused when its earlier turns can't be found
+and the provider has no Responses API. Send the whole conversation again in that case.
+
 ## Revoke an API key
 
 1. Open **API access**.
