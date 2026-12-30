@@ -56,7 +56,7 @@ The link works once. It expires after 7 days, or sooner if your realm admin set 
 
 The same link works for two kinds of people:
 
-- Someone new selects **Create account**, signs up, and joins your group. The **Desktop app** page opens as the next step.
+- Someone new selects **Create account**, signs up with their email and a password, and joins your group. The **Desktop app** page opens as the next step.
 - Someone who already has an account selects **I already have an account**, signs in, and selects **Join \<group\>**. If they have a home group, they keep it and can ask for tokens in yours.
 
 ### Make a team link

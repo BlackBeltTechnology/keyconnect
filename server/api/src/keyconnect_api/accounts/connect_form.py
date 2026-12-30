@@ -43,9 +43,10 @@ def allowed_base_hosts(config_file: str | Path) -> list[str]:
     return [str(h) for h in hosts if isinstance(h, str | int)]
 
 
-async def mirror_base_hosts(redis: Any, hosts: list[str]) -> None:
-    """For the strategy's request-time check."""
-    await redis.set(keys.cfg_base_hosts(), json.dumps(sorted(hosts)))
+async def mirror_base_hosts(redis: Any, config_file: str | Path) -> None:
+    """For the strategy's request-time check. Without a config file here another server may have it: never written."""
+    if Path(config_file).is_file():
+        await redis.set(keys.cfg_base_hosts(), json.dumps(sorted(allowed_base_hosts(config_file))))
 
 
 async def check(d: Definition, values: dict[str, Any], allowed: list[str], resolver: basehost.Resolver) -> Checked:

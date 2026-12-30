@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
-from keyconnect_api.db.models import OperatorAlert, RequestEventRow
+from keyconnect_api.db.models import ApiKey, OperatorAlert, RequestEventRow, User
 from keyconnect_api.kpi import consumer as cmod
 from keyconnect_api.kpi.consumer import DROPPED_KEY, Consumer
 from keyconnect_plugin.events import CONSUMER_GROUP, REQUEST_STREAM, Dialect, RequestEvent, Source, StatusClass
@@ -52,6 +52,30 @@ async def test_sources_and_gift_giver_recorded(redis, sessions):
     assert got[0].input_tokens == 10 and got[2].cost_estimate is True
     assert str(got[1].gift_id) == gift
     assert (await redis.xpending(REQUEST_STREAM, CONSUMER_GROUP))["pending"] == 0
+
+
+async def test_last_used_of_a_key_at_most_one_write_a_minute(redis, sessions):
+    async with sessions() as s, s.begin():
+        if await s.get(User, "key-owner") is None:
+            s.add(User(id="key-owner", username="key-owner", display_name="Kim"))
+            await s.flush()
+        s.add(ApiKey(user_id="key-owner", name="laptop", prefix="sk-kc-a", token_hash="h-laptop"))
+        s.add(ApiKey(user_id="key-owner", name="other", prefix="sk-kc-b", token_hash="h-other"))
+
+    async def used(name: str) -> int | None:
+        async with sessions() as s:
+            at = await s.scalar(sa.select(ApiKey.last_used_at).where(ApiKey.name == name))
+        return at and round(at.timestamp() * 1000) - T0_MS
+
+    c = Consumer(redis, sessions, "api-1")
+    await c.setup()
+    seen = []
+    for i in (2_000, 1_000, 30_000, 63_000):  # late, within the minute, after it
+        await redis.xadd(REQUEST_STREAM, event(i, key_hash="h-laptop"))
+        await drain(c)
+        seen.append(await used("laptop"))
+    assert seen == [2_000, 2_000, 2_000, 63_000]
+    assert await used("other") is None
 
 
 async def test_crash_before_ack_leaves_no_duplicates(redis, sessions, monkeypatch):

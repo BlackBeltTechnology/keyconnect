@@ -40,7 +40,11 @@ def test_a_lost_device_leaves_only_the_password(stack):
     password = {"type": "password", "value": uuid.uuid4().hex, "temporary": False}
     r = kc.post(
         "/users",
-        json={"username": f"lost-{uuid.uuid4().hex[:8]}", "enabled": True, "credentials": [password, passkey, otp]},
+        json={
+            "email": f"lost-{uuid.uuid4().hex[:8]}@test.invalid",
+            "enabled": True,
+            "credentials": [password, passkey, otp],
+        },
     )
     r.raise_for_status()
     uid = r.headers["Location"].rsplit("/", 1)[1]

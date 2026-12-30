@@ -28,7 +28,7 @@ async def main():
     cfg = settings.load()
     hosts = connect_form.allowed_base_hosts(cfg.config_file)
     r = client.connect(cfg.redis_url)
-    await connect_form.mirror_base_hosts(r, hosts)
+    await connect_form.mirror_base_hosts(r, cfg.config_file)
     await r.aclose()
     print(",".join(hosts) or "-")
 asyncio.run(main())

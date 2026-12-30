@@ -35,10 +35,11 @@ export async function ensureRealm(api: Api, realm: string, idps: { alias: string
 }
 
 export async function recreateUser(api: Api, username: string, extra: Record<string, unknown> = {}, realm = "kc-theme") {
+  // the realm makes the email the username
   const found = await (await api("GET", `/${realm}/users?exact=true&username=${encodeURIComponent(username)}`)).json();
   for (const u of found) await api("DELETE", `/${realm}/users/${u.id}`);
   const res = await api("POST", `/${realm}/users`, {
-    username, email: `${username}@example.com`, firstName: "Theme", lastName: "Test", enabled: true, emailVerified: true,
+    username, email: username, firstName: "Theme", lastName: "Test", enabled: true, emailVerified: true,
     ...extra, credentials: [{ type: "password", value: PASSWORD, temporary: false }, ...((extra.credentials as unknown[]) ?? [])],
   });
   if (res.status !== 201) throw new Error(`create user ${username}: ${res.status} ${await res.text()}`);

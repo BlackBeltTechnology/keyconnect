@@ -154,7 +154,7 @@ async function loadGroups() {
 async function loadPeople() {
   const rows = await api.people();
   replace(PEOPLE, rows.map((p) => ({ id: p.id, name: p.name, email: p.email, emailVerified: p.email_verified !== false, home: p.home?.name || null,
-    askOnly: p.ask_only.map((g) => g.name), roles: p.roles, suspended: p.status === "suspended", keys: p.keys, accounts: p.accounts })));
+    askOnly: p.ask_only.map((g) => g.name), roles: p.roles, canReset: p.can_reset_sign_in !== false, suspended: p.status === "suspended", keys: p.keys, accounts: p.accounts })));
 }
 
 async function loadAccounts() {

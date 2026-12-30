@@ -2,6 +2,29 @@
 
 ## MODIFIED Requirements
 
+### Requirement: Credential checked with one call
+Before an API-key account is created keyconnect-api SHALL check the credential with one LiteLLM `/health/test_connection` call (max 16 output tokens) on the cheapest catalog model of the provider or the SageMaker endpoint. An authentication, permission, bad request or unreachable answer refuses: "This doesn't look like a key for this provider." for one key, else "These details were not accepted by <provider>.". A rate limit, timeout or 5xx connects. No catalog model: no check, but an entered base URL SHALL answer `<base URL>/models`: a 401 or 403 refuses as above, and an address that answers without a model list (404, 405, a web page) refuses with "No model list at this address. Check the API base.". An empty list, a timeout or a 5xx connects. LiteLLM not answering SHALL be a 503 "Try again", nothing created.
+
+#### Scenario: Wrong key
+- **WHEN** the check answers an authentication error for a Groq key
+- **THEN** the connect is refused with "This doesn't look like a key for this provider." and no deployment or credential is written
+
+#### Scenario: Provider busy
+- **WHEN** the check answers a rate limit
+- **THEN** the account connects
+
+#### Scenario: Hand-written keys checked too
+- **WHEN** a DeepSeek key is rejected by the check
+- **THEN** the DeepSeek connect is refused the same way
+
+#### Scenario: Address that is no model API
+- **WHEN** Ben connects an OpenAI-compatible endpoint at `https://llm.example.com/nothing`, which answers 404
+- **THEN** the connect is refused with "No model list at this address. Check the API base."
+
+#### Scenario: LiteLLM down
+- **WHEN** Ben connects Groq while LiteLLM does not answer
+- **THEN** the answer is 503 "The gateway did not accept the account. Try again."
+
 ### Requirement: Claude Code compat risk and switch
 Presenting requests as Claude Code may breach Anthropic's consumer terms and risk a ban of the subscription account. The user docs SHALL say why plans can be connected and that using a plan outside the provider's own apps can get the account blocked; they SHALL NOT describe compat or its settings, which are documented in the code only. The admin SHALL be able to turn compat off in the git-managed config file (`compat.claudeCode.enabled: false`). The Claude Code version compat sends SHALL be set by hand; KeyConnect MUST NOT update it automatically.
 

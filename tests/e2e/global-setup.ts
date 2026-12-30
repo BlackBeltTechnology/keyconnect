@@ -8,7 +8,7 @@ import { place } from "./membership";
 
 export const REALM = "keyconnect";
 export const GROUP = "platform";
-export const USER = { username: "ana", password: "ana-e2e-password", email: "ana@example.com", firstName: "Ana", lastName: "Test" };
+export const USER = { username: "ana@example.com", password: "ana-e2e-password", email: "ana@example.com", firstName: "Ana", lastName: "Test" };
 const KC = process.env.KC_KEYCLOAK_ADMIN_URL ?? "http://127.0.0.1:18081/auth";
 
 function env(name: string): string {

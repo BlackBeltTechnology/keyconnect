@@ -19,9 +19,9 @@ async function dropAccount(email: string) {
   for (const u of found) await api("DELETE", `/keyconnect/users/${u.id}`);
 }
 
-async function fillSignUp(page: Page, email: string, username: string, first = "Lea") {
+async function fillSignUp(page: Page, email: string, first = "Lea") {
   await page.locator("#email").fill(email);
-  await page.locator("#username").fill(username);
+  await expect(page.locator("#username")).toHaveCount(0); // the email is the sign-in name
   await page.locator("#firstName").fill(first);
   await page.locator("#lastName").fill("Park");
   await page.locator("#password").fill(PASSWORD);
@@ -48,11 +48,11 @@ async function intoTheApp(page: Page) {
   }
 }
 
-async function signUp(page: Page, email: string, username: string) {
+async function signUp(page: Page, email: string) {
   await resetRateLimits();
   await page.goto("/metrics");
   await page.locator("#kc-registration a").click();
-  await fillSignUp(page, email, username);
+  await fillSignUp(page, email);
   await page.waitForURL((u) => u.pathname.startsWith("/metrics") || u.pathname === "/", { timeout: 30_000 });
 }
 
@@ -61,7 +61,7 @@ test("the first realm admin: a stranger with the same email gets nothing; the se
   await dropAccount(FIRST_ADMIN);
   clearAdmins(); // a fresh install: no active admin
   const stranger = await (await browser.newContext()).newPage();
-  await signUp(stranger, FIRST_ADMIN, `stranger-${Date.now()}`);
+  await signUp(stranger, FIRST_ADMIN);
   expect((await (await stranger.request.get("/api/web/me")).json()).is_admin).toBe(false);
   expect(() => adminPassword()).toThrow(/--replace/);
   const temporary = adminPassword("--replace");
@@ -82,7 +82,7 @@ test("Invite person: open the link, create an account, in the group; the link is
   const id = membership("group-ensure", group).group as string;
   // the group admin, made like the others here
   const ana = await (await browser.newContext()).newPage();
-  await signUp(ana, `ana-${Date.now()}@example.com`, `ana-${Date.now()}`);
+  await signUp(ana, `ana-${Date.now()}@example.com`);
   const { user_id } = await (await ana.request.get("/api/web/me")).json();
   membership("home", user_id, id);
   membership("grant", user_id, "keyconnect-group-admin");
@@ -93,7 +93,7 @@ test("Invite person: open the link, create an account, in the group; the link is
   await resetRateLimits();
   await page.goto(link);
   await page.getByRole("button", { name: "Create account" }).click();
-  await fillSignUp(page, `newbie-${Date.now()}@example.com`, `newbie-${Date.now()}`, "Nora");
+  await fillSignUp(page, `newbie-${Date.now()}@example.com`, "Nora");
   await page.waitForURL((u) => u.pathname === "/download", { timeout: 30_000 }); // next step: the desktop app
   const me = await (await page.request.get("/api/web/me")).json();
   expect(me.group.name).toBe(group);
@@ -108,7 +108,7 @@ test("Invite person: open the link, create an account, in the group; the link is
 
 test("anyone else signing up sees You need an invite to join KeyConnect", async ({ page }) => {
   const email = `newcomer-${Date.now()}@example.com`;
-  await signUp(page, email, `newcomer-${Date.now()}`);
+  await signUp(page, email);
   await expect(page.getByText("You need an invite to join KeyConnect")).toBeVisible();
   await expect(page.getByText("Ask a group admin for an invite link.")).toBeVisible();
   const me = await (await page.request.get("/api/web/me")).json();
@@ -117,7 +117,7 @@ test("anyone else signing up sees You need an invite to join KeyConnect", async 
 
 test("a suspended person sees Your access is suspended", async ({ page }) => {
   const email = `leaver-${Date.now()}@example.com`;
-  await signUp(page, email, `leaver-${Date.now()}`);
+  await signUp(page, email);
   const me = await (await page.request.get("/api/web/me")).json();
   membership("suspend", me.user_id as string);
   await page.goto("/metrics"); // the session has ended; Keycloak still knows the browser (a sign-up is a full sign-in), so no password

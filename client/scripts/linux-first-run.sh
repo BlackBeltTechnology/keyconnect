@@ -42,15 +42,15 @@ stack run --rm --no-deps -T -v "$out:/new:ro" installers-init sh -c "mkdir -p /d
 
 # Ana's account: Keycloak admin REST on the test-only port, home group through the membership job.
 pw=$(sed -n 's/^KC_BOOTSTRAP_ADMIN_PASSWORD=//p' ops/.env)
-export KC_USER="ana-$RANDOM" KC_PASSWORD="ana-first-run-password"
+export KC_USER="ana-$RANDOM@example.com" KC_PASSWORD="ana-first-run-password"
 field() { python3 -c "import json,sys; print(json.load(sys.stdin)$1)"; }
 token=$(curl -fsS "$KC_KEYCLOAK_ADMIN_URL/realms/master/protocol/openid-connect/token" -d grant_type=password -d client_id=admin-cli \
   -d username=bootstrap-admin --data-urlencode "password=$pw" | field '["access_token"]')
 kc() { curl -fsS -H "Authorization: Bearer $token" -H "Content-Type: application/json" "$KC_KEYCLOAK_ADMIN_URL/admin/realms/keyconnect$1" "${@:2}"; }
-kc /users -d "{\"username\":\"$KC_USER\",\"email\":\"$KC_USER@example.com\",\"firstName\":\"Ana\",\"lastName\":\"Lima\",\"enabled\":true,\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"$KC_PASSWORD\",\"temporary\":false}]}"
+kc /users -d "{\"username\":\"$KC_USER\",\"email\":\"$KC_USER\",\"firstName\":\"Ana\",\"lastName\":\"Lima\",\"enabled\":true,\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"$KC_PASSWORD\",\"temporary\":false}]}"
 uid=$(kc "/users?exact=true&username=$KC_USER" | field '[0]["id"]')
 membership() { stack exec -T keyconnect-api /venv/bin/python -m keyconnect_api.jobs membership "$@" | tail -1; }
-membership user "$uid" --name "Ana Lima" --email "$KC_USER@example.com" > /dev/null
+membership user "$uid" --name "Ana Lima" --email "$KC_USER" > /dev/null
 membership home "$uid" "$(membership group-ensure platform | field '["group"]')" > /dev/null
 
 code=0

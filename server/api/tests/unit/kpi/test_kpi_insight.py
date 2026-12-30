@@ -98,6 +98,14 @@ async def test_view_shows_mapped_usable_models_only(sessions, aa):
     ]
 
 
+async def test_server_without_the_config_file_keeps_the_map(sessions, aa, tmp_path):
+    assert insight.load_map(tmp_path / "none.yaml") is None
+    assert await run(sessions, aa, T0)
+    assert await insight.run_once(sessions, T0 + 24 * HOUR_MS, "aa-key", None, aa.fetch)
+    async with sessions() as s:
+        assert len((await insight.view(s, None))["models"]) == 2
+
+
 @pytest.mark.parametrize("mode", ["500", "redirect", "hang"])
 async def test_failure_keeps_cache_and_waits_an_hour(sessions, aa, mode, monkeypatch):
     monkeypatch.setattr(insight, "POLICY", outbound.Policy(insight.POLICY.hosts, insight.POLICY.max_bytes, 0.3))

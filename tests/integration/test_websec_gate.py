@@ -84,13 +84,13 @@ def admin_api(stack) -> httpx.Client:
 
 
 def make_user(admin_api, admin: bool) -> tuple[str, str, str]:
-    name, password = f"gate-{uuid.uuid4().hex[:6]}", uuid.uuid4().hex
+    name, password = f"gate-{uuid.uuid4().hex[:6]}@example.com", uuid.uuid4().hex
     r = admin_api.post(
         "/users",
         json={
             "username": name,
             "enabled": True,
-            "email": f"{name}@example.com",  # LiteLLM SSO refuses reserved domains
+            "email": name,  # LiteLLM SSO refuses reserved domains
             "emailVerified": True,
             "firstName": "Gate",
             "lastName": "Admin",

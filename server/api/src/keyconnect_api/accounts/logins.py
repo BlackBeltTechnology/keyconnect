@@ -845,7 +845,12 @@ async def connect_api_key(
         raise _bad(str(e)) from e
     key = c.params.get("api_key", "")
     extra = {k: v for k, v in c.params.items() if k != "api_key"}
-    initial = await allowlist.initial(deps, d, key, c.endpoint, extra.get("api_base"))  # what the account allows
+    try:
+        initial = await allowlist.initial(deps, d, key, c.endpoint, extra.get("api_base"))  # what the account allows
+    except allowlist.NotAModelApi as e:
+        raise _bad("No model list at this address. Check the API base.") from e
+    except oauth.ProviderError as e:
+        raise _bad(f"These details were not accepted by {d.name}.") from e
     try:
         await keycheck.check(deps, d, key, extra, initial[0])
     except keycheck.Rejected as e:

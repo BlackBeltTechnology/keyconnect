@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 import httpx
 import pytest
 from kcstack import COMPOSE, KEYCLOAK_ADMIN, PROXY, ROOT
+from test_websec_bff import Browser
 
 REALM = "keyconnect"
 CLIENTS = ("kc-web", "kc-desktop", "kc-gate", "litellm-admin", "kc-sessions")
@@ -72,17 +73,17 @@ def test_realm_password_policy_is_enforced(kc):
         p.strip() for p in realm.get("passwordPolicy", "").split(" and ")
     }
     assert realm["bruteForceProtected"] is True and realm["failureFactor"] <= 10
-    name = f"realm-pw-{uuid.uuid4().hex[:6]}"
-    for weak in ("short-1", name):  # under 8 characters; the username
+    name = f"realm-pw-{uuid.uuid4().hex[:6]}@realm-test.invalid"
+    for weak in ("short-1", name):  # under 8 characters; the email, which is the username
         r = kc.post(
             "/users",
             json={
-                "username": name,
+                "email": name,
                 "enabled": True,
                 "credentials": [{"type": "password", "value": weak, "temporary": False}],
             },
         )
-        assert r.status_code == 400, (weak, r.status_code, r.text)
+        assert r.status_code == 400 and "assword" in r.text, (weak, r.status_code, r.text)
 
 
 def test_keycloak_holds_no_keyconnect_roles_and_sign_up_is_on(kc):
@@ -119,14 +120,14 @@ def test_password_grant_refused(stack, kc, client_id):
         "kc-gate": stack.get("KEYCLOAK_GATE_CLIENT_SECRET", ""),
         "litellm-admin": stack.get("KEYCLOAK_LITELLM_CLIENT_SECRET", ""),
     }
-    user = "realm-test-ana"
+    user = "ana@realm-test.invalid"
     if not kc.get("/users", params={"username": user, "exact": "true"}).json():
         kc.post(
             "/users",
             json={
                 "username": user,
                 "enabled": True,
-                "email": "ana@realm-test.invalid",
+                "email": user,
                 "firstName": "Ana",
                 "lastName": "Test",
                 "credentials": [{"type": "password", "value": "pw-Realm-1-long", "temporary": False}],
@@ -143,13 +144,13 @@ def test_password_grant_refused(stack, kc, client_id):
 
 def _desktop_access_token(kc: httpx.Client) -> dict:
     """Authorization code + PKCE as the desktop app does it, the browser part scripted; returns the claims."""
-    name, password = f"realm-desk-{uuid.uuid4().hex[:6]}", uuid.uuid4().hex
+    name, password = f"realm-desk-{uuid.uuid4().hex[:6]}@example.com", uuid.uuid4().hex
     kc.post(
         "/users",
         json={
             "username": name,
             "enabled": True,
-            "email": f"{name}@example.com",
+            "email": name,
             "emailVerified": True,
             "firstName": "Ana",
             "lastName": "Test",
@@ -348,6 +349,7 @@ def test_realm_sync_updates_an_existing_realm_and_keeps_its_users(stack):
     own registration flow, with a user in a group: realm-sync (keycloak-config-cli, run on every `up`) brings the policy
     and flows, the user, its password and group stay; a second run changes nothing."""
     kc = _admin(stack)
+    kc.put("", json={**kc.get("").json(), "registrationEmailAsUsername": False}).raise_for_status()  # usernames then
     name = f"realm-sync-{uuid.uuid4().hex[:6]}"
     made = kc.post(
         "/users",
@@ -355,6 +357,7 @@ def test_realm_sync_updates_an_existing_realm_and_keeps_its_users(stack):
             "username": name,
             "enabled": True,
             "email": f"{name}@example.com",
+            "emailVerified": True,
             "firstName": "Ana",
             "lastName": "Test",
             "credentials": [{"type": "password", "value": "pw-Realm-sync-1", "temporary": False}],
@@ -379,15 +382,21 @@ def test_realm_sync_updates_an_existing_realm_and_keeps_its_users(stack):
     kc.post("/authentication/flows/keyconnect%20level%201/executions/flow", json=old_otp).raise_for_status()
     before = _snapshot(kc, uid)
     assert before["realm"]["webAuthnPolicyPasswordlessPasskeysEnabled"] is False
+    assert before["realm"]["registrationEmailAsUsername"] is False and before["user"]["username"] == name
 
     _realm_sync()
     kc = _admin(stack)  # a run outlasts the admin token
     after = _snapshot(kc, uid)
     assert after["realm"]["webAuthnPolicyPasswordlessPasskeysEnabled"] is True
+    assert after["realm"]["registrationEmailAsUsername"] is True  # sign-up no longer asks for a username
+    for typed in (name, f"{name}@example.com"):  # who has another username keeps it, and signs in with either
+        Browser().sign_in(typed, "pw-Realm-sync-1")
     assert (2, "keyconnect level 2 factor", "CONDITIONAL", None) in _tree(kc)
     assert _sign_up_records_level_1(kc)
     assert not [t for t in _tree(kc) if t[1] == "keyconnect level 1 otp"]  # a realm from before 8.3 loses the code
-    assert after["user"] == before["user"] and after["credentials"] == before["credentials"]
+    # Keycloak's admin API now shows the email as the username; the stored one stays (signed in with it above)
+    assert after["user"] == {**before["user"], "username": before["user"]["email"]}
+    assert after["credentials"] == before["credentials"]
     assert [g["id"] for g in after["groups"]] == [gid]
     assert kc.get(f"/groups/{gid}").status_code == 200
 

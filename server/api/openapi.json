@@ -13284,7 +13284,7 @@
     },
     "/kc-plugin/api/people": {
       "get": {
-        "description": "Every KeyConnect member (a home or ask-only group); signed-up people without a group are not listed.",
+        "description": "Every KeyConnect member (a home or ask-only group) and every realm admin, also one without a group yet (the\nfirst admin of a seeded server); other signed-up people without a group are not listed.",
         "operationId": "list_people_kc_plugin_api_people_get",
         "responses": {
           "200": {

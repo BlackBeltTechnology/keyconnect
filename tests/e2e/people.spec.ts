@@ -8,19 +8,20 @@ import { forget, place } from "./membership";
 
 const PASSWORD = "people-e2e-password";
 
-async function member(api: Api, username: string, firstName: string): Promise<void> {
+async function member(api: Api, name: string, firstName: string): Promise<void> {
+  const username = `${name}@example.com`; // the realm makes the email the username
   const found = await (await api("GET", `/${REALM}/users?exact=true&username=${username}`)).json();
   for (const u of found) {
     forget(u.id); // the earlier run's record leaves the group with the account
     await api("DELETE", `/${REALM}/users/${u.id}`);
   }
   const res = await api("POST", `/${REALM}/users`, {
-    username, email: `${username}@example.com`, firstName, lastName: "People", enabled: true, emailVerified: true,
+    username, email: username, firstName, lastName: "People", enabled: true, emailVerified: true,
     credentials: [{ type: "password", value: PASSWORD, temporary: false }],
   });
   if (res.status !== 201) throw new Error(`create user ${username}: ${res.status} ${await res.text()}`);
   const [u] = await (await api("GET", `/${REALM}/users?exact=true&username=${username}`)).json();
-  place(u.id, GROUP, `${firstName} People`, `${username}@example.com`);
+  place(u.id, GROUP, `${firstName} People`, username);
 }
 
 test.describe.configure({ mode: "serial" });
@@ -31,7 +32,7 @@ test("People shows a zero-usage member and a member who never signed in", async 
   await member(api, `zoe-${p}`, `Zoe ${p}`);
   await member(api, `bob-${p}`, `Bob ${p}`);
   const other = await browser.newContext();
-  await signInAs(await other.newPage(), { username: `zoe-${p}`, password: PASSWORD });
+  await signInAs(await other.newPage(), { username: `zoe-${p}@example.com`, password: PASSWORD });
   await other.close();
 
   await page.goto("/metrics/people");

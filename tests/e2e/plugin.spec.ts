@@ -59,6 +59,26 @@ const claude = (...args: string[]) => execFileSync("uv", ["run", "python", "test
 
 test.describe.configure({ mode: "serial" });
 
+test("a server set up from a file: groups exist, nobody is in one; the first admin chooses theirs and is on People", async ({ page }) => {
+  test.setTimeout(300_000);
+  noGroups();
+  for (const g of ["design", "platform"]) membership("group-ensure", g);
+  const f = await openAdminSite(page, oneAdmin());
+  await expect(f.locator("h1")).toHaveText("Welcome to KeyConnect");
+  await invariants(page, "iframe");
+  if (process.env.KC_SHOTS) await page.screenshot({ path: `${process.env.KC_SHOTS}/first-pick.png` });
+  await f.getByLabel("Your group").selectOption("platform");
+  await f.getByRole("button", { name: "Join group" }).click();
+  await expect(f.locator("h1")).toHaveText("People");
+  await expect(f.locator('[data-action="addOpen"]')).toBeFocused();
+  const me = f.locator("tbody tr", { hasText: "Realm admin" });
+  await expect(me).toContainText("platform");
+  await me.locator("[data-row-main]").click(); // an admin's sign-in is reset on the server: nothing offered here
+  await expect(dialogs(f)).toContainText("Home group");
+  await expect(dialogs(f)).not.toContainText("Set a temporary password");
+  await expect(dialogs(f)).not.toContainText("Remove passkeys");
+});
+
 test("setup in a few clicks: first admin, Welcome to KeyConnect, a group and a person in at most 4 clicks; the person signs in with the temporary password", async ({ page, browser }) => {
   test.setTimeout(300_000);
   noGroups();

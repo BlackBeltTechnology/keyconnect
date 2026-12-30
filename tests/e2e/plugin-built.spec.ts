@@ -127,6 +127,22 @@ test.describe("claim from LiteLLM", () => {
 });
 
 test.describe("first run and adding people", () => {
+  test("a server set up from a file: the first admin chooses a group, then is on People", async ({ page }) => {
+    const s = story();
+    s.people = s.people.filter((p: any) => p.id === "u-ben");
+    s.people[0].home = null;
+    await fakePlugin(page, s);
+    await openPlugin(page);
+    await expect(page.locator("h1")).toHaveText("Welcome to KeyConnect");
+    await invariants(page);
+    await page.getByLabel("Your group").selectOption("design");
+    await page.getByRole("button", { name: "Join group" }).click();
+    await expect(page.locator("h1")).toHaveText("People");
+    await expect(page.locator('[data-action="addOpen"]')).toBeFocused();
+    await expect(page.locator("tbody tr").first()).toContainText("Ben Okafor");
+    await expect(page.locator("tbody tr").first()).toContainText("design");
+  });
+
   test("a fresh install: group and first person in at most 4 clicks, password shown once with Copy", async ({ page }) => {
     const s = await fakePlugin(page, story({ empty: true }));
     await openPlugin(page);
@@ -363,21 +379,18 @@ test.describe("People drawer", () => {
     await invariants(page);
   });
 
-  test("a temporary password for a realm admin is refused", async ({ page }) => {
+  test("a realm admin's sign-in is reset on the server: no temporary password, no Remove passkeys", async ({ page }) => {
     await fakePlugin(page);
     await openPlugin(page, "people");
     await page.locator('[data-action="personOpen"][data-id="u-ben"]').click();
-    await page.getByRole("button", { name: "Set a temporary password" }).click();
-    await expect(page.locator(".drawer")).toContainText("An admin's password is reset on the server");
+    await expect(page.locator(".drawer")).toContainText("Home group");
+    await expect(page.getByRole("button", { name: "Set a temporary password" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Remove passkeys" })).toHaveCount(0);
   });
 
-  test("lost device: Remove passkeys asks first, then says so in the drawer; no button for a realm admin", async ({ page }) => {
+  test("lost device: Remove passkeys asks first, then says so in the drawer", async ({ page }) => {
     const s = await fakePlugin(page);
     await openPlugin(page, "people");
-    await page.locator('[data-action="personOpen"][data-id="u-ben"]').click();
-    await expect(page.getByRole("button", { name: "Set a temporary password" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Remove passkeys" })).toHaveCount(0);
-    await page.keyboard.press("Escape");
     await page.locator('[data-action="personOpen"][data-id="u-ana"]').click();
     await page.getByRole("button", { name: "Remove passkeys" }).click();
     await expect(page.locator(".modal")).toContainText("signed out in every browser and desktop app");

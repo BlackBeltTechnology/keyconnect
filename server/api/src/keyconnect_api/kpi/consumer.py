@@ -16,24 +16,26 @@ import asyncio
 import logging
 import socket
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import redis.asyncio as aioredis
 from keyconnect_plugin.events import CONSUMER_GROUP, REQUEST_STREAM, RequestEvent
 from keyconnect_plugin.ledger import keys
 from redis.exceptions import RedisError, ResponseError
+from sqlalchemy import or_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ..db.models import OperatorAlert, RequestEventRow
+from ..db.models import ApiKey, OperatorAlert, RequestEventRow
 
 log = logging.getLogger("keyconnect.kpi.consumer")
 BATCH = 500
 BLOCK_MS = 5000
 CLAIM_IDLE_MS = 60_000
 RETRY_S = 1.0
+USED_EVERY = timedelta(minutes=1)  # "Last used" of an API key: at most one write per key in this time
 DROPPED_KEY = keys.request_stream_dropped()
 INCIDENT = "request_events_dropped"
 
@@ -174,17 +176,29 @@ class Consumer:
 
     async def _store(self, entries: list[Entry]) -> None:
         rows: dict[str, dict[str, Any]] = {}
+        used: dict[str, datetime] = {}
         for _, fields in entries:
             try:
-                row = to_row(RequestEvent.from_fields(fields))
+                ev = RequestEvent.from_fields(fields)
+                row = to_row(ev)
             except (ValueError, TypeError, KeyError) as e:
                 log.warning("request event skipped: %s", e)
                 continue
             rows[row["request_id"]] = row
+            if ev.key_hash:
+                used[ev.key_hash] = max(row["ts"], used.get(ev.key_hash, row["ts"]))
         if rows:
             async with self.sessions() as s:
                 stmt = insert(RequestEventRow).values(list(rows.values()))
                 await s.execute(stmt.on_conflict_do_nothing(index_elements=["request_id"]))
+                for key, at in sorted(used.items()):  # sorted: two replicas lock the rows in the same order
+                    stale = or_(ApiKey.last_used_at.is_(None), ApiKey.last_used_at <= at - USED_EVERY)
+                    await s.execute(
+                        update(ApiKey)
+                        .where(ApiKey.token_hash == key, stale)
+                        .values(last_used_at=at)
+                        .execution_options(synchronize_session=False)
+                    )
                 await s.commit()
         await self.r.xack(REQUEST_STREAM, CONSUMER_GROUP, *[i for i, _ in entries])
 

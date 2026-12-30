@@ -154,8 +154,8 @@ export function api(s: Story, method: string, path: string, body: any): { status
   if ((r = m(/^\/links\/([^/]+)$/))) { const l = s.links.find((x) => x.id === r![1]); if (!l) return err(404, "Invite link not found"); l.status = "revoked"; return { body: { ok: true } }; }
   if (path === "/invite-link-max" && method === "GET") return { body: { days: s.maxDays, lifetimes: lifetimesFor(s.maxDays) } };
   if (path === "/invite-link-max") { s.maxDays = body.days; return { body: { days: s.maxDays, lifetimes: lifetimesFor(s.maxDays) } }; }
-  const personOut = (q: Json) => ({ id: q.id, name: q.name, email: q.email, home: q.home ? { id: q.home, name: gname(q.home) } : null, ask_only: q.ask.map((a: string) => ({ id: a, name: gname(a) })), roles: q.roles, status: q.status });
-  if (path === "/people" && method === "GET") return { body: s.people.filter((q) => q.home || q.ask.length).map((q) => ({ ...personOut(q), keys: s.keys.filter((k) => k.owner === q.id && k.status !== "revoked").length, accounts: s.accounts.filter((a) => a.owner === q.id).length })) };
+  const personOut = (q: Json) => ({ id: q.id, name: q.name, email: q.email, home: q.home ? { id: q.home, name: gname(q.home) } : null, ask_only: q.ask.map((a: string) => ({ id: a, name: gname(a) })), roles: q.roles, can_reset_sign_in: !q.roles.includes("admin"), status: q.status });
+  if (path === "/people" && method === "GET") return { body: s.people.filter((q) => q.home || q.ask.length || q.roles.includes("admin")).map((q) => ({ ...personOut(q), keys: s.keys.filter((k) => k.owner === q.id && k.status !== "revoked").length, accounts: s.accounts.filter((a) => a.owner === q.id).length })) };
   if (path === "/people" && method === "POST") {
     if (s.people.some((q) => q.email === body.email)) return err(409, "Someone with this email is already in KeyConnect.");
     const id = `u-new${s.people.length}`;

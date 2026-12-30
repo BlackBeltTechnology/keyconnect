@@ -174,6 +174,26 @@ def test_health_wait_times_out_naming_the_module(stack):
         lifecycle.up(resolve.plan(p), verify=verified([]), interval=0, timeout=0)
 
 
+LOGS = """cat <<'END'
+api-1  | INFO: service identity started
+api-1  | ERROR:keyconnect.services:/etc/keyconnect/seed.yaml is not valid, so nothing was set up:
+api-1  |   groups[0].rules.defaultLimit: must be 0 to 100
+api-1  | INFO: Started server process [1]
+END"""
+
+
+@pytest.mark.parametrize("failing", ["up", "status"])
+def test_an_unhealthy_module_shows_its_last_error_lines(stack, failing):
+    p, set_hook, _ = stack
+    set_hook("api", "logs", LOGS)
+    set_hook("api", failing, "exit 1" if failing == "up" else 'echo \'{"healthy": false, "detail": "unhealthy"}\'')
+    with pytest.raises(DeployError) as e:
+        lifecycle.up(resolve.plan(p), verify=verified([]), interval=0, timeout=0)
+    msg = str(e.value)
+    assert "last log lines of api:" in msg and "seed.yaml is not valid" in msg
+    assert "groups[0].rules.defaultLimit: must be 0 to 100" in msg
+
+
 # ---- 4.3 down, status, backup
 
 

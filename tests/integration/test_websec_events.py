@@ -18,13 +18,13 @@ LIMIT_S = 300
 
 
 def new_user(admin, gid: str) -> dict:  # noqa: F811
-    name, password = f"wse-{uuid.uuid4().hex[:6]}", uuid.uuid4().hex
+    name, password = f"wse-{uuid.uuid4().hex[:6]}@test.invalid", uuid.uuid4().hex
     r = admin.post(
         "/users",
         json={
             "username": name,
             "enabled": True,
-            "email": f"{name}@test.invalid",
+            "email": name,
             "emailVerified": True,
             "firstName": "Ev",
             "lastName": "Websec",

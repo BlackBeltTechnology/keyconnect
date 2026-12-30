@@ -31,7 +31,8 @@ def test_sign_up_needs_no_mail_server():
     """group-admins-and-admin-plugin D5: no confirmation or reset mails; an invite link admits people."""
     realm = json.loads(REALM.read_text())
     assert realm["registrationAllowed"] is True and realm["verifyEmail"] is False
-    assert realm["registrationEmailAsUsername"] is False and realm["duplicateEmailsAllowed"] is False
+    assert realm["registrationEmailAsUsername"] is True  # no Username field: people sign in with their email
+    assert realm["loginWithEmailAllowed"] is True and realm["duplicateEmailsAllowed"] is False
     assert realm["resetPasswordAllowed"] is False and "smtpServer" not in realm
 
 

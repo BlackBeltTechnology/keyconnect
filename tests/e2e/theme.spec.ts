@@ -19,7 +19,7 @@ async function signIn(page: Page, username: string, password: string) {
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-const user = (base: string, project: string) => `${base}-${project}`;
+const user = (base: string, project: string) => `${base}-${project}@example.com`;
 
 test.beforeAll(async ({}, info) => {
   const api = await admin();
@@ -110,7 +110,7 @@ test("sign up: the password rules show before any error, and every field is mark
 
 test("wrong password: same alert for a known and an unknown email, focus on password (11.43)", async ({ page }, info) => {
   await page.goto(loginUrl(REALM));
-  await signIn(page, `${user("ana", info.project.name)}@example.com`, "not-the-password");
+  await signIn(page, user("ana", info.project.name), "not-the-password");
   const alert = page.getByRole("alert");
   await expect(alert).toHaveText(WRONG);
   await expect(page.getByLabel("Password", { exact: true })).toBeFocused();
@@ -122,7 +122,7 @@ test("wrong password: same alert for a known and an unknown email, focus on pass
   await expect(alert).toHaveText(WRONG);
   await expect(page.getByLabel("Password", { exact: true })).toBeFocused();
   const unknown = await page.locator(".lg-card").innerText();
-  expect(unknown.replace("nobody-here@example.com", "")).toBe(known.replace(`${user("ana", info.project.name)}@example.com`, ""));
+  expect(unknown.replace("nobody-here@example.com", "")).toBe(known.replace(user("ana", info.project.name), ""));
 });
 
 test("missing field: alert and focus on the email field (10.4)", async ({ page }) => {

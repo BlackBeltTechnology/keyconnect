@@ -44,7 +44,8 @@ If someone signed up with that email and it is not confirmed, the command stops.
 
 1. Open the LiteLLM admin site at `https://gateway.<domain>` and sign in.
 2. Open the **KeyConnect** workspace. On a fresh install it shows **Welcome to KeyConnect**: enter a group name, for
-   example `team`, and select **Create group**. You join it.
+   example `team`, and select **Create group**. You join it. If your groups came from `config/seed.yaml`, choose yours
+   under **Your group** and select **Join group**.
 3. **People** opens. Select **Add people**: add one person with their email and a temporary password, or make an
    invite link for the whole team.
 

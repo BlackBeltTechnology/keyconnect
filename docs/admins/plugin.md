@@ -162,7 +162,7 @@ If someone loses a device with their passkey, open them and select **Remove pass
 If someone loses their password, open them and select **Set a temporary password**. After the first sign-in, names,
 emails and passwords are the person's own, in Keycloak's account pages.
 
-Temporary passwords are guarded: you cannot set one for another realm admin (the server operator uses
+A realm admin has neither button. Temporary passwords are guarded: you cannot set one for another realm admin (the server operator uses
 [`jobs admin-password`](../get-started/first-admin.md#lost-password-or-second-check) for that), nor add
 someone whose email already has an account (send them an invite link instead). Both need a sign-in from the last 15
 minutes: if yours is older, the dialog offers **Sign in again**. When mail is set up, the person also gets a security
@@ -276,6 +276,7 @@ uses. Your confirmation is recorded in the audit log.
 6. Select **Check and add**.
 
 KeyConnect checks the key with one call, stores it encrypted and shows only its last 4 characters afterwards.
+If you enter your own **API Base**, it must be the address in front of `/models`, for example `https://llm.example.com/v1`.
 
 **To share a sign-in:**
 

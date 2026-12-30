@@ -75,13 +75,13 @@ def fresh_admin(stack) -> httpx.Client:
 def make_user(stack, groups):
     def make(group: str = "platform") -> dict:
         kc_admin = fresh_admin(stack)
-        name, password = f"wsk-{uuid.uuid4().hex[:8]}", uuid.uuid4().hex
+        name, password = f"wsk-{uuid.uuid4().hex[:8]}@test.invalid", uuid.uuid4().hex
         r = kc_admin.post(
             "/users",
             json={
                 "username": name,
                 "enabled": True,
-                "email": f"{name}@test.invalid",
+                "email": name,
                 "emailVerified": True,
                 "firstName": "Key",
                 "lastName": "Test",

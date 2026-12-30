@@ -2,6 +2,19 @@
 
 ## ADDED Requirements
 
+### Requirement: The email is the sign-in name
+Sign-up SHALL ask for email, first name, last name and password, and no username (Keycloak `registrationEmailAsUsername`,
+brought to existing servers by realm-sync). An empty field SHALL read "Fill in every field.". A person who has another
+username keeps it and SHALL sign in with it or their email, until their Keycloak profile is edited; then the email only.
+
+#### Scenario: Sign-up
+- **WHEN** Nora opens "Create your account"
+- **THEN** there is no Username field, and she later signs in with her email
+
+#### Scenario: Older account
+- **WHEN** realm-sync updates a server where Ana's username is "ana"
+- **THEN** she signs in with "ana" and with her email
+
 ### Requirement: Group admin role grants nothing in Keycloak
 The `keyconnect-group-admin` role SHALL be a KeyConnect record (membership) and SHALL grant no Keycloak rights. Group
 admin writes SHALL change only KeyConnect records, after keyconnect-api has checked the group admin's scope.

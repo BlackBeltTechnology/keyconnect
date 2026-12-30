@@ -6,7 +6,7 @@ import time
 import pytest
 from keyconnect_api.db import models
 from keyconnect_api.routes.plugin import people as people_mod
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 
 @pytest.fixture
@@ -107,6 +107,18 @@ async def test_people_lists_members_only(db, boss, pl):
     assert k["roles"] == ["group-admin"] and by["u-boss"]["roles"] == ["admin"] and k["status"] == "active"
     assert by["u-bob"]["keys"] == 1 and by["u-bob"]["accounts"] == 1
     assert by["u-bob"]["email"] == "u-bob@example.com"
+
+
+async def test_admin_without_a_group_is_listed_and_picks_one(db, boss):
+    """The first admin of a seeded server: groups exist, nobody is in one. They see themselves and choose."""
+    async with db() as s:
+        await s.execute(delete(models.Membership))
+        await s.commit()
+    (me,) = (await boss.get("/people")).json()
+    assert (me["id"], me["home"], me["roles"]) == ("u-boss", None, ["admin"])
+    assert (await boss.send("PUT", "/people/u-boss/home", {"group_id": "g-data"})).status_code == 200
+    (me,) = (await boss.get("/people")).json()
+    assert me["home"] == {"id": "g-data", "name": "data"}
 
 
 async def test_person_drawer_details(db, boss, pl):
@@ -230,6 +242,8 @@ async def test_temporary_password_for_a_member_not_an_admin(db, boss, kc, mail):
     assert r.json()["error"]["message"] == "An admin's password is reset on the server (see the deploy guide)"
     r = await boss.send("POST", "/people/u-bob/temporary-password")
     assert r.status_code == 200 and kc.reset == [("u-bob", r.json()["temporary_password"])]
+    allowed = {p["id"]: p["can_reset_sign_in"] for p in (await boss.get("/people")).json()}
+    assert allowed["u-ana"] is False and allowed["u-bob"] is True  # the page hides what would be refused
     assert mail.sent[-1][1] == "An admin set a new password for your KeyConnect account"
     assert len(await audit_rows(db, "user.temporary_password")) == 1
 

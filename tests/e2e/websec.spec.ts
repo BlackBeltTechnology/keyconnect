@@ -33,11 +33,11 @@ async function newUser(): Promise<User> {
   });
   const h = { Authorization: `Bearer ${(await tok.json()).access_token}`, "Content-Type": "application/json" };
   const base = `${KC}/admin/realms/${REALM}`;
-  const user = { username: `wsl3-${randomBytes(4).toString("hex")}`, password: randomBytes(12).toString("hex") };
+  const user = { username: `wsl3-${randomBytes(4).toString("hex")}@test.invalid`, password: randomBytes(12).toString("hex") };
   const made = await fetch(`${base}/users`, {
     method: "POST",
     headers: h,
-    body: JSON.stringify({ username: user.username, email: `${user.username}@test.invalid`, firstName: "Ws", lastName: "Lthree", enabled: true, emailVerified: true, credentials: [{ type: "password", value: user.password, temporary: false }] }),
+    body: JSON.stringify({ username: user.username, email: user.username, firstName: "Ws", lastName: "Lthree", enabled: true, emailVerified: true, credentials: [{ type: "password", value: user.password, temporary: false }] }),
   });
   expect(made.status).toBe(201);
   const uid = made.headers.get("location")!.split("/").pop();

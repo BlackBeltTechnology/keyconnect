@@ -23,7 +23,7 @@ const otpCredential = (secret: string, label: string) => ({
 });
 test.setTimeout(180_000); // many pages per test, each with axe
 
-const user = (base: string, info: TestInfo) => `${base}-${info.project.name}`;
+const user = (base: string, info: TestInfo) => `${base}-${info.project.name}@example.com`;
 
 async function setRequirement(api: Api, flow: string, provider: string, requirement: string) {
   const execs = await (await api("GET", `/${REALM}/authentication/flows/${encodeURIComponent(flow)}/executions`)).json();

@@ -44,13 +44,13 @@ def _audits(uids: list[str], pid: str) -> dict:
 @pytest.fixture
 def priya(admin, group, fo):
     """A second person in Ben's group (same steps as websec's `user` fixture)."""
-    name, password = f"ws-{uuid.uuid4().hex[:6]}", uuid.uuid4().hex
+    name, password = f"ws-{uuid.uuid4().hex[:6]}@test.invalid", uuid.uuid4().hex
     r = admin.post(
         "/users",
         json={
             "username": name,
             "enabled": True,
-            "email": f"{name}@test.invalid",
+            "email": name,
             "emailVerified": True,
             "firstName": "Priya",
             "lastName": "Accounts",
