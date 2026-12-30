@@ -16,7 +16,7 @@ Tests first in every group: seen red, then green. Tests of `test-plan.md` are fo
 ## 2. Usage of Z.ai, Kimi and Gemini
 
 - [ ] 2.1 Definitions: request form, auth scheme, three body formats, Gemini's project (D1). Verify: test-plan 1 to 3.
-- [ ] 2.1a Stable reset, learned rate, vanished windows (D1a to D1c). Verify: test-plan 4 to 7.
+- [ ] 2.1a Readings divided among lanes, moving resets, vanished windows (D1a to D1c). Verify: test-plan 4 to 7, 6a.
 - [ ] 2.2 First reading at connect, token refreshed first, `shared_all` waited for and announced (D2). Verify: 8 to 11.
 - [ ] 2.3 The fake provider can have no usage endpoint, and each new form. Verify: test-plan 8 red on 0.5.1.
 - [ ] 2.4 A test that every subscription definition has a usage reading. Verify: test-plan 12.
@@ -36,5 +36,5 @@ Tests first in every group: seen red, then green. Tests of `test-plan.md` are fo
 
 - [ ] 5.1 Remove `.github/renovate.json`; README, PROJECT.md, docs, `docs/architecture.md` section 5; release steps name the
   LiteLLM pin (`docs-sync`). Verify: docs tests, `ops/docs-impact.py`.
-- [ ] 5.2 Upgrade from 0.5.1 and roll back on a real install. Verify: test-plan 27; `.github/rollback-floor` set to match.
+- [ ] 5.2 Upgrade from 0.5.1 and roll back on a real install. Verify: test-plan 27; `.github/rollback-floor` is 0.5.2, `docs/deploy.md` says so.
 - [ ] 5.3 `code-review` and `code-quality`, dry run green, list of known bugs shown to the user before the tag.

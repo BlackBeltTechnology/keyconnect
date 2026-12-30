@@ -1,15 +1,19 @@
 ## ADDED Requirements
 
 ### Requirement: Limits hold on readings without headers
-For an account whose usage comes only from the usage endpoint, group caps, gifts and spare limits SHALL bind as for accounts with header readings: the reset time of a window SHALL NOT move while it lies ahead and the usage has not dropped, a request SHALL be attributed by its size from the tokens observed between two readings, and a window the provider no longer reports SHALL be removed.
+For an account whose usage comes only from the usage endpoint, group caps, gifts and spare limits SHALL bind as for accounts with header readings: a finished request SHALL count at once by estimate, each reading SHALL replace the estimates by dividing the measured increase among groups and people by their weighted tokens, a changed reset time without a drop in usage SHALL keep what was attributed, and a window SHALL be removed once a fully readable answer no longer lists it.
 
 #### Scenario: Cap over several readings
 - **WHEN** Z.ai sends no reset time, group "data" has a 10% cap and has used 10% over three readings
 - **THEN** the group's next request is not served by the account
 
 #### Scenario: Large request
-- **WHEN** the readings show 20,000 weighted tokens per percent and a member sends a request of 100,000 weighted tokens
-- **THEN** 5% of the window is attributed to the member's group, not 0.5%
+- **WHEN** a plan was just connected at 0%, group "data" sent 90,000 and group "web" 10,000 weighted tokens, and the next reading shows 20%
+- **THEN** 18% is attributed to "data" and 2% to "web"
+
+#### Scenario: Owner's limit between two readings
+- **WHEN** Ben shares his Kimi plan up to 50%, the last reading says 49% and a request estimated at 2% has finished since
+- **THEN** others are not served by it before the next reading
 
 #### Scenario: Weekly limit gone
 - **WHEN** a plan change makes Z.ai stop reporting the weekly limit

@@ -32,29 +32,31 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
   the plugin; without a project there is no reading. Sources: Z.ai's ZCode docs, the Kimi and Gemini command line tools.
   Kimi and Gemini are built from those and recorded bodies, not from a live account; the release notes say so.
   Rejected: serving owner-less accounts with unknown usage. It would switch off the per-group caps an admin set.
-- **D1a One window, one bucket.** Group and gift usage is counted per window and reset time (`kc:attr:<a>:<w>:<reset>`,
-  `ledger/keys.py:231`), so a reset time that moves with each reading would restart every cap at 0. For these three, the
-  stored reset stays while it lies ahead and the used percent has not dropped; else the provider's reset, or now plus
-  the length when it sends none.
-- **D1b Real cost per request.** Tokens per percent is learned from response headers only (`kc_observe_window.lua`), and
-  these three send none: every request would count as 0.5%, however large. Settling adds the request's weighted tokens
-  to `tokens_since` for accounts without quota headers, and a usage reading computes the rate from it as a header does.
-  Use outside KeyConnect makes the rate stricter, never looser.
-- **D1c Windows that disappear.** Stored windows are only added today and one stale window closes the account. A readable
-  answer removes the windows it no longer lists.
+- **D1a Readings decide what each group used.** These three send no quota headers. Between two readings a finished request
+  counts by estimate: its weighted tokens over the last tokens-per-percent, 0.5% before one is known, and the estimate
+  also raises the window's used percent, so the owner's limit sees it at once. The weighted tokens are kept per lane.
+  The next reading replaces the estimates: the measured increase is divided among the lanes by their share of the
+  tokens, and gives the new tokens-per-percent. Use outside KeyConnect is charged to the lanes, so limits get stricter.
+  A reading below the last reading (not below an estimate) is a reset: every lane starts at 0 and the whole new percent
+  is divided. Accounts with quota headers keep today's rule.
+- **D1b Moving reset times.** Lane usage is stored under the window's reset time (`ledger/keys.py:231`). The stored reset
+  stays while it lies ahead and nothing dropped. When it passes without a drop, the new reset takes over and lane usage
+  is carried along, so a cap never starts anew in mid-window.
+- **D1c Windows that disappear.** A parser returns the windows it read and those it saw but could not read. A window is
+  removed only when a reading without unreadable rows no longer lists it.
 - **D2 First reading at connect, and with a valid token.** After the connect is committed, in both connect paths, one
-  reading runs through `_claim` (so the runner does not repeat it), at most 10 s; a failure does not undo the connect.
+  reading runs outside every lock and transaction through `_claim` (so the runner does not repeat it), at most 10 s; a failure does not undo the connect.
   `_pollable` and `usage_flips` treat `shared_all` like shared, and no snapshot as unknown. An expired token is refreshed
   before the reading, and a refresh on an account with unknown usage is followed by a reading: Kimi and Gemini have no
   keep-alive, so a shared plan would otherwise stay closed after a quiet night.
 - **D3 Two Z.ai entries.** The generated provider is skipped today because the hand-written plan claims it (`generated.py`
-  `_taken`). A hand-written plan no longer claims; the generated one becomes `zai_api`, "Z.ai API", as Gemini API stands
-  next to Gemini. Its family is `zai_api` too, so a conversation never moves between the two: the plan speaks
+  `_taken`). A hand-written plan no longer claims. A generated id equal to a hand-written id or family gets `_api`, so it
+  becomes `zai_api`, "Z.ai API", as Gemini API stands next to Gemini. Its family is `zai_api` too, so a conversation never moves between the two: the plan speaks
   Anthropic's format, the API its own, and thinking would not survive. The plan is renamed "Z.ai GLM Coding Plan".
   The plan entry asks the usage endpoint first. Only an answer that names the missing "coding plan" (Z.ai: code 500 in
   the body) refuses with the pointer; anything else goes on to the normal key check, so a mistyped key keeps its message.
-  The same call is the first reading. Connected accounts keep working for their owner. The same key can't be connected
-  twice, so the release notes say: disconnect it, then connect it as Z.ai API.
+  The same call is the first reading. Connected accounts keep working for their owner. The same key may
+  be connected in both entries; the release notes tell people with a pay-per-use key to add it as Z.ai API.
 - **D4 No credit.** Ordinary rate limits also speak of quota and billing (Google, Groq), and a busy provider must still
   connect. So: a 402; a 429 only with the code `insufficient_quota` or Z.ai's 1113; another 4xx whose text says
   "credit balance is too low", "insufficient balance", "insufficient funds" or "insufficient credits". Checked before
@@ -64,7 +66,8 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
   message. Retry-After is today's earliest opening (`decision.refusal.retry_after_s`); an overload without a cooldown
   keeps the provider's own value or has none. Order as today: a 401, then a refusal of the model, then this. The message
   may come from someone else's account: scrubbing learns the account's own key, `gsk_`, `xai-`, Z.ai keys, organisation
-  ids and email addresses, and applies to the refusal of a model too.
+  ids and email addresses, and applies to the refusal of a model too. LiteLLM retries once and does not ask the
+  strategy again when that fails, so the same scrubbing also runs in `async_post_call_failure_hook` and on stream errors.
 - **D6 Install check.** `installed()` is `router._core._custom_strategy is self.strategy`, checked again right after
   installing. That is per router object, so the old check of the router's identity goes. Still 503 when it is not ours. The touchpoint test reads the instance, not the class.
 - **D7 Thinking guard.** Take and pass on every further argument (`caller_messages` decides other retries), and use
@@ -76,14 +79,15 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
   narration). Turns with tool calls keep everything. 1.117.0rc1 is the same. Blocks with text between them are now kept
   in place, which 1.109.1 did not do.
   Decision: a second guard on `text_split_at_thinking_blocks` in that module: several unmarked blocks on replay count as
-  placed. Tried: every form keeps its blocks. The mark itself (`text_offset`) set by us does not help. A test names the
+  placed, when all after the first are narration or the request has no server-side tool. With one (web search) a hidden
+  step may lie between them, and Claude would refuse them side by side; there LiteLLM's rule stays. The module calls the
+  function twice: only the replay call, which passes a tuple, is changed. Tried: every form keeps its blocks. The mark itself (`text_offset`) set by us does not help. A test names the
   LiteLLM function, so an update that moves it stops the release.
 - **D9 New LiteLLM surface.** Each of the 89 new write routes gets a class in `litellm-write-routes.json`; anything that
   could write what KeyConnect owns is refused. The new workspaces (customer portal, conversations, lens) stay as
   LiteLLM ships them if they need no KeyConnect data, else they are switched off by LiteLLM's setting.
 - **D10 Non-root.** The image builds as root and ends as `nonroot`. `model-map-init` gets `user: "0:0"`: it writes
-  into the existing root-owned volume and LiteLLM never mounts it for writing. Works for installed servers and for
-  going back to 0.5.1.
+  into the existing root-owned volume and LiteLLM never mounts it for writing. Works for installed servers.
 - **D11 LiteLLM updates by hand.** Preparing a release sets the newest `main-stable` digest and the same version in
   `server/plugin/pyproject.toml`; a test already fails when they differ. Renovate's file goes.
 - **D12 Not offered:** fal_ai, gdc, gradient_ai, microsoft_365_copilot, predibase, sagemaker, sagemaker_nova,
@@ -93,8 +97,9 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
 
 ## Risks
 
-- LiteLLM's database migration from 1.109.1 to 1.116.0 may not be readable by the old version. The upgrade and rollback
-  tests decide whether `.github/rollback-floor` is raised for 0.5.2.
+- **No rollback below 0.5.2.** 0.5.1 refuses definition fields it does not know (`definitions.py:31`), and LiteLLM migrates
+  its database. `.github/rollback-floor` becomes 0.5.2; going back means restoring the backup the upgrade takes, as
+  documented for 0.5.0.
 - An endpoint may change without notice. Then the plan is closed to others again, as today, and a warning is logged.
 - `Router._core` stays private. The per-request check fails closed.
 
@@ -103,6 +108,9 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
 keyconnect-api routes, `/v1` over the full stack with the fake provider, the built LiteLLM image, `deploy.sh`.
 
 ## Review
+
+Cycle 2: @validate (11 findings), all taken: D1a to D1c rewritten, rollback floor, server-side tools in D8, scrubbing after
+LiteLLM's own retry in D5, the id rule in D3.
 
 Cycle 1: @validate (18 findings) and @propose-review-2 (12). All verified ones taken; D1a to D1c, the family of D3, the
 exact codes of D4 and the scrubbing of D5 come from them. D8's first explanation (LiteLLM pull request 55327) was wrong

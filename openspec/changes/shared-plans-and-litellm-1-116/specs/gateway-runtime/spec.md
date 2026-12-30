@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Every thinking block of an earlier answer goes back
-A replayed answer SHALL reach the provider with every thinking block it was written with, in the same order and place, also when several blocks stand directly next to each other. It SHALL hold for plain text answers and for answers with tool calls.
+A replayed answer SHALL reach the provider with every thinking block it was written with, in the same order and place, also when several blocks stand directly next to each other. It SHALL hold for plain text answers and for answers with the client's own tool calls. In a request with the provider's server-side tools, adjacent blocks MAY follow LiteLLM's rule, because the provider refuses blocks whose hidden step is missing.
 
 #### Scenario: Thinking followed by narration
 - **WHEN** Claude answers with a thinking block, a narration block and a text, and the client replays the answer over Responses in the next turn

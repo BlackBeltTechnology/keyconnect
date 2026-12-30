@@ -16,15 +16,15 @@ The live conformance suite SHALL use dedicated low-tier subscription test accoun
 - **THEN** the next release notes name the failing provider
 
 ### Requirement: LiteLLM runs without root
-The LiteLLM service SHALL run as a user without root rights. A server installed with an earlier release SHALL upgrade to it and roll back from it with the documented commands, without a manual change to its volumes.
+The LiteLLM service SHALL run as a user without root rights. A server installed with an earlier release SHALL upgrade to it with the documented commands, without a manual change to its volumes.
 
 #### Scenario: Upgrade from 0.5.1
 - **WHEN** an operator upgrades a 0.5.1 server whose `model-map` volume belongs to root
 - **THEN** every service starts, `verify` passes, and accounts, keys and model settings are unchanged
 
 #### Scenario: Roll back
-- **WHEN** the operator goes back to 0.5.1 after the upgrade
-- **THEN** the server runs again, or `deploy.sh` refuses before changing anything because the release raised the minimum rollback version
+- **WHEN** the operator tries to go back to 0.5.1 after the upgrade without restoring the backup
+- **THEN** keyconnect-api 0.5.1 is not a supported target (minimum rollback version 0.5.2), and restoring the backup the upgrade took brings 0.5.1 back with its data
 
 ## MODIFIED Requirements
 
