@@ -52,7 +52,7 @@ export function Caps({ account: a }) {
       </div>
       <Table caption="Group caps" rows={GROUPS} columns={[
         { label: "Group", value: (g) => g.name, render: (g) => g.name },
-        { label: "Cap a week", width: "tw:sm:w-1/2", render: ({ name: g }) => (
+        { label: "Cap a week", width: "tw:sm:w-2/5", render: ({ name: g }) => (
           <div className="tw:flex tw:flex-col tw:gap-1">
             <span className="tw:flex tw:items-center tw:gap-2 tw:whitespace-nowrap">
               <Input id={`cap-${g}`} inputMode="decimal" className="tnum tw:w-20" value={values[g]} onChange={(e) => edit(g, e.target.value)} aria-label={`${g}'s weekly cap, percent of the ${what}`} aria-invalid={errors[g] ? true : undefined} aria-describedby={errors[g] ? `cap-${g}-err` : undefined} />

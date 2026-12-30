@@ -185,9 +185,9 @@ To serve a new conversation, KeyConnect tries these sources in turn:
 2. Gifts they received.
 3. Your group's spare tokens, in the order you set here.
 
-![The spare order: two sort keys on the left, the preview on the right](../assets/screens/group-order.png){ loading=lazy }
+![Sharing rules: the spare order on the left, Who answers on the right, and the limits below](../assets/screens/group-sharing.png){ loading=lazy }
 
-*The spare order with its preview.*
+*Sharing rules, with the preview of who answers.*
 
 #### The default order
 
@@ -279,44 +279,6 @@ With the default order, Bob's next conversation uses Derek's account. **Resets f
 
 To prefer the account with the most room, you move **Most room left** above **Resets first**. **Who answers** for Bob now puts Johnny's account first. Select **Save order** to keep it.
 
-## Default limit for new accounts
-
-The default limit is the starting value of "Don't let others go over \<limit\>" on new accounts in your group. Account owners can change theirs.
-
-1. Open **My group**, then **Sharing**.
-2. Under **Group rules**, find **Default limit for new accounts**.
-3. Choose a value.
-
-The list offers values from 10% up to your group's highest limit, in steps of 5%. KeyConnect applies the value at once to new accounts. It does not change existing accounts.
-
-## Sharing
-
-The **Sharing** page shows what owners share in your group. Owners decide their own accounts in the desktop app. You cannot edit anything here except the default limit.
-
-![The Sharing page: group rules with locked bounds, and the accounts table](../assets/screens/group-sharing.png){ loading=lazy }
-
-*The Sharing page. The bounds are read-only; your realm admin sets them.*
-
-Your realm admin sets these bounds. You can see them but not change them:
-
-| Bound | What it limits |
-|---|---|
-| **Highest limit** | The most an owner can let others use of an account. |
-| **Highest for Claude** | A lower highest limit for Claude accounts. Shows "same" when the group has none. |
-| **Biggest gift** | The largest share an owner can give in one gift. |
-| **Leftover margin** | Safety added to the owner's pace before leftovers are given away. |
-| **Ask expiry** | How many days an ask stays open. |
-| **Sort keys you may use** | The sort keys available for your spare order. |
-
-Below the rules, read-only tables list:
-
-- **Accounts**: name, plan, owner, status, the limit where others stop, and each window's use and reset. Credentials and provider emails are never shown.
-- **Gifts**: who gives whom how much, for example "Ben → Priya · 20% every week", and how much is used.
-- **Asks**: who asked whom, and the status.
-
-!!! note
-    You cannot change or stop a gift or an ask.
-
 ### Limits
 
 You set one limit. Your realm admin sets the others, and you can only read them.
@@ -338,10 +300,6 @@ The list goes from 10% up to your group's highest limit, in steps of 5%. The new
 | **Ask expiry** | How many days an ask stays open. |
 
 The page also lists the sort keys you may use.
-
-![The group's limits](../assets/screens/group-sharing.png){ loading=lazy }
-
-*Limits your realm admin sets are read-only.*
 
 ## Members' accounts, gifts and asks
 

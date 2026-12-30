@@ -25,8 +25,7 @@ The group's spare tokens are the accounts that other members share with the grou
 
 The default spare order is: the account whose window resets first, then the account with the most room left.
 
-!!! note "New in this release"
-    The spare order is a group setting that a group admin can change. A group admin can also choose other keys, such as plan type or provider. See [For group admins](../group-admins/index.md).
+A group admin can change this order, for example by plan type or provider. See [For group admins](../group-admins/index.md).
 
 The spare order only ranks accounts you may already use. It never gives you access to more.
 

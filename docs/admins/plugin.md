@@ -5,7 +5,7 @@ owns. Its menu is one short list: [Groups](#groups), [People](#people), [Account
 [Health](#health), [Audit log](#audit-log) and [Usage](#usage). API keys are on **People**. Moved and refused requests
 are on **Health**.
 
-!!! note "New in this release"
+!!! note "LiteLLM's own pages"
     The plugin is where you change KeyConnect data. LiteLLM's own Virtual Keys, Teams, Internal Users, Models, Access
     Groups and Budgets pages stay visible, but saving there is refused. See [LiteLLM and KeyConnect](litellm.md).
 

@@ -81,8 +81,8 @@ export function DataTable({ caption, columns, rows, sort, rowKey, onRow, rowLink
           const c = col.columnDef.meta, now = col.getIsSorted(), active = col.getIsFiltered();
           return (
             <th key={col.id} scope="col" className={cn(c.right && "r", c.width)} aria-sort={c.value ? (now ? (now === "asc" ? "ascending" : "descending") : "none") : undefined}>
-              {!c.value ? c.header : <span className={cn("tw:inline-flex tw:items-center tw:gap-1", c.right && "tw:flex-row-reverse")}>
-                <button type="button" onClick={col.getToggleSortingHandler()} className={cn(HEAD, "tw:group tw:min-h-6 tw:min-w-6 tw:gap-1 tw:p-0 tw:text-sm tw:font-medium", c.right && "tw:flex-row-reverse", now && "tw:text-foreground")}>{c.header}<Arrow now={now} /></button>
+              {!c.value ? c.header : <span className={cn("tw:inline-flex tw:max-w-full tw:items-center tw:gap-1", c.right && "tw:flex-row-reverse")}>
+                <button type="button" onClick={col.getToggleSortingHandler()} className={cn(HEAD, "tw:group tw:min-h-6 tw:min-w-6 tw:gap-1 tw:p-0 tw:whitespace-normal tw:text-start tw:text-sm tw:font-medium", c.right && "tw:flex-row-reverse", now && "tw:text-foreground")}>{c.header}<Arrow now={now} /></button>
                 {col.getCanFilter() && <Popover.Root><Popover.Trigger aria-label={`Filter by ${c.header}`} data-active={active || undefined} className={cn(HEAD, "tw:size-6 tw:shrink-0 tw:justify-center tw:p-0 tw:text-faint tw:hover:bg-raised tw:data-active:bg-primary-soft tw:data-active:text-primary tw:data-popup-open:bg-raised")}><Icon name="filter" className="tw:size-3.5" /></Popover.Trigger>
                   <Popup label={`Filter by ${c.header}`}><Title>{c.header}</Title><Filter column={col} rows={rows} />{active && <Clear onClick={() => col.setFilterValue(undefined)} />}</Popup></Popover.Root>}
               </span>}

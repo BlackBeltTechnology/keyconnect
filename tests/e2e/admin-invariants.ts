@@ -23,6 +23,9 @@ export async function invariants(page: Page, frame?: string) {
   expect(await target.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   // a phone zooms out to fit content that is too wide, and innerWidth grows with it: compare with the screen as well
   if (!frame) expect(await target.evaluate(() => document.documentElement.scrollWidth), "page wider than the screen").toBeLessThanOrEqual((page.viewportSize()?.width ?? Infinity) + 1);
+  const cut = await target.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-slot=data-table] th")].filter((h) => h.offsetWidth && getComputedStyle(h).visibility !== "hidden")
+    .filter((h) => [...h.querySelectorAll("button")].some((b) => { const r = b.getBoundingClientRect(), c = h.getBoundingClientRect(); return r.left < c.left - 1 || r.right > c.right + 1 || b.scrollWidth > b.clientWidth + 1; })).map((h) => h.innerText.trim()));
+  expect(cut, "table headings wider than their column").toEqual([]);
   const empty = await target.evaluate(() => [...document.querySelectorAll("[aria-expanded], [aria-selected], [aria-pressed]")]
     .filter((e) => ["aria-expanded", "aria-selected", "aria-pressed"].some((a) => e.hasAttribute(a) && !["true", "false"].includes(e.getAttribute(a)!)))
     .map((e) => e.outerHTML.slice(0, 80)));
