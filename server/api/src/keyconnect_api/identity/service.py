@@ -64,12 +64,16 @@ def set_end_sessions(hook: Hook) -> None:
     _state["end_sessions"] = hook
 
 
-async def start(interval_s: float = 300) -> None:
+async def start() -> None:
     sync = get()
     async with sync.sessions() as session:
         n = await mirror.rehydrate(sync.redis, session)
     log.info("membership mirror rehydrated: %d users", n)
-    _state["task"] = asyncio.create_task(sync.run_forever(interval_s), name="membership-reconcile")
+
+
+async def reconcile_start(interval_s: float = 300) -> None:
+    """After the settings file: a refused start (`seed.SeedError`) never logs an unrelated failed reconcile."""
+    _state["task"] = asyncio.create_task(get().run_forever(interval_s), name="membership-reconcile")
 
 
 async def stop() -> None:

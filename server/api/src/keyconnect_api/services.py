@@ -6,6 +6,7 @@ unset (unit tests, OpenAPI export).
 """
 
 import logging
+import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
@@ -46,6 +47,7 @@ def _register_all() -> None:
     from . import seed  # settings file of a new server: after the providers are known
 
     register("seed", seed.start, seed.stop)
+    register("reconcile", identity.reconcile_start, identity.stop)
     from .sharing import service as sharing  # WP-sharing
 
     register("sharing", sharing.start, sharing.stop)
@@ -76,16 +78,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if missing := settings.missing_addresses(s):
         raise settings.MissingSetting(f"required address not set: {', '.join(missing)}")
     _register_all()
+    from .seed import SeedError
+
     started: list[tuple[str, Hook]] = []
     try:
-        for name, start, stop in _registry:
-            await start()
-            started.append((name, stop))
-            log.info("service %s started", name)
-        yield
-    finally:
-        for name, stop in reversed(started):
-            try:
-                await stop()
-            except Exception:
-                log.exception("service %s did not stop cleanly", name)
+        try:
+            for name, start, stop in _registry:
+                await start()
+                started.append((name, stop))
+                log.info("service %s started", name)
+            yield
+        finally:
+            for name, stop in reversed(started):
+                try:
+                    await stop()
+                except Exception:
+                    log.exception("service %s did not stop cleanly", name)
+    except SeedError as e:  # the operator's mistake: the message is the last log line, not uvicorn's traceback
+        log.error("ERROR:    %s", e)  # uvicorn's format
+        os._exit(3)  # uvicorn's own code for a failed start

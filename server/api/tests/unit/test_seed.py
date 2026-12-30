@@ -150,3 +150,33 @@ async def test_only_a_server_with_the_settings_file_connects_its_providers(tmp_p
     await asyncio.sleep(0)
     await seed.stop()
     assert looped == ([tmp_path] if has_file else [])
+
+
+async def test_refused_start_ends_with_the_message(monkeypatch, caplog):
+    """The operator sees the mistake last: no traceback after it, and no reconcile runs before the file is read."""
+    from types import SimpleNamespace
+
+    from keyconnect_api import services
+
+    services._register_all()
+    names = [n for n, _, _ in services._registry]
+    assert names.index("seed") < names.index("reconcile")
+
+    async def ok() -> None: ...
+
+    async def refused() -> None:
+        raise seed.SeedError(Path("/etc/keyconnect/seed.yaml"), ["groups[0].name: missing"])
+
+    def leave(code: int) -> None:
+        raise SystemExit(code)
+
+    monkeypatch.setattr(services, "_registry", [("a", ok, ok), ("seed", refused, ok)])
+    monkeypatch.setattr(services, "_register_all", lambda: None)
+    monkeypatch.setattr(services.settings, "load", lambda: SimpleNamespace(database_url="x"))
+    monkeypatch.setattr(services.settings, "missing_addresses", lambda s: [])
+    monkeypatch.setattr(services.os, "_exit", leave)
+    with pytest.raises(SystemExit) as e:
+        async with services.lifespan(None):
+            pass
+    assert e.value.code == 3
+    assert caplog.records[-1].getMessage().endswith("groups[0].name: missing") and caplog.records[-1].exc_info is None
