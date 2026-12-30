@@ -124,7 +124,44 @@ sleep 1; shot second-start
 place "second start"
 ok "second start shows the panel, connected without a sign-in; the login item's start stays in the tray"
 
-# 6. "Open in app": the website is open for the same person, then for somebody without an account here.
+# 6. The panel's web process ends: the page is back by itself. Killed again and again it stays away until a person starts
+# the app again; that also brings back a stuck one.
+web() { pgrep -f '[W]ebKitWebProcess' || true; }
+new_web() { for _ in $(seq 100); do [ -n "$(web)" ] && [ "$(web)" != "$1" ] && return; sleep 0.1; done; fail "no new web process ($2)"; }
+if grep -q "^panel:" app.log; then grep "^panel:" app.log; fail "the panel was loaded again without a reason"; fi
+old=$(web); kill -9 $old; new_web "$old" "after one kill"
+ui wait 20 "Connected · ${host%:*}" || fail "the page did not come back after its web process was killed"
+for i in 2 3 4; do old=$(web); kill -9 $old; [ "$i" = 4 ] || new_web "$old" "kill $i"; done
+sleep 3
+[ -z "$(web)" ] || fail "loaded again without a limit"
+start
+ui wait 30 "Connected · ${host%:*}" || fail "starting the app again did not bring the panel back"
+sleep 1; shot web-process-back
+old=$(web); kill -STOP $old
+start; new_web "$old" "stuck"
+ui wait 30 "Connected · ${host%:*}" || fail "a stuck web process kept the panel"
+[ "$(grep -c "^panel: its web process ended" app.log)" = 4 ] && [ "$(grep -c "^panel: it does not answer" app.log)" = 2 ] || fail "log lines"
+grep "^panel:" app.log
+ok "the panel survives its web process: 3 reloads by itself, then on the next start; also when stuck"
+
+# 7. The keychain is locked at start, a sign-in waits in the browser, the keychain is opened: the account is back.
+pkill -f '[k]eyconnect-desktop'; sleep 2
+secrets=/org/freedesktop/secrets
+gdbus call --session --dest org.freedesktop.secrets --object-path $secrets --method org.freedesktop.Secret.Service.Lock "['$secrets/collection/login']" > /dev/null
+start
+ui wait 40 "Dismiss" || fail "no notice about the locked keychain"
+ui click "Ana Lima ${host%:*}" || fail "no row for the account"
+sleep 4; start  # the panel gave way to the browser: a person opens it again
+ui wait 20 "Finish in your browser" || fail "no sign-in waiting"
+printf 'kc-test' | gnome-keyring-daemon --replace --unlock --components=secrets --daemonize > /dev/null 2>&1
+ui wait 100 "Connected · ${host%:*}" || fail "the account did not come back after the keychain was opened"
+sleep 1; shot keychain-opened
+ok "the keychain was opened: connected again without Cancel or a restart"
+pkill -f '[k]eyconnect-desktop'; sleep 2
+start
+ui wait 40 "Connected · ${host%:*}" || fail "start after the keychain"
+
+# 8. "Open in app": the website is open for the same person, then for somebody without an account here.
 user=$(grep -o '"user_id": *"[^"]*"' "$settings" | head -1 | cut -d'"' -f4)
 code=$(printf '%s|%s' "$ORIGIN" "$user" | sha256sum | cut -c1-12)
 xdg-open "keyconnect://open?server=$ORIGIN&who=$code"; sleep 3

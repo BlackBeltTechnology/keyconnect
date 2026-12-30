@@ -668,9 +668,11 @@ async function load() {
 async function applyStatus(s) {
   const was = state.status;
   state.status = s;
+  if (was?.signed_in && !s.signed_in) { state.signin = "idle"; state.signinAccount = null; } // nobody waits for an older sign-in
   if (s.signin_link && s.signin_link !== was?.signin_link && state.sheet?.type !== "finish") state.sheet = null;
-  // The stored session came back after start (desktop-keep-login): leave the Sign in step it was waiting on.
-  const resumed = !s.setup && s.signed_in && !was?.signed_in && state.screen === "setup" && state.signin !== "waiting";
+  // The stored session came back after start (desktop-keep-login): leave the Sign in step it was waiting on, also while
+  // a sign-in waits in the browser (the keychain was opened meanwhile).
+  const resumed = !s.setup && s.signed_in && !was?.signed_in && state.screen === "setup";
   if (s.setup && state.screen !== "setup") { state.screen = "setup"; state.step = s.pending_link || !s.server ? 0 : was ? 1 : 0; }
   else if (resumed) { state.screen = "accounts"; state.step = 0; render(); return load(); }
   render();
@@ -753,7 +755,7 @@ const actions = {
     n = +n; state.setupError = "";
     if (state.step === 0 && n === 1) {
       const address = document.getElementById("server-addr")?.value || "";
-      try { await call("check_server", { address }); } catch (e) { state.setupError = String(e?.message || e); return; }
+      try { await call("check_server", { address }); } catch (e) { state.setupError = String(e?.message || e); focusSearch("server-addr"); return; }
     }
     state.step = n;
   },
@@ -769,7 +771,7 @@ const actions = {
       state.screen = "accounts"; state.step = 0; await load();
       if (first) return `Setup done. KeyConnect is in the ${doc.dataset.look === "mac" ? "menu bar" : "system tray"}.`;
     }
-    catch (e) { if (state.signin === "waiting") { state.signin = "idle"; state.signinAccount = null; state.setupError = String(e?.message || e); } }
+    catch (e) { if (state.signin === "waiting") { state.signin = "idle"; state.signinAccount = null; if (state.screen === "setup") state.setupError = String(e?.message || e); } }
   },
   "signin-first": () => actions.signin({ address: suggested() }),
   "other-first": () => { state.setupError = ""; state.addr = ""; focusSearch("server-addr"); },
@@ -962,10 +964,11 @@ async function saveDevice(el) {
   state.status = { ...s, device_label: v.trim() ? v : "" };
   flash("device");
 }
-// Text fields: Enter saves (leaves the field), leaving the rename box saves it.
+// Text fields: Enter saves (leaves the field), leaving the rename box saves it; in a server address it continues.
 document.addEventListener("keydown", (e) => {
   const el = e.target;
   if (e.key === "Enter" && (el.dataset?.bind === "fee" || el.id === "device-label")) { e.preventDefault(); el.blur(); }
+  if (e.key === "Enter" && ["addr", "add-addr", "signin-addr"].includes(el.dataset?.bind)) { e.preventDefault(); document.querySelector(".setup .actions .primary")?.click(); }
 });
 document.addEventListener("focusout", async (e) => {
   const r = state.rename;

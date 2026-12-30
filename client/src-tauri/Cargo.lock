@@ -2424,6 +2424,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "webkit2gtk",
+ "webview2-com",
  "whoami",
  "window-vibrancy",
  "windows-sys 0.60.2",

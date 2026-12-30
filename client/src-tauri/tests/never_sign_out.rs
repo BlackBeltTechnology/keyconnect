@@ -257,3 +257,14 @@ fn start_retry_backs_off_to_five_minutes() {
     let s: Vec<u64> = (0..9).map(|n| retry_delay(n).as_secs()).collect();
     assert_eq!(s, [5, 10, 20, 40, 80, 160, 300, 300, 300]);
 }
+
+// easy-first-sign-in D12: a panel that keeps losing its web process is not reloaded for ever; a later loss is.
+#[test]
+fn the_panel_reloads_three_times_a_minute_at_most() {
+    use keyconnect_desktop::keepalive::may_reload;
+    let (t0, mut past) = (std::time::Instant::now(), Vec::new());
+    let mut at = |s: u64| may_reload(&mut past, t0 + std::time::Duration::from_secs(s));
+    assert_eq!([at(0), at(1), at(2), at(3)], [true, true, true, false]);
+    assert!(!at(59));
+    assert!(at(61));
+}
