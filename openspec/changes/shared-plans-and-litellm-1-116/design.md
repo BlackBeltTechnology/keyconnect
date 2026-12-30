@@ -37,8 +37,9 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
   also raises the window's used percent, so the owner's limit sees it at once. The weighted tokens are kept per lane.
   The next reading replaces the estimates: the measured increase is divided among the lanes by their share of the
   tokens, and gives the new tokens-per-percent. Use outside KeyConnect is charged to the lanes, so limits get stricter.
-  A reading below the last reading (not below an estimate) is a reset: every lane starts at 0 and the whole new percent
-  is divided. Accounts with quota headers keep today's rule.
+  A reading below half of the last reading (not of an estimate), or any drop once the known reset time has passed, is a
+  reset: every lane starts at 0 and the whole new percent is divided. A smaller drop is the provider correcting itself.
+  Accounts with quota headers keep today's rule.
   Details: requests settled after the provider was asked are not in its answer, so they keep their estimate until the
   next reading. Z.ai counts in whole percents: tokens of a reading without an increase wait for the next one. A rate no
   request used between two readings is forgotten (back to 0.5%): a tiny request next to use outside KeyConnect measures

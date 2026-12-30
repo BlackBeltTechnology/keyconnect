@@ -194,6 +194,27 @@ async def test_a_drop_below_the_last_reading_is_a_reset(world, reset):
     assert await world.rate() == pytest.approx(100 / 30)  # the tokens before the reset say nothing about the rate
 
 
+async def test_a_small_drop_before_the_reset_keeps_every_lane(world):
+    """The provider corrected itself: a cap must not start anew."""
+    await world.read(0, T0)
+    await world.settle(DATA, 300, T0 + 1)
+    await world.settle(WEB, 100, T0 + 2)
+    await world.read(40, T0 + 3)
+    await world.read(38, T0 + 4)
+    assert await world.lanes() == {DATA: 28.5, WEB: 9.5} and await world.used() == 38
+    await world.settle(WEB, 100, T0 + 5)
+    await world.read(41, T0 + 6)
+    assert await world.lanes() == {DATA: 28.5, WEB: 12.5}
+
+
+async def test_any_drop_after_the_reset_time_is_a_reset(world):
+    await world.read(10, T0, reset=T0 + H)
+    await world.settle(DATA, 100, T0 + 1)
+    await world.read(40, T0 + 2, reset=T0 + H)
+    await world.read(39, T0 + H + 1, reset=T0 + 6 * H)
+    assert await world.lanes() == {}
+
+
 async def test_below_an_estimate_only_is_no_reset(world):
     await world.read(10, T0)
     await world.settle(DATA, 100, T0 + 1)

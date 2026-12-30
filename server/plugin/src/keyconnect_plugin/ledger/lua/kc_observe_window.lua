@@ -7,8 +7,8 @@
 -- accumulating; a negative delta (window reset) keeps the rate and restarts the count.
 -- Endpoint reading of an account without quota headers (D1a, D1b): the requests settled before it was asked leave
 -- `pending_use` with their estimates, and the measured increase is divided among their lanes by tokens and sets the
--- rate. Without an increase their tokens wait for the next one. Requests settled since keep their estimate. Below the
--- last reading = a reset: the lanes start at 0 and the new percent is divided. The stored reset time stays while it
+-- rate. Without an increase their tokens wait for the next one. Requests settled since keep their estimate. Far below the
+-- last reading, or below it after the reset time = a reset: the lanes start at 0 and the new percent is divided. The stored reset time stays while it
 -- lies ahead and nothing dropped; the lanes' use moves along when it changes. A rate that no request used since the
 -- last reading is forgotten: one that closes the plan to everybody could never be measured again.
 local win, used, reset, source = ARGV[1], tonumber(ARGV[2]), ARGV[3], ARGV[4]
@@ -24,7 +24,8 @@ if source == "endpoint" and kc_by_readings(ARGV[8]) then
     return 0
   end
   local last = tonumber(h[1] or h[2] or used)
-  local dropped = used < last - 1e-9
+  -- a small drop before the known reset is the provider correcting itself, not a new window
+  local dropped = used < last - 1e-9 and (used < last / 2 or tonumber(h[3] or "0") <= observed)
   local kept = h[3]
   if not kept or dropped or tonumber(kept) <= observed then
     kept = reset
@@ -74,7 +75,8 @@ if source == "endpoint" and kc_by_readings(ARGV[8]) then
     end
     redis.call("DEL", prefix .. h[3])
   end
-  local scale = lanes_sum > last and last / lanes_sum or 1
+  local most = math.min(last, used)
+  local scale = not dropped and lanes_sum > most and most / lanes_sum or 1
   local gain = dropped and used or math.max(0, used - last)
   local target = prefix .. kept
   redis.call("DEL", target)
