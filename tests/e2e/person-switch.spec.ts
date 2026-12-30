@@ -70,6 +70,7 @@ test.describe.serial("one browser, two people", () => {
     await shot(page, "2-website-after");
     // not Nora's website: a sign-in page that names her and offers another account
     await expect(page.locator("#kc-attempted-username")).toContainText(nora.username);
+    await expect(page.getByRole("alert")).toHaveText("Enter your password to continue, or use a different account.");
     await expectAccessible(page);
     expect(await me(page)).not.toBe(nora.name);
     await page.locator("#reset-login").click();

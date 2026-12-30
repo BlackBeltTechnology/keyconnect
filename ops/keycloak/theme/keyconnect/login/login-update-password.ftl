@@ -4,9 +4,9 @@
   <#if section = "header">${msg("updatePasswordTitle")}
   <#elseif section = "subtitle"><p class="muted">${msg("keyconnectUpdatePasswordHint")}</p>
   <#elseif section = "form">
-    <form id="kc-passwd-update-form" class="stack-lg" action="${url.loginAction}" method="post">
+    <form id="kc-passwd-update-form" class="stack-lg" action="${url.loginAction}" method="post" novalidate>
       <div class="stack">
-        <@layout.passwordField id="password-new" label=msg("passwordNew") autocomplete="new-password" autofocus=true error="password"/>
+        <@layout.passwordField id="password-new" label=msg("passwordNew") autocomplete="new-password" autofocus=true error="password" hint=msg("keyconnectNewPasswordRules")/>
         <@layout.passwordField id="password-confirm" label=msg("passwordConfirm") autocomplete="new-password"/>
         <@layout.logoutOtherSessions/>
       </div>
