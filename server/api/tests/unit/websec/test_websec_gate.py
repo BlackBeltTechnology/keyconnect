@@ -191,7 +191,7 @@ async def test_main_host_is_never_admitted(client):
 
 
 # change group-admins-and-admin-plugin (design D10/D11): KeyConnect-owned LiteLLM writes are refused at the gate,
-# whatever edge calls it (bundled Caddy, nginx, Traefik). Paths from LiteLLM 1.109.1's OpenAPI.
+# whatever edge calls it (bundled Caddy, nginx, Traefik). Paths from LiteLLM 1.116.0's OpenAPI.
 REFUSED_WRITES = [
     ("POST", "/key/generate"),
     ("POST", "/key/update"),

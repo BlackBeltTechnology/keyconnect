@@ -1,6 +1,6 @@
 services:
   model-map-init:
-    # the volume belongs to root (also on servers installed before the image ran without root); LiteLLM never mounts it
+    # the volume belongs to root; LiteLLM itself never mounts it
     user: "0:0"
     image: ${KEYCONNECT_REGISTRY:?}/keyconnect-litellm:${KEYCONNECT_IMAGE_TAG:-${KEYCONNECT_VERSION:?}}
     entrypoint: ["/app/.venv/bin/python", "-m", "keyconnect_plugin.servedmap", "/model-map"]

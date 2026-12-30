@@ -21,7 +21,7 @@ A Responses request that names a `previous_response_id` whose earlier turns can'
 ## MODIFIED Requirements
 
 ### Requirement: Unmodified LiteLLM image
-The gateway image SHALL be built `FROM` the official LiteLLM image pinned by digest, adding only the keyconnect-plugin package and configuration. It SHALL run as a user without root rights. It MUST NOT contain a fork or a source patch. KeyConnect MUST NOT import or enable `litellm-enterprise` and MUST use no licensed LiteLLM feature; the official image may ship that package under its own licence, and its licence review is an open question.
+The gateway image SHALL be built `FROM` the official LiteLLM image pinned by digest, adding only the keyconnect-plugin package and configuration. It MUST NOT contain a fork or a source patch. KeyConnect MUST NOT import or enable `litellm-enterprise` and MUST use no licensed LiteLLM feature; the official image may ship that package under its own licence, and its licence review is an open question.
 
 #### Scenario: Gateway image contents
 - **WHEN** the gateway image is built for a release

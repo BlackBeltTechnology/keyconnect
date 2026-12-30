@@ -76,8 +76,9 @@ def _in_python(rule: catalog.RouteRule) -> catalog.RouteRule:
 
 def note_request(data: dict[str, Any]) -> None:
     """Pre-call: does the request offer a tool the provider runs itself?"""
-    tools = data.get("tools")
-    kinds = [t.get("type", "function") for t in tools if isinstance(t, dict)] if isinstance(tools, list) else []
+    items = data["input"] if isinstance(data.get("input"), list) else []
+    lists = [data.get("tools"), *(i.get("tools") for i in items if isinstance(i, dict) and "tools" in i)]
+    kinds = [t.get("type", "function") for ts in lists if isinstance(ts, list) for t in ts if isinstance(t, dict)]
     _server_tools.set(any(k not in CLIENT_TOOLS for k in kinds))
 
 

@@ -101,7 +101,7 @@ def test_unknown_key_and_key_without_owner_are_401(client):
     ],
 )
 def test_deleted_blocked_or_expired_key_is_401(client, world, extra):
-    """LiteLLM 1.109.1 still answers `/key/info` for a deleted key, marked `status: deleted`."""
+    """LiteLLM still answers `/key/info` for a deleted key, marked `status: deleted`."""
     world.keys[key_hash(GOOD)].update(extra)
     assert client.get("/v1/models", headers=auth(GOOD)).status_code == 401
 

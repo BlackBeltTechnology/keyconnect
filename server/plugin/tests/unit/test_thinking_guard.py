@@ -194,3 +194,10 @@ async def test_a_refused_signature_is_never_sent_again_without_thinking(monkeypa
             api_key="k",
         )
     assert len(sent) == 1 and sent[0]["messages"][1]["content"][0] == think("a", SIG[:-4])
+
+
+def test_server_tools_sent_as_an_input_item_count():
+    thinking_guard.note_request({"input": [{"type": "additional_tools", "tools": [WEB]}]})
+    assert thinking_guard._server_tools.get()
+    thinking_guard.note_request({"input": [{"type": "additional_tools", "tools": [F]}], "tools": [F]})
+    assert not thinking_guard._server_tools.get()

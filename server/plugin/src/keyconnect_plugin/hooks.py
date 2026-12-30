@@ -129,6 +129,9 @@ def _key_of(deployment_id: Any) -> str:
     return ""
 
 
+CALL_ID = re.compile(r"[\w.:-]{1,256}", re.ASCII)
+
+
 def previous_deployments(request_kwargs: dict[str, Any]) -> set[str]:
     """Deployments that already failed this request (spike 2.2: LiteLLM re-invokes without excluding them)."""
     out = set(request_kwargs.get("_retry_skipped_deployment_ids") or ())
@@ -259,6 +262,9 @@ class KeyConnectHandler(CustomLogger):
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         self.ensure_installed()
         self._start_copy()
+        if not CALL_ID.fullmatch(str(data.get("litellm_call_id") or "-")):  # it is a part of ledger entries
+            msg = "x-litellm-call-id may hold letters, digits and . _ : - only, at most 256"
+            raise failure.refusal(400, "keyconnect_bad_request", msg)
         meta = getattr(user_api_key_dict, "metadata", None) or {}
         user_id = meta.get("kc_user") if isinstance(meta, dict) else None
         if not user_id:
@@ -750,6 +756,9 @@ class KeyConnectHandler(CustomLogger):
         self, request_data, original_exception, user_api_key_dict, traceback_str=None
     ):
         ctx = self.ctx.get(str((request_data or {}).get("litellm_call_id") or ""))
+        # the deployment hook cleaned a copy; LiteLLM answers with this one
+        choice = ctx.choice if ctx is not None else None
+        failure.scrub(original_exception, _key_of(choice.account.deployment_id) if choice is not None else "")
         if ctx is None or ctx.empty:
             return None
         f = failure.classify(original_exception)

@@ -390,6 +390,21 @@ async def test_used_up_credit_is_named_with_the_next_opening(gw):
     assert got is e and int(e.litellm_response_headers["retry-after"]) >= 1
 
 
+async def test_the_error_litellm_answers_with_is_cleaned_too(gw):
+    """LiteLLM hands the deployment hook a copy; the answer is built from the original."""
+    await call(gw)
+    e = litellm.InternalServerError(message="bad key gsk_" + "a1" * 20, llm_provider="groq", model="m")
+    await gw.h.async_post_call_failure_hook({"litellm_call_id": "req-1"}, e, None)
+    assert "gsk_" not in str(e) + e.message
+
+
+@pytest.mark.parametrize("cid", ["x|shared:other", "a@b", "a b", "x" * 257])
+async def test_a_call_id_that_could_name_another_lane_is_refused(gw, cid):
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_pre_call_hook(key(), None, request(cid), "aresponses")
+    assert ei.value.code == "400" and "x-litellm-call-id" in ei.value.message
+
+
 async def test_no_provider_asked_stays_no_room(gw):
     await gw.r.hset(keys.cooldown(account_id="A"), "until_ms", gw.seed_now + 1_200_000)
     with pytest.raises(Exception) as ei:

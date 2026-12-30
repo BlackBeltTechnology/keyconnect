@@ -61,9 +61,7 @@ SELF_HOSTED = frozenset(
     {
         "custom",
         "custom_openai",
-        "openai_like",
         "hosted_vllm",
-        "vllm",
         "lm_studio",
         "llamafile",
         "oobabooga",
@@ -78,11 +76,10 @@ SELF_HOSTED = frozenset(
         "databricks",
         "cloudflare",
         "heroku",
-        "predibase",
         "watsonx",
     }
 )
-ENDPOINT_MODEL = frozenset({"sagemaker", "sagemaker_chat", "sagemaker_nova"})
+ENDPOINT_MODEL = frozenset({"sagemaker_chat"})
 OPENAI_GENERIC = frozenset({"custom_openai"})  # OpenAI-compatible by definition
 KIND = {"password": "secret", "upload": "json", "select": "select"}
 

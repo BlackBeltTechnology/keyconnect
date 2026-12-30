@@ -84,7 +84,7 @@ export function story(opts: { empty?: boolean } = {}) {
       { id: 1, when: iso(30), who: "Ana Kovacs", actor: "u-ana", source: "web (group admin)", action: "group.rules", object: { type: "group", id: "g-platform" }, group: { id: "g-platform", name: "platform" }, outcome: "done", before: { spareOrder: [{ key: "headroom", dir: "desc" }] }, after: { spareOrder: DEFAULT_ORDER } }] as Json[],
     health: [
       { id: "redis", name: "Redis", status: "issue", reason: "not reachable since 10:42", code: "unreachable", latency_ms: null, last_success: iso(20), last_failure: iso(0), correlation_id: "c0ffee12", details: [] },
-      { id: "litellm", name: "LiteLLM", status: "healthy", reason: "Ready, version 1.109.1", code: "ok", latency_ms: 38, last_success: iso(0), last_failure: null, correlation_id: null, details: [] },
+      { id: "litellm", name: "LiteLLM", status: "healthy", reason: "Ready, version 1.116.0", code: "ok", latency_ms: 38, last_success: iso(0), last_failure: null, correlation_id: null, details: [] },
       { id: "postgres", name: "Postgres", status: "healthy", reason: "Answering", code: "ok", latency_ms: 3, last_success: iso(0), last_failure: null, correlation_id: null, details: [] },
       { id: "refused-edits", name: "Edits refused on LiteLLM's pages", status: "issue", reason: "1 edit refused in the last 24 hours", code: "drift", details: [{ when: iso(60), who: "Sofia Brandt", method: "POST", path: "/key/update" }] },
     ] as Json[],

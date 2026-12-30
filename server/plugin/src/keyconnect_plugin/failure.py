@@ -14,6 +14,7 @@ kept so the client gets them when no other account serves the model.
 import contextlib
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
@@ -99,6 +100,9 @@ def provider_error(e: BaseException, fallback_type: str) -> tuple[str, str]:
     return etype, secrets(message)[:2000]
 
 
+_OWNER_HEADER = re.compile(r"organization|project", re.I)
+
+
 def scrub(e: BaseException, key: str = "") -> None:
     """Cleans a provider's error in place, before LiteLLM retries, logs or answers with it (web-security)."""
 
@@ -114,6 +118,8 @@ def scrub(e: BaseException, key: str = "") -> None:
             with contextlib.suppress(AttributeError):
                 setattr(e, name, cleaned)
     e.args = clean(e.args)
+    if h := getattr(e, "litellm_response_headers", None):  # LiteLLM relays them to the client
+        e.litellm_response_headers = {k: v for k, v in dict(h).items() if not _OWNER_HEADER.search(str(k))}  # type: ignore[attr-defined]
 
 
 def _headers(e: BaseException) -> dict[str, str]:

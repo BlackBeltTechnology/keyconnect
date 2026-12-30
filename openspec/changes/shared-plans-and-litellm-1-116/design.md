@@ -76,8 +76,9 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
   keeps the provider's own value or has none. Order as today: a 401, then a refusal of the model, then this. The message
   may come from someone else's account: scrubbing learns the account's own key, `gsk_`, `xai-`, Z.ai keys, organisation
   ids and email addresses, and applies to the refusal of a model too. LiteLLM retries once and does not ask the
-  strategy again when that fails, and it accepts no replacement error from a callback. So the error is cleaned in place in
-  the hook that runs for every failed deployment call, and again for errors in mid-stream.
+  strategy again when that fails, and it accepts no replacement error from a callback. So the error is cleaned in place: in
+  the hook of every failed deployment call (LiteLLM hands it a copy), in the final failure hook (the one it answers with)
+  and in mid-stream. Headers that name an organisation or project go too.
 - **D6 Install check.** `installed()` is `router._core._custom_strategy is self.strategy`, checked again right after
   installing. That is per router object, so the old check of the router's identity goes. Still 503 when it is not ours. The touchpoint test reads the instance, not the class.
 - **D7 Thinking guard.** Take and pass on every further argument (`caller_messages` decides other retries), and use
@@ -99,8 +100,10 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
 - **D9 New LiteLLM surface.** Each of the 89 new write routes gets a class in `litellm-write-routes.json`; anything that
   could write what KeyConnect owns is refused. The new workspaces (customer portal, conversations, lens) stay as
   LiteLLM ships them if they need no KeyConnect data, else they are switched off by LiteLLM's setting.
-- **D10 Non-root.** The image builds as root and ends as `nonroot`. `model-map-init` gets `user: "0:0"`: it writes
-  into the existing root-owned volume and LiteLLM never mounts it for writing. Works for installed servers.
+- **D10 Non-root.** A server keeps its own copy of the setup modules over an upgrade, and those name no user. So the
+  image keeps root as its default, as before, and the `litellm` module of the setups sets `user: 65532`. `model-map-init`
+  stays root (`0:0`): its volume belongs to root and LiteLLM never mounts it. Installed servers upgrade unchanged; they
+  run LiteLLM without root once they take the new modules.
 - **D11 LiteLLM updates by hand.** Preparing a release sets the newest `main-stable` digest and the same version in
   `server/plugin/pyproject.toml`; a test already fails when they differ. Renovate's file goes.
 - **D12 Not offered:** fal_ai, gdc, microsoft_365_copilot, predibase, sagemaker, sagemaker_nova,
@@ -121,6 +124,9 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
 keyconnect-api routes, `/v1` over the full stack with the fake provider, the built LiteLLM image, `deploy.sh`.
 
 ## Review
+
+Code review: @validate (8 findings), @review (12), all taken. Among them: the answered error was not the cleaned copy,
+installed servers would not have started (D10), a client's call id could name another group's lane (now refused).
 
 Cycle 2: @validate (11 findings), all taken: D1a to D1c rewritten, rollback floor, server-side tools in D8, scrubbing after
 LiteLLM's own retry in D5, the id rule in D3.

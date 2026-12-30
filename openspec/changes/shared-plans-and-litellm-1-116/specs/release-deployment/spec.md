@@ -16,7 +16,7 @@ The live conformance suite SHALL use dedicated low-tier subscription test accoun
 - **THEN** the next release notes name the failing provider
 
 ### Requirement: LiteLLM runs without root
-The LiteLLM service SHALL run as a user without root rights. A server installed with an earlier release SHALL upgrade to it with the documented commands, without a manual change to its volumes.
+The LiteLLM service of every shipped setup SHALL run as a user without root rights. A server installed with an earlier release SHALL upgrade to it with the documented commands, without a manual change to its volumes.
 
 #### Scenario: Upgrade from 0.5.1
 - **WHEN** an operator upgrades a 0.5.1 server whose `model-map` volume belongs to root

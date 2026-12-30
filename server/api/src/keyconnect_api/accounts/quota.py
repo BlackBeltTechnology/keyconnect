@@ -376,12 +376,12 @@ async def poll(deps: Deps, account_id: uuid.UUID, body: dict[str, Any] | None = 
         log.warning("usage poll of %s failed: %s%s", account_id, e, f" (next poll in {wait} s)" if wait else "")
         return False
     fmt, now_ms = d.quota.usage_format, int(deps.now() * 1000)
-    readings = parse_usage(fmt, body, now_ms)
+    readings, complete = read_all(fmt, body, now_ms) if fmt in _BY_READING else (parse_usage(fmt, body, now_ms), True)
     if not readings:
         log.warning("usage poll of %s (%s) gave no readable window", account_id, d.id)
         return False
     if fmt in _BY_READING:
-        await _record_reading(deps, account_id, readings, read_all(fmt, body, now_ms)[1], asked_ms)
+        await _record_reading(deps, account_id, readings, complete, asked_ms)
     else:
         await record(deps, account_id, readings, "endpoint")
     return True

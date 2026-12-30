@@ -1,6 +1,7 @@
 """L1: failure origin/class (spike 2.9 rule), cooldown anomaly log (3.25), output guard detection (spike 2.14)."""
 
 import logging
+import time
 
 import httpx
 import litellm
@@ -284,3 +285,33 @@ def test_an_ordinary_provider_error_is_left_as_it_is():
     before = (e.message, str(e), e.args)
     failure.scrub(e)
     assert (e.message, str(e), e.args) == before
+
+
+def test_field_names_and_plain_words_survive():
+    text = (
+        "tools.0.web_search_20250305.user_location: Field required (user_provided, org-level-rate-limit, proj_settings)"
+    )
+    e = litellm.BadRequestError(message=text, llm_provider="anthropic", model="m")
+    failure.scrub(e)
+    assert text in e.message
+
+
+def test_a_long_unbroken_text_is_cleaned_quickly():
+    e = litellm.InternalServerError(message="a.b-" * 50_000 + " ana@example.com", llm_provider="x", model="m")
+    t0 = time.perf_counter()
+    failure.scrub(e)
+    assert time.perf_counter() - t0 < 0.5 and "ana@" not in e.message
+
+
+def test_headers_that_name_the_owner_are_dropped():
+    e = litellm.RateLimitError(message="x", llm_provider="openai", model="m")
+    e.litellm_response_headers = httpx.Headers(
+        {
+            "openai-organization": "acme-corp",
+            "openai-project": "p",
+            "anthropic-organization-id": "o",
+            "retry-after": "7",
+        }
+    )
+    failure.scrub(e)
+    assert dict(e.litellm_response_headers) == {"retry-after": "7"}

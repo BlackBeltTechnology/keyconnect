@@ -8,7 +8,7 @@ labelled via `kc_test_containers.owned()`.
 | File | Purpose |
 |---|---|
 | `conftest.py` | Re-exports `kcfixtures`; puts this directory on `sys.path` (shared modules); `recorded(name, model)` loads `fixtures/<name>`; `pi_client(**payload)` runs `pi_client.mjs`; `live_secret(name)` skips unless `KC_CONFORMANCE_LIVE=1`, fails if the live secret is missing. |
-| `fixtures/litellm-write-routes.json` | LiteLLM 1.109.1 write routes: keyconnect_owned 70, read_or_admin_pause 4, litellm_owned 482. See change: group-admins-and-admin-plugin. |
+| `fixtures/litellm-write-routes.json` | LiteLLM 1.116.0 write routes: keyconnect_owned 117, read_or_admin_pause 4, litellm_owned 510. See change: group-admins-and-admin-plugin. |
 | `fixtures/openai-responses-text.json` | Seed Responses SSE stream (text). `MODEL` placeholder. Replaced by live recording in protocol-conformance group. |
 | `package.json` | Pins `@earendil-works/pi-ai` 1.5.2 (pi's own client). |
 | `pi_client.mjs` | Runs pi-ai `complete()` for one model/context from stdin; prints the AssistantMessage JSON. |

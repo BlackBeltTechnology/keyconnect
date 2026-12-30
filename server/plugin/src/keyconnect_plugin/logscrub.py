@@ -22,7 +22,11 @@ _TOKENS = re.compile(
     r"|\b(?:gsk_|xai-)[A-Za-z0-9_-]{16,}|\b[0-9a-f]{32}\.[A-Za-z0-9]{16}\b"  # Groq, xAI, Z.ai
 )
 # whose account it is: an error may reach members who only share the account
-_WHO = re.compile(r"\b(?:org|proj|acct|user)[-_][A-Za-z0-9_-]{8,}|[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# (ids hold a digit: `user_location` is a field name); bounded, it runs on the event loop
+_WHO = re.compile(
+    r"\b(?:org|proj|acct|user)[-_](?=[A-Za-z]{0,64}\d)[A-Za-z0-9]{8,64}\b"
+    r"|(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}"
+)
 
 
 def _token(m: re.Match[str]) -> str:

@@ -6,7 +6,7 @@
   weekly budget). People who connected a pay-per-use Z.ai key as a plan should add it again as "Z.ai API".
 - feat(quota): usage of Z.ai, Kimi and Gemini plans is read after connecting and every 15 minutes, so these plans can be
   shared. Readings of Kimi and Gemini could not be tested with a real account.
-- feat(gateway): LiteLLM 1.116.0, running without root. It is updated by hand with each KeyConnect release.
+- feat(gateway): LiteLLM 1.116.0; new setups run it without root. It is updated by hand with each KeyConnect release.
 - fix(gateway): a key without credit is reported as such, and when every account tried failed, the provider's own error
   is shown.
 - fix(gateway): a follow-up that only names an earlier answer is refused on providers without a Responses API, instead

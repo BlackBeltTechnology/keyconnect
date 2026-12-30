@@ -1,11 +1,11 @@
 """L1: refusals at connect (subscription-accounts "Credential checked before an account is created", "Supported account
-types"). Test-plan 13 (plan entry) and 15 (no credit). The error texts are what LiteLLM 1.109.1 answers: its OpenAI
-client keeps the provider's message and drops the code (OpenAI, Z.ai)."""
+types"). Test-plan 13 (plan entry) and 15 (no credit). The error texts are what LiteLLM answers (recorded
+on 1.109.1): its OpenAI client keeps the provider's message and drops the code (OpenAI, Z.ai)."""
 
 import asyncio
 
 import pytest
-from keyconnect_api.accounts import logins, quota
+from keyconnect_api.accounts import connect_form, definitions, logins, quota
 from keyconnect_api.db.models import Account
 from keyconnect_api.errors import KeyConnectError
 from sqlalchemy import func, select
@@ -157,3 +157,10 @@ async def test_other_providers_are_not_asked_for_a_plan(deps, fake_litellm, usag
     usage.body = NO_PLAN
     await _openai(deps)
     assert usage.asked == []
+
+
+@pytest.mark.parametrize("key", ["gsk_abc\u200b", "gsk_abc\u00e9", "gsk_a\tbc"])
+async def test_a_key_no_header_can_carry_is_refused(key):
+    d = definitions.shipped()["zai_glm"]
+    with pytest.raises(connect_form.FormError, match="doesn't look like a key"):
+        await connect_form.check(d, {"api_key": key}, [], None)
