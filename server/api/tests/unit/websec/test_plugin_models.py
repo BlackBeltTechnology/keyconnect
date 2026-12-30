@@ -143,6 +143,20 @@ async def test_model_settings_bounds_mirror_and_audit(boss, db, redis):
     assert ev.before == {"stream_timeout": 300}
 
 
+@pytest.mark.parametrize("path", ["/model-settings/anthropic/claude-sonnet-4-5", "/route-settings/deepseek"])
+async def test_a_save_never_overwrites_someone_elses(boss, path):
+    """ "Two admins change the same timeouts": the second save names what it was based on and gets 409."""
+    none = {"headers": []} if "route" in path else {}
+    assert (await boss.send("PUT", path, {"timeout": 300, "was": none})).status_code == 200
+    late = await boss.send("PUT", path, {"timeout": 90, "was": none})
+    assert late.status_code == 409 and late.json()["error"]["message"] == "Changed by someone else, reload"
+    assert (await boss.send("DELETE", path, {"was": none})).status_code == 409
+    assert (await boss.send("PUT", path, {"timeout": 90, "was": {"timeout": 300, **none}})).status_code == 200
+    assert (await boss.send("DELETE", path, {"was": {"timeout": 90, **none}})).status_code == 200
+    gone = await boss.send("DELETE", path, {"was": {"timeout": 90, **none}})
+    assert gone.status_code == 409
+
+
 async def test_route_headers_write_only_pushed_and_audited(boss, db, msvc):
     """Scenarios "Egress token kept secret", "Saved route settings reach every account"."""
     body = {"timeout": 300, "stream_timeout": 60, "headers": {"X-Egress-Token": SECRET}}

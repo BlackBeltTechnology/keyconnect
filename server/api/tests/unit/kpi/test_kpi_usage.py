@@ -71,6 +71,15 @@ async def test_two_models_chosen(api, rows):
     assert sum(h["requests"] for h in d["hours"]) == 3
 
 
+async def test_every_request_is_in_exactly_one_source(api, rows, sessions):
+    """Providers shared with all groups, refusals and a source this server does not know: the rows add up."""
+    more = [_row(SONNET, timedelta(hours=1), c, source) for c, source in ((90, "shared"), (0, "none"), (3, "new"))]
+    await add_rows(sessions, more)
+    d = await _get(api)
+    assert (d["sources"]["shared"]["cost"], d["sources"]["none"]["requests"], d["sources"]["new"]["cost"]) == (90, 1, 3)
+    assert {k: sum(v[k] for v in d["sources"].values()) for k in d["totals"]} == d["totals"]
+
+
 async def test_short_ranges_have_no_hours(api, rows):
     d = await _get(api, range="24h")
     assert d["hours"] is None and d["totals"]["requests"] == 2

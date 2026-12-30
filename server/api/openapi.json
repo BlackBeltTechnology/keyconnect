@@ -838,6 +838,25 @@
         "title": "ClaimBody",
         "type": "object"
       },
+      "Clear": {
+        "additionalProperties": false,
+        "properties": {
+          "was": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Was"
+          }
+        },
+        "title": "Clear",
+        "type": "object"
+      },
       "Connect": {
         "additionalProperties": false,
         "properties": {
@@ -5278,6 +5297,18 @@
               }
             ],
             "title": "Timeout"
+          },
+          "was": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Was"
           }
         },
         "title": "RouteSettings",
@@ -5734,6 +5765,18 @@
               }
             ],
             "title": "Timeout"
+          },
+          "was": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Was"
           }
         },
         "title": "Timeouts",
@@ -13059,6 +13102,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Clear"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -14408,6 +14468,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Clear"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

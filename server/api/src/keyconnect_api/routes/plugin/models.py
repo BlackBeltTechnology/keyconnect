@@ -26,6 +26,7 @@ from ...accounts.crypto import KeyRing
 from ...catalog import served
 from ...db.models import Account, CatalogVersion, Group, Setting
 from ...errors import Code, KeyConnectError, unavailable
+from ...identity import membership
 from ...identity import service as identity_service
 from ...litellm_admin.client import LiteLLMError
 from ...plugin import auth as pauth
@@ -64,6 +65,17 @@ def _ring() -> KeyRing:
 
 def _bad(message: str, field: str | None = None) -> KeyConnectError:
     return KeyConnectError(400, Code.BAD_REQUEST, message, extra={"field": field} if field else None)
+
+
+class Clear(StrictBody):
+    was: dict[str, Any] | None = None
+
+
+def _check_unchanged(was: dict[str, Any] | None, now: dict[str, Any]) -> None:
+    """`was`: the settings the caller edited, as `GET /models` gave them. A save in between is not overwritten (the
+    same answer as the sharing rules' compare token)."""
+    if was is not None and was != now:
+        raise KeyConnectError(409, Code.CONFLICT, membership.CHANGED)
 
 
 def _maker_name(maker: str) -> str:
@@ -256,6 +268,7 @@ async def delete_short_name(name: str, who: pauth.Writer) -> dict:
 class Timeouts(StrictBody):
     timeout: int | None = None
     stream_timeout: int | None = None
+    was: dict[str, Any] | None = None
 
 
 def _check_timeouts(body: Timeouts) -> None:
@@ -277,6 +290,7 @@ async def set_model_settings(model_id: str, body: Timeouts, who: pauth.Writer) -
             raise _bad("Set a timeout, or clear the settings.")
         stored = await route_settings.load(session, route_settings.MODEL_KEY)
         old = stored.get(model_id)
+        _check_unchanged(body.was, route_settings.timeouts(old))
         stored[model_id] = new
         await route_settings.store(session, route_settings.MODEL_KEY, stored)
         audit.record(
@@ -295,10 +309,11 @@ async def set_model_settings(model_id: str, body: Timeouts, who: pauth.Writer) -
 
 
 @router.delete("/model-settings/{model_id:path}")
-async def clear_model_settings(model_id: str, who: pauth.Writer) -> dict:
+async def clear_model_settings(model_id: str, who: pauth.Writer, body: Clear | None = None) -> dict:
     async with runtime.get().db() as session:
         stored = await route_settings.load(session, route_settings.MODEL_KEY)
         old = stored.pop(model_id, None)
+        _check_unchanged(body and body.was, route_settings.timeouts(old))
         if old is None:
             raise KeyConnectError(404, Code.NOT_FOUND, "No settings for this model")
         await route_settings.store(session, route_settings.MODEL_KEY, stored)
@@ -323,6 +338,7 @@ class RouteSettings(StrictBody):
     headers: dict[str, str | None] = Field(
         default_factory=dict
     )  # the whole desired set; a null value keeps the stored one
+    was: dict[str, Any] | None = None
 
 
 async def _route_definition(session: AsyncSession, provider: str) -> definitions.Definition:
@@ -389,6 +405,7 @@ async def set_route_settings(provider: str, body: RouteSettings, who: pauth.Writ
         ring = _ring()
         stored = await route_settings.load(session, route_settings.ROUTE_KEY)
         old = stored.get(provider)
+        _check_unchanged(body.was, route_settings.public(old))
         headers = _checked_headers(d, body.headers, route_settings.open_headers(old, ring))
         entry = {**route_settings.timeouts(body.model_dump()), **route_settings.seal_headers(headers, ring)}
         stored[provider] = entry
@@ -409,11 +426,12 @@ async def set_route_settings(provider: str, body: RouteSettings, who: pauth.Writ
 
 
 @router.delete("/route-settings/{provider}")
-async def clear_route_settings(provider: str, who: pauth.Writer) -> dict:
+async def clear_route_settings(provider: str, who: pauth.Writer, body: Clear | None = None) -> dict:
     async with runtime.get().db() as session:
         d = await _route_definition(session, provider)
         stored = await route_settings.load(session, route_settings.ROUTE_KEY)
         old = stored.pop(provider, None)
+        _check_unchanged(body and body.was, route_settings.public(old))
         if old is None:
             raise KeyConnectError(404, Code.NOT_FOUND, "No settings for this route")
         await route_settings.store(session, route_settings.ROUTE_KEY, stored)
