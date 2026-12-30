@@ -265,7 +265,7 @@ Reset loads the realm default order into the editor. It takes effect when you sa
 
 #### If someone else saved first
 
-A realm admin or another group admin can save your group's settings while you edit. If they saved first, your save is refused with "Changed by someone else, reload". Reload the page, check the new settings, and make your change again.
+A realm admin or another group admin can save your group's settings while you edit. If they saved first, your save is refused with "Changed by someone else, reload". Select **Reload** to see the new settings, then make your change again.
 
 #### Example
 

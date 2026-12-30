@@ -6,7 +6,7 @@ import { html } from "../lib/html.js";
 import { count } from "../lib/format.js";
 import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, providerMark, emptyState, errorState, skeletonPanels, copyButton } from "../components/ui.js";
 import { api } from "../api/client.js";
-import { state, render, openOverlay, closeOverlay, refreshOverlay, toast } from "../app.js";
+import { state, render, ago, openOverlay, closeOverlay, refreshOverlay, toast } from "../app.js";
 import { rowMenu } from "../lib/row-menu.js";
 import { orderEditor, orderActions, orderPreview, orderSentence, parts, same, KEY_INFO } from "./order-editor.js";
 
@@ -14,8 +14,7 @@ const LIFETIME_LABEL = { "1h": "1 hour", "1d": "1 day", "7d": "7 days", "14d": "
 const usesLabel = (n) => (n == null ? "No limit" : count(n, "person", "people"));
 const fmtDate = (iso) => new Date(iso).toLocaleString("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 const fmtDay = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-const lastSeen = (iso) => { if (!iso) return "Not signed in yet"; const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
-  return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${count(Math.round(m / 1440), "day")} ago`; };
+const lastSeen = (iso) => (iso ? ago(iso) : "Not signed in yet");
 const first = (name) => (name || "").split(" ")[0];
 const g = () => state.page.data;
 const groupName = () => g()?.settings?.group?.name || state.me?.group?.name || "";
@@ -39,7 +38,7 @@ export const membersView = page(() => {
   const { members, links } = g();
   const group = groupName();
   return html`<div class="page-head"><div><h1>Members of ${group}</h1><p>Who can use ${group}'s tokens.</p></div>
-    <div class="row gap-2">${button({ label: "Activity", icon: "history", variant: "ghost", href: "/group/audit" })}${button({ label: "Team link", icon: "link", action: "ga-link-new" })}${button({ label: "Invite person", icon: "plus", variant: "primary", action: "ga-invite" })}</div></div>
+    <div class="row wrap gap-2">${button({ label: "Activity", icon: "history", variant: "ghost", href: "/group/audit" })}${button({ label: "Team link", icon: "link", action: "ga-link-new" })}${button({ label: "Invite person", icon: "plus", variant: "primary", action: "ga-invite" })}</div></div>
   ${panel({ flush: true, body: table({ caption: "Members", columns: [
     { label: "Name", render: (m) => html`<div class="row">${avatar(m.name, true)}<div class="cell-main"><span>${m.name}</span><small>${m.kind === "home" ? html`${m.email || ""}${m.email && !m.email_verified ? html` <span class="faint" title="They typed this email when signing up. Nobody checked it.">(not confirmed)</span>` : ""}` : `Can ask for tokens · member of ${m.home_group}`}</small></div></div>` },
     { label: "Role", filter: "choice", value: (m) => (m.role === "realm_admin" ? "Realm admin" : m.kind !== "home" ? "Can ask" : m.role === "group_admin" ? "Group admin" : "Member"), render: roleBadge },
@@ -114,7 +113,7 @@ export const accountsView = page(() => {
     { label: "Account", render: (a) => html`<div class="row">${providerMark(a.provider, a.provider_name)}<div class="cell-main"><span>${a.label}</span><small>${planLine(a)}</small></div></div>` },
     { label: "Status", filter: "choice", render: gaStatus },
     { label: "Others stop at", filter: "number", value: (a) => a.limit_pct, render: limitCell },
-    { label: "Managed by", render: (a) => html`<span class="text-sm">${a.managed_by?.name || ""}</span>` },
+    { label: "Managed by", render: (a) => html`<span class="text-sm">${a.managed_by?.name || "No one now"}</span>` },
     { label: "Action", align: "right", render: (a) => { const attrs = `data-id="${a.id}"`; return html`<div class="row gap-2 ga-actions">
       ${NEEDS_SIGN_IN.has(a.status) ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "ga-acct-relogin", attrs }) : ""}
       ${rowMenu(a.label, [button({ label: "Rename", action: "ga-acct-rename", attrs }), button({ label: a.status === "paused" ? "Resume" : "Pause", action: "ga-acct-pause", attrs }), button({ label: "Disconnect", variant: "ghost-danger", action: "ga-acct-disconnect", attrs })])}</div>`; } },
@@ -314,7 +313,7 @@ export const sharingView = page(() => {
 export const loadAudit = async (signal) => ({ settings: await api.group(signal), audit: await api.groupAudit(signal) });
 export const auditView = page(() => {
   const group = groupName();
-  const what = (e) => (e.link ? `${e.action} · ${e.link.made_by}'s link of ${fmtDate(e.link.created_at)}` : e.action);
+  const what = (e) => (e.link ? `${e.action} · ${e.link.made_by || "someone"}'s link of ${fmtDate(e.link.created_at)}` : e.action);
   return html`<div class="page-head"><div><h1>Activity</h1><p>Every change in ${group}, newest first.</p></div></div>
   ${panel({ flush: true, body: table({ caption: "Audit events", columns: [
     { label: "When", filter: "date", value: (e) => Date.parse(e.at), render: (e) => html`<span class="nowrap text-sm">${fmtDate(e.at)}</span>` },

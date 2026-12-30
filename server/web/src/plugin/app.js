@@ -62,7 +62,7 @@ const forSave = (d) => ({ ...d, spareOrder: d.spareOrder || REALM_DEFAULT_ORDER 
 
 function firstRun() {
   const f = S.first;
-  return html`<div class="first-run">${panel({ body: html`<div class="stack">
+  return html`<div class="first-run">${panel({ body: html`<div class="stack pt-4">
     <div><h1>Welcome to KeyConnect</h1><p class="muted">One step before anyone can use it: create the first group. You join it, and then add people to it.</p></div>
     ${field({ id: "fr-name", label: "Group name", hint: "For example your team's name. You can rename it later.", error: f.err, control: input({ id: "fr-name", value: f.name, placeholder: "team", invalid: !!f.err, attrs: 'data-input="firstName" autocomplete="off"' }) })}
     <div class="row">${button({ label: "Create group", variant: "primary", action: "firstCreate" })}</div></div>` })}</div>`;
@@ -147,7 +147,7 @@ function auditPage() {
     { label: "Who", filter: false, render: (e) => html`<div class="cell-main"><span>${e.actor}</span><small>via ${e.source}</small></div>` },
     { label: "What", filter: false, render: (e) => html`<div class="cell-main"><span>${e.action}${e.outcome === "refused" ? html` ${badge("Refused", "danger", "circle-x")}` : ""}</span><small>${e.subject}${e.group ? ` · ${e.group}` : ""}</small></div>` },
     { label: "Change", filter: false, render: (e) => html`<span class="change">${e.before ? html`<span class="b">${e.before}</span>` : ""}<span class="a">${e.before ? icon("arrow-right", "icon-sm") : ""}${e.after || (e.before ? "removed" : "")}</span></span>` },
-  ], rows: AUDIT, empty: emptyState({ icon: "history", title: "No events match", body: "Widen the filters." }) }) })}`;
+  ], rows: AUDIT, empty: f.q || ["group", "source", "when", "outcome"].some((k) => f[k] !== "all") ? emptyState({ icon: "history", title: "No events match", body: "Widen the filters." }) : emptyState({ icon: "history", title: "Nothing yet", body: "Changes show up here." }) }) })}`;
 }
 function auditParams() {
   const f = S.audit, since = AGES[f.when] ? new Date(Date.now() - AGES[f.when] * 86400000).toISOString() : "";

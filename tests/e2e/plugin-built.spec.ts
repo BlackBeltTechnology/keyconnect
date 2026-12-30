@@ -978,7 +978,7 @@ test.describe("Models (D28)", () => {
     await page.locator('[data-action="editSave"]').click();
     await expect(d).toContainText("Saved. The next request uses it.");
     await expect(d).toContainText("60 s this model");
-    expect(s.calls.at(-1)).toEqual({ method: "PUT", path: "/model-settings/openai/o3-pro", body: { timeout: 60, stream_timeout: 45 } });
+    expect(s.calls.at(-1)).toEqual({ method: "PUT", path: "/model-settings/openai/o3-pro", body: { timeout: 60, stream_timeout: 45, was: { stream_timeout: 300 } } });
     await expectQuietDrawerEdit(page);
     await invariants(page);
   });
@@ -1014,7 +1014,7 @@ test.describe("Models (D28)", () => {
     await expect(d).toContainText("Saved. Accounts pick it up within a minute.");
     await expect(d.locator('[data-header="X-Cost-Center"]')).toContainText("Set, hidden");
     // the kept token goes up as null (the server keeps its stored value), the new one with its value, once
-    expect(s.calls.at(-1)).toEqual({ method: "PUT", path: "/route-settings/deepseek", body: { timeout: 300, stream_timeout: 60, headers: { "X-Egress-Token": null, "X-Cost-Center": secret } } });
+    expect(s.calls.at(-1)).toEqual({ method: "PUT", path: "/route-settings/deepseek", body: { timeout: 300, stream_timeout: 60, headers: { "X-Egress-Token": null, "X-Cost-Center": secret }, was: { timeout: 300, stream_timeout: 60, headers: ["X-Egress-Token"] } } });
     expect(await page.evaluate((v) => document.documentElement.outerHTML.includes(v), secret), "a header value never reaches the page").toBe(false);
     expect(await page.evaluate((v) => document.documentElement.outerHTML.includes(v), "egress-7f2c-91aa-0b3d")).toBe(false);
     await expectQuietDrawerEdit(page);

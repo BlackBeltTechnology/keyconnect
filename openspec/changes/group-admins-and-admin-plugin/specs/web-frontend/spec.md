@@ -178,14 +178,48 @@ Group admin pages and the join page SHALL NOT announce an edit the page already 
 - **WHEN** no account can answer in the preview
 - **THEN** it says the person would be told there is no room, without a status code
 
+#### Scenario: Activity names what changed
+- **WHEN** a realm admin lowers platform's highest limit to 60% and Ana opens Activity
+- **THEN** the row says "Highest limit 80%" and "Highest limit 60%", the words of the Sharing rules page, and lists no rule that stayed the same
+
+#### Scenario: Two admins change the rules
+- **WHEN** Ana saves an order that Ben changed meanwhile
+- **THEN** the page says "Someone else changed the rules" and offers "Reload", which shows Ben's values; Ana's next save works
+
+### Requirement: Dialogs keep the focus
+While a dialog or drawer of the web client or the plugin is open, Tab SHALL stay inside it, also inside LiteLLM's frame, and Escape SHALL
+close it from anywhere in it. After closing, the focus SHALL be on the control that opened it, also when the page was drawn again
+meanwhile, or on the page when that control is gone.
+
+#### Scenario: Escape from a drawer
+- **WHEN** a realm admin opens Bob on the People page with the keyboard, presses Tab past the last button and then Escape
+- **THEN** the focus went round inside the drawer, the drawer is closed and Bob's name has the focus
+
+### Requirement: Every page works with every data set
+Every page of the web client and the plugin SHALL open without a script error, without "undefined", "null" or "NaN" in a text and
+without scrolling sideways at 390, 768 and 1440 px, light and dark: on an empty server, with accounts nobody owns, with 60 people and
+with very long names. A count of one SHALL read "1 model", not "1 models".
+
+#### Scenario: Accounts without an owner
+- **WHEN** a group has only group accounts and providers shared with all groups
+- **THEN** every page opens and names the group or "shared with all groups" where an owner would stand
+
 ## MODIFIED Requirements
 
 ### Requirement: Shared metrics header
-Every metrics tab SHALL start with the same header: title and description, time range (1h, 24h, 7d, 30d) and Refresh. Below it a scope control offers "Me" and "My group (<group>)"; admins also get "All groups" with a Group filter. People SHALL NOT offer "Me", because it compares people; when one scope is left, the scope row SHALL be hidden. A note says "You can see only <group>." for members or "Admins can see every group." for admins. The header MUST NOT offer any button that leaves the web client for another metrics tool.
+Every metrics tab SHALL start with the same header: title and description, time range (1h, 24h, 7d, 30d) and Refresh. Below it a scope control offers "Me" and "My group (<group>)"; admins also get "All groups" with a Group filter. People SHALL NOT offer "Me", because it compares people; when one scope is left, the scope row SHALL be hidden. Scope, group and time range SHALL be part of the address of every metrics page, like the models and people. A note says "You can see only <group>." for members or "Admins can see every group." for admins. The header MUST NOT offer any button that leaves the web client for another metrics tool.
 
 #### Scenario: Member scope options
 - **WHEN** a member of "platform" opens any metrics tab except People
 - **THEN** the scope offers only "Me" and "My group (platform)" and the note reads "You can see only platform."
+
+#### Scenario: Shared link
+- **WHEN** an admin opens Performance with "All groups", "design" and 7d and sends the address to another admin
+- **THEN** it opens with the same scope, group and range, also after a reload and on the next metrics page
+
+#### Scenario: Shared link opened by a member
+- **WHEN** a member of "platform" opens that address with a People filter of someone in "design"
+- **THEN** they see "platform" only, and the person they can't see is dropped from the filter without a message
 
 #### Scenario: Admin group filter
 - **WHEN** an admin selects "All groups"
@@ -205,7 +239,7 @@ Every metrics tab SHALL start with the same header: title and description, time 
 
 ### Requirement: Metrics tabs content
 Four pages SHALL render the KPIs from the KPI API (usage-kpis) for the chosen scope and range: Usage (requests, tokens, cost at
-list price and cached input over time, token types, whose tokens, models, busiest times), Performance (success rate, errors by
+list price and cached input over time, token types, whose tokens (its rows add up to the total), models, busiest times), Performance (success rate, errors by
 cause, latency, first token, speed, account kept, by model), Accounts (usage per window, value this month, status) and People.
 The KPI data comes from KeyConnect's `request_events` only. They are the only metrics interface for members and admins. Old
 addresses (`/metrics/cost`, `/metrics/reliability`) SHALL open the page that holds their content.
@@ -221,8 +255,12 @@ On Usage the legend and the models table have the same ticks, and the chart swit
 - **WHEN** the user chooses "Tokens" on the Usage chart
 - **THEN** the chart and "Whose tokens" show tokens for the same time, people and models
 
+#### Scenario: Provider shared with all groups
+- **WHEN** Bob's requests were answered by a provider shared with all groups
+- **THEN** "Whose tokens" counts them as "Shared with all groups"; what no row names is "Everything else"
+
 #### Scenario: Filters match nothing
-- **WHEN** no request, account or person matches the filters
+- **WHEN** no request or account matches the filters
 - **THEN** the page says "Nothing matches these filters" and offers "Clear filters"
 
 #### Scenario: People with scope Me

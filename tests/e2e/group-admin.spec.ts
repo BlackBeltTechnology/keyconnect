@@ -39,11 +39,11 @@ async function invariants(page: Page) {
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`)).toEqual([]);
 }
 async function expectDanger(page: Page, selector: string) {
-  const [color, danger] = await page.locator(selector).first().evaluate((el) => {
+  const danger = await page.evaluate(() => {
     const probe = document.createElement("span"); probe.style.color = "var(--danger)"; document.body.append(probe);
-    const d = getComputedStyle(probe).color; probe.remove(); return [getComputedStyle(el).color, d];
+    const d = getComputedStyle(probe).color; probe.remove(); return d;
   });
-  expect(color).toBe(danger);
+  await expect(page.locator(selector).first()).toHaveCSS("color", danger); // waits: the sortable table replaces the plain one
 }
 const noToast = (page: Page) => expect(page.locator("#toast-root .toast")).toHaveCount(0);
 
@@ -228,7 +228,7 @@ test.describe("group admin pages (5.2-5.4)", () => {
     await page.waitForLoadState("networkidle"); // a click in the first milliseconds is overwritten by the loaded order
     await page.locator("#go-s-expiring").evaluate((e: HTMLElement) => e.click());
     await page.locator('[data-action="ga-order-save"]').click();
-    await expect(page.getByText("Someone else changed the order. Reload to see it, then make your change again.")).toBeVisible();
+    await expect(page.getByText("Someone else changed the rules. Reload them, then make your change again.")).toBeVisible();
   });
 
   test("sharing: default limit is a short select that saves without a notification; one bounds note", async ({ page }) => {

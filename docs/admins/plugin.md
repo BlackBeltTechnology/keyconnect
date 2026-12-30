@@ -77,7 +77,8 @@ If the group's order uses an option, you cannot untick it. Reset the order first
 is audited. **A link works for** (1, 7, 14 or 30 days; 7 by default) holds for every group and for both admin types. It
 saves as soon as you pick it, and links made earlier keep their expiry.
 
-**To save:** after any change, a bar appears at the bottom with **Discard** and **Save**.
+**To save:** after any change, a bar appears at the bottom with **Discard** and **Save**. If another admin saved first, your
+save is refused and **Reload** shows the new values.
 
 !!! warning "Lowering a bound"
     If a lower bound would cut someone's existing limit or gift, KeyConnect lists every change it will make in a dialog.
@@ -121,6 +122,8 @@ In the drawer, **Change for this model** sets two timeouts:
 - **Whole answer**: 30 to 600 seconds.
 - **First byte**: 10 to 600 seconds, at most the whole-answer timeout. It also limits the gap between two parts of a
   streamed answer.
+
+If another admin changed the same settings meanwhile, your save is refused and **Reload** shows theirs.
 
 Leave a field empty to use the route's value, then the gateway default (600 s and 120 s). The drawer shows where each
 value comes from. A model's dated versions use its values. A request's own timeout is ignored: only these settings

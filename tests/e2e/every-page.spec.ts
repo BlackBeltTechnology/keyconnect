@@ -23,6 +23,7 @@ function watch(page: Page) {
       for (const e of document.querySelectorAll("body *")) for (const a of ["aria-label", "title", "placeholder", "alt", "href"]) if (rx.test(e.getAttribute(a) ?? "")) out.push(`${a}="${e.getAttribute(a)}"`);
       const main = document.querySelector("main")!; // the plugin scrolls its page inside #main
       if (main.scrollWidth > main.clientWidth + 1) out.push(`the page is ${main.scrollWidth - main.clientWidth}px too wide`);
+      for (const c of document.querySelectorAll<HTMLElement>("td")) if (c.clientWidth && c.nextElementSibling && c.scrollWidth > c.clientWidth + 1) out.push(`"${c.innerText.slice(0, 40)}" runs ${c.scrollWidth - c.clientWidth}px over the next column`);
       const width = document.documentElement.clientWidth;
       for (const e of document.querySelectorAll<HTMLElement>("body *")) {
         const r = e.getBoundingClientRect();

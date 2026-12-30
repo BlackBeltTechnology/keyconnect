@@ -297,7 +297,7 @@ const copy = async (el) => {
 /** Account menu: desktop app sessions (Keycloak offline sessions of the desktop client): label and last use only. */
 export const ago = (iso) => {
   const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
-  return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${count(Math.round(m / 1440), "day")} ago`;
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${count(Math.round(m / 1440), "day")} ago`;
 };
 const devicesModal = () => modal({ title: "Signed-in devices", wide: true, body: html`<div class="stack">
   <p class="muted text-sm">Desktop apps signed in to your account. Revoke one you don't recognise or no longer use; it must sign in again.</p>

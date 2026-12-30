@@ -86,6 +86,7 @@ jobs:
       - run: npm ci --prefix server/web && npm run build --prefix server/web
       - run: npm ci --prefix tests/e2e && npx --prefix tests/e2e playwright install --with-deps chromium
       - run: npx --prefix tests/e2e playwright test -c tests/e2e/plugin-built.config.ts
+      - run: npx --prefix tests/e2e playwright test -c tests/e2e/every-page.config.ts
 
   # add-pi-provider-package: the pi provider package's L1 tests, and its tarball holds only the `files` of package.json.
   pi-provider:

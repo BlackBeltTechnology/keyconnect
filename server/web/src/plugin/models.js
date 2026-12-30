@@ -79,7 +79,8 @@ function listView(all) {
   ${makers.length ? html`<div class="pool-sub"><p class="muted text-sm">${MODELS_ALL.length > COLLAPSE_OVER ? `Sections start closed with more than ${COLLAPSE_OVER} models. Search opens the ones that match.` : "Select a model for its details."}</p>
     <div class="tool-actions">${button({ label: "Expand all", size: "sm", variant: "ghost", action: "mAll", attrs: 'data-open="1"' })}${button({ label: "Collapse all", size: "sm", variant: "ghost", action: "mAll", attrs: 'data-open="0"' })}</div></div>
   <div class="stack models-stack">${makers.map((k) => makerPanel(k, shown.filter((m) => m.maker === k), all.filter((m) => m.maker === k)))}</div>`
-    : emptyState({ icon: "filter", title: "No model matches", body: "Clear the search or a filter to see more." })}`;
+    : MODELS_ALL.length ? emptyState({ icon: "filter", title: "No model matches", body: "Clear the search or a filter to see more." })
+    : emptyState({ icon: "list-details", title: "No models yet", body: "They show up here once someone connects an account." })}`;
 }
 
 const COLS = [
