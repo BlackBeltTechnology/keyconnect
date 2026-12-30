@@ -23,9 +23,7 @@ still read) in the LiteLLM environment.
 Interface: `apply(kwargs, call_type)` -> new kwargs or None (unchanged). Pure apart from reading the switch.
 """
 
-import hashlib
 import os
-import uuid
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -36,7 +34,6 @@ ANTHROPIC_HOSTS = frozenset({"api.anthropic.com"})  # tests add their fake provi
 COPILOT_DOMAINS = frozenset({"githubcopilot.com"})  # host or a subdomain (api.individual.githubcopilot.com)
 SWITCHES = ("KEYCONNECT_PROMPT_CACHE", "KEYCONNECT_ANTHROPIC_PROMPT_CACHE")
 COPILOT_MARK = "copilot_cache_control"
-GEMINI_CODE_ASSIST = "kc_gemini_code_assist"  # gemini_code_assist.PROVIDER (not imported: that pulls LiteLLM)
 
 
 def _host(kwargs: Mapping[str, Any]) -> str | None:
@@ -131,21 +128,18 @@ def _extra(kwargs: Mapping[str, Any], **fields: Any) -> dict[str, Any] | None:
     return {**kwargs, "extra_body": {**extra, **{k: v for k, v in fields.items() if extra.get(k) is None}}}
 
 
-def _session(kwargs: Mapping[str, Any], conv: str | None) -> dict[str, Any] | None:
-    """Cache routing fields for automatic caches (D3): ChatGPT gets the client's `prompt_cache_key` back in the
-    body (LiteLLM's ChatGPT transform keeps only an allowlist and sends the key just as the `session_id` header; pi
-    and the Codex CLI send both); Code Assist gets `session_id` = the conversation key as a GUID (the Gemini CLI
-    sends one per session; Code Assist's implicit cache is per session)."""
+def _chatgpt_key(kwargs: Mapping[str, Any]) -> dict[str, Any] | None:
+    """LiteLLM's ChatGPT transform drops the client's `prompt_cache_key` from the body. pi and the Codex CLI send the
+    same value there and in the `session_id` header, and LiteLLM sends `litellm_session_id` in the header, so the field
+    comes back with that value (align-conversation-id D6)."""
     provider, _ = _provider_and_model(kwargs)
-    if provider == "chatgpt" and isinstance(kwargs.get("prompt_cache_key"), str) and kwargs["prompt_cache_key"]:
-        return _extra(kwargs, prompt_cache_key=kwargs["prompt_cache_key"])
-    if provider == GEMINI_CODE_ASSIST and conv:
-        return _extra(kwargs, session_id=str(uuid.UUID(hashlib.sha256(conv.encode()).hexdigest()[:32])))
+    key = kwargs.get("prompt_cache_key")
+    if provider == "chatgpt" and isinstance(key, str) and key:
+        return _extra(kwargs, prompt_cache_key=kwargs.get("litellm_session_id") or key)
     return None
 
 
-def apply(kwargs: Mapping[str, Any], call_type: Any, conv: str | None = None) -> dict[str, Any] | None:
-    """`conv`: the request's conversation key hash (gateway-runtime "Conversation key"), when known."""
+def apply(kwargs: Mapping[str, Any], call_type: Any) -> dict[str, Any] | None:
     if any(os.environ.get(s, "").strip().lower() in ("off", "0", "false") for s in SWITCHES):
         return None
     ct = str(getattr(call_type, "value", call_type) or "")
@@ -153,9 +147,7 @@ def apply(kwargs: Mapping[str, Any], call_type: Any, conv: str | None = None) ->
         return None
     kind = target(kwargs)
     if kind is None:
-        return _session(kwargs, conv)
-    if kind is None:
-        return None
+        return _chatgpt_key(kwargs)
     if kwargs.get("cache_control") is not None or any(
         _has_breakpoint(kwargs.get(k)) for k in ("system", "messages", "input", "tools")
     ):

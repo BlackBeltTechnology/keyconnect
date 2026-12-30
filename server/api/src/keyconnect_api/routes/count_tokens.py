@@ -102,7 +102,9 @@ async def count_tokens(request: Request, body: Annotated[dict[str, Any], Body()]
     model = _model(body)
     if not model.startswith(ANTHROPIC):
         raise KeyConnectError(404, Code.MODEL_NOT_AVAILABLE, f"Token counting is not available for {model}")
-    _, cred = await _choose(who, body, model)
+    # the same conversation as the request that follows
+    seen = {**body, "proxy_server_request": {"headers": dict(request.headers)}}
+    _, cred = await _choose(who, seen, model)
     url = (cred.api_base or DEFAULT_BASE).rstrip("/") + "/v1/messages/count_tokens"
     policy = outbound.Policy(frozenset({httpx.URL(url).host}), MAX_BYTES, TIMEOUT_S)
     try:

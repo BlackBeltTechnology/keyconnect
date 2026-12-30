@@ -46,7 +46,7 @@ providers in pi 1.8.)
 **Sign out.** `/logout keyconnect`, or **Edit > Sign Out** in the dashboard, removes the key from this computer. To
 end it on the server, revoke it on the **API access** page.
 
-**Model list.** It updates after the sign-in; `/model`, `pi update` or the dashboard's **Refresh models** update it
+**Model list.** It updates after the sign-in; `/model` or the dashboard's **Refresh models** update it
 later. pi keeps the list, so `pi -p` and `pi --list-models` see it. The dashboard row can say "0 models" after the
 sign-in although the models work; **Refresh models** updates the count.
 

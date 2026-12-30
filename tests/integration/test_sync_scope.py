@@ -228,8 +228,11 @@ def test_group_move_drops_the_pin_and_next_turn_goes_to_the_new_group(kca, kc, f
     assert first.status_code == 200, first.text
     r1 = first.json()["id"]
     h = hashlib.sha256(secret.encode()).hexdigest()
-    assert wait_until(lambda: rkc.exists(f"kc:pinresp:{r1}"), timeout=5), (r1, list(rkc.scan_iter("kc:pinresp:*"))[:5])
-    conv = rkc.get(f"kc:pinresp:{r1}")
+    assert wait_until(lambda: list(rkc.scan_iter(f"kc:pin:{h}:*")), timeout=5)
+    (pin,) = rkc.scan_iter(f"kc:pin:{h}:*")
+    conv = pin.rsplit(":", 1)[1]
+    # recorded under the provider's own id, not under what LiteLLM made of it for the client
+    assert wait_until(lambda: conv in {rkc.get(k) for k in rkc.scan_iter("kc:pinresp:*")}, timeout=5), r1
     assert rkc.hget(f"kc:pin:{h}:{conv}", "account_id") == p1
     members.leave(ana.id, platform)
     members.join(ana.id, data)

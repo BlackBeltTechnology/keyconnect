@@ -1,6 +1,6 @@
 # Desktop relogin mock
 
-Task 9.11 of `openspec/changes/group-admins-and-admin-plugin` (desktop-client "Sign in again from the account row",
+Task 9.11 of `openspec/changes/archive/2026-12-30-group-admins-and-admin-plugin` (desktop-client "Sign in again from the account row",
 "Sign in again outcomes"). Static, no build: open `index.html` in a browser.
 
 - `styles/` and `vendor/fonts/` are copies of `client/ui/styles` and `client/ui/vendor/fonts`; the icon symbols used are

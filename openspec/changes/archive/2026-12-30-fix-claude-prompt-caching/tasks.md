@@ -18,4 +18,5 @@ TDD: each test is written first and seen failing before the fix.
 ## 2. Docs and release
 
 - [x] 2.1 `server/plugin/AGENTS.md` rows, `docs/deploy.md` section, extension-points doc; CHANGELOG lines come from the commit message at release (`fix(gateway): …`), so the commit message carries the operator note. Verify: `ops/docs-impact.py` exits 0. Done: `docs/deploy.md` "Prompt caching on Claude accounts", extension-points doc, plugin AGENTS rows.
-- [ ] 2.2 Ship in the next release (the user decided: one release after every change is applied and tested), with a CHANGELOG note telling operators to upgrade. Verify: the release's live cache run shows cached tokens > 0 on turn 2.
+- [x] 2.2 Ship in the next release (the user decided: one release after every change is applied and tested), with a CHANGELOG note telling operators to upgrade. Verify: the release's live cache run shows cached tokens > 0 on turn 2.
+  At archive (2026-12-30): shipped in 0.5.0 with the CHANGELOG entry. Live Claude cache run: 1.3/1.5 (0.98x direct pi) on the build before the release, not repeated on 0.5.0.

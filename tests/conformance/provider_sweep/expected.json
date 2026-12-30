@@ -1,0 +1,119 @@
+{
+  "by_address": [
+    "opencode_as_custom_openai",
+    "opencode_as_openai",
+    "opencode_as_anthropic"
+  ],
+  "session": {
+    "chatgpt": "header session_id",
+    "fireworks_ai": "header x-session-affinity",
+    "gemini": "body.request.session_id",
+    "opencode_go": "header x-opencode-session",
+    "opencode_as_custom_openai": "header x-opencode-session",
+    "opencode_as_openai": "header x-opencode-session",
+    "opencode_as_anthropic": "header x-opencode-session"
+  },
+  "silent": {
+    "bytez": {
+      "where": [
+        "responses stream",
+        "messages stream"
+      ],
+      "why": "LiteLLM adds stream_options, Bytez refuses it"
+    },
+    "custom": {
+      "where": [
+        "responses whole",
+        "responses stream"
+      ],
+      "why": "LiteLLM has no Responses route for it"
+    },
+    "fal_ai": {
+      "where": [
+        "all"
+      ],
+      "why": "takes a single user message, no system prompt"
+    },
+    "gdc": {
+      "where": [
+        "all"
+      ],
+      "why": "needs vertex_project, the connect form has no field for it"
+    },
+    "gradient_ai": {
+      "where": [
+        "all"
+      ],
+      "why": "refuses the router's max_retries"
+    },
+    "heroku": {
+      "where": [
+        "all"
+      ],
+      "why": "needs an API base, optional in the connect form"
+    },
+    "huggingface": {
+      "where": [
+        "all"
+      ],
+      "why": "looks the model up at huggingface.co first, no network here"
+    },
+    "microsoft_365_copilot": {
+      "where": [
+        "all"
+      ],
+      "why": "needs token_exchange_endpoint, left out of the connect form"
+    },
+    "oci": {
+      "where": [
+        "responses stream",
+        "messages stream"
+      ],
+      "why": "LiteLLM adds stream_options, OCI refuses it"
+    },
+    "predibase": {
+      "where": [
+        "all"
+      ],
+      "why": "needs tenant_id, the connect form has no field for it"
+    },
+    "sagemaker": {
+      "where": [
+        "all"
+      ],
+      "why": "needs AWS keys, the connect form has no field for them"
+    },
+    "sagemaker_nova": {
+      "where": [
+        "all"
+      ],
+      "why": "needs AWS keys, the connect form has no field for them"
+    },
+    "scaledown": {
+      "where": [
+        "messages whole",
+        "messages stream"
+      ],
+      "why": "refuses max_tokens, which Messages requires"
+    },
+    "v0": {
+      "where": [
+        "messages whole",
+        "messages stream"
+      ],
+      "why": "refuses max_tokens, which Messages requires"
+    },
+    "vertex_ai_beta": {
+      "where": [
+        "all"
+      ],
+      "why": "needs vertex_credentials, the connect form has no field for them"
+    },
+    "vllm": {
+      "where": [
+        "all"
+      ],
+      "why": "needs the vllm library; hosted_vllm works"
+    }
+  }
+}
