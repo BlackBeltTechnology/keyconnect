@@ -30,9 +30,9 @@ async def now(_):
     pass
 async def main():
     d = service.get()
+    sessions, cfg = runtime._deps()
+    await runtime.ensure_live(sessions, cfg.model_map_dir)  # the served catalog the server process holds
     if sys.argv[1] == "key":
-        sessions, cfg = runtime._deps()
-        await runtime.ensure_live(sessions, cfg.model_map_dir)
         t = time.monotonic()
         a = await shared.connect(d, who, sys.argv[3], {"api_key": sys.argv[4]}, None, int(sys.argv[5]), None, True)
         return print(json.dumps({"id": str(a.id), "took": time.monotonic() - t}))
