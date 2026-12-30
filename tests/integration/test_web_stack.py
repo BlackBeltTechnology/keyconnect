@@ -26,7 +26,8 @@ def test_e402_static_assets_are_public_and_carry_no_data(stack):
         r = httpx.get(f"{PROXY}{path}")
         assert r.status_code == 200, path
         for word in SEEDED:
-            assert word not in r.text, (path, word)
+            # a whole word: `qwen_ai_platform` is a provider id, not our group
+            assert not re.search(rf"(?<![\w@.]){re.escape(word)}\b", r.text), (path, word)
         if path in css:
             found = re.findall(r"url\(['\"]?([^)'\"]+\.woff2)", r.text)
             fonts.update(urljoin(path, f) for f in found)  # relative to the root-absolute stylesheet
