@@ -13,11 +13,11 @@
 - `first_reading`: right after a connect, at most 10 s, never fails the connect (D2).
 - `poll_due`: every active account whose provider has a usage endpoint, at most once per 15 min each. Idle ones
   every 15 min plus a per-account jitter (0-5 min; the first poll comes that jitter after the first look), so polls
-  spread out. Waited-for ones (shared with the group or all groups, percent plan, usage unknown: no snapshot, or one older than min(2 window
-  lengths, 2 h)) as soon as the 15 min allow, without jitter. Nobody records who waits, so a shared account with
-  unknown usage counts as waited for (build log decision). Accounts needing login (any status but active) and
-  accounts without a usage endpoint are never polled. A poll is not use: it touches neither `kc:active` (refresh
-  timing) nor `request_events` (KPIs).
+  spread out. Waited-for ones (shared with the group or all groups, percent plan, usage unknown: no snapshot, or one
+  older than min(2 window lengths, 2 h)) as soon as the 15 min allow, without jitter. Nobody records who waits, so a
+  shared account with unknown usage counts as waited for (build log decision). Accounts needing login (any status but
+  active) and accounts without a usage endpoint are never polled. A poll is not use: it touches neither `kc:active`
+  (refresh timing) nor `request_events` (KPIs).
 - `usage_flips`: each runner tick, one `account.changed` (owner + group) when a shared account's usage turns
   unknown (a snapshot crossed its freshness bound) or known again (fresh snapshot), so open views converge (F208).
 """
