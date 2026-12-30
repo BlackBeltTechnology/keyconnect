@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- fix(security): the website never becomes another person quietly. When somebody else signs in in the same browser, for
+  example through the desktop app, the sign-in page names them and asks; an open page says who is signed in now.
+- feat(desktop): starting the app opens its panel, also when signed in. **Open in app** says when the app is open for
+  somebody else. A server that cannot be used says why; an error keeps what you typed.
 - fix(security): the gateway image replaces `orjson` 3.13.0 (GHSA-8w9h-qcf8-jg86, GHSA-gxwc-9pfr-x84p,
   GHSA-x24x-6cph-g679; no fixed release) with `meteorjson` 3.13.0, Trail of Bits' fork, maintained until 2027-05-31.
   LiteLLM itself is unchanged (1.109.1).
