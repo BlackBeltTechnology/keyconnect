@@ -42,9 +42,9 @@ async function credentialTypes(api: Api, username: string): Promise<string[]> {
 
 /** A member of GROUP with a password only. */
 async function newMember(api: Api): Promise<User> {
-  const user = { username: `pk-${randomBytes(4).toString("hex")}`, password: randomBytes(12).toString("hex") };
+  const user = { username: `pk-${randomBytes(4).toString("hex")}@test.invalid`, password: randomBytes(12).toString("hex") };
   const made = await api("POST", `/${REALM}/users`, {
-    username: user.username, email: `${user.username}@test.invalid`, firstName: "Pa", lastName: "Skey", enabled: true, emailVerified: true,
+    username: user.username, email: user.username, firstName: "Pa", lastName: "Skey", enabled: true, emailVerified: true,
     credentials: [{ type: "password", value: user.password, temporary: false }],
   });
   expect(made.status).toBe(201);

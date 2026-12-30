@@ -197,14 +197,14 @@ def do_approve_device(a: dict) -> dict:
             "password": env["KC_BOOTSTRAP_ADMIN_PASSWORD"],
         },
     ).json()["access_token"]
-    name, password = f"pi-{uuid.uuid4().hex[:6]}", uuid.uuid4().hex
+    name, password = f"pi-{uuid.uuid4().hex[:6]}@test.invalid", uuid.uuid4().hex
     made = httpx.post(
         f"{KEYCLOAK_ADMIN}/admin/realms/keyconnect/users",
         headers={"Authorization": f"Bearer {tok}"},
         json={
             "username": name,
             "enabled": True,
-            "email": f"{name}@test.invalid",
+            "email": name,
             "emailVerified": True,
             "firstName": "Pi",
             "lastName": "Device",

@@ -24,8 +24,8 @@ API = {
 
 def _person(admin, gid: str | None, first: str) -> dict:  # noqa: F811
     """A Keycloak account (to sign in) and its KeyConnect record; `gid` = home group (None: no group)."""
-    name, password = f"ga-{uuid.uuid4().hex[:8]}", uuid.uuid4().hex
-    email = f"{name}@example.com"
+    name, password = f"ga-{uuid.uuid4().hex[:8]}@example.com", uuid.uuid4().hex
+    email = name
     r = admin.post(
         "/users",
         json={

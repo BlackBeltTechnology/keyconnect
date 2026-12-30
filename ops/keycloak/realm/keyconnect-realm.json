@@ -524,6 +524,6 @@
       }
     ]
   },
-  "registrationEmailAsUsername": false,
+  "registrationEmailAsUsername": true,
   "verifyEmail": false
 }

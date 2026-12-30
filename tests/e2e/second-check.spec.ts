@@ -98,9 +98,9 @@ test.describe("sign-in checks (light project only)", { tag: "@stack-state" }, ()
 
   test("a member signs in with a password and never sees a code page, even with an authenticator app set up", async ({ page }) => {
     const api = await admin();
-    const user = { username: `sc-${randomBytes(4).toString("hex")}`, password: randomBytes(12).toString("hex") };
+    const user = { username: `sc-${randomBytes(4).toString("hex")}@test.invalid`, password: randomBytes(12).toString("hex") };
     const made = await api("POST", `/${REALM}/users`, {
-      username: user.username, email: `${user.username}@test.invalid`, firstName: "Ma", lastName: "Ria", enabled: true, emailVerified: true,
+      username: user.username, email: user.username, firstName: "Ma", lastName: "Ria", enabled: true, emailVerified: true,
       credentials: [{ type: "password", value: user.password, temporary: false }],
     });
     expect(made.status).toBe(201);

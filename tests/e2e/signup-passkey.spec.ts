@@ -17,9 +17,9 @@ const shot = async (page: Page, name: string) => {
 /** A new group with its group admin, who makes a one-person invite link; its path. */
 async function invite(browser: Browser): Promise<{ group: string; link: string }> {
   const tag = randomBytes(4).toString("hex");
-  const [group, lead] = [`signup-${tag}`, { username: `lead-${tag}`, password: randomBytes(12).toString("hex") }];
+  const [group, lead] = [`signup-${tag}`, { username: `lead-${tag}@test.invalid`, password: randomBytes(12).toString("hex") }];
   const made = await (await admin())("POST", "/keyconnect/users", {
-    username: lead.username, email: `${lead.username}@test.invalid`, firstName: "Ana", lastName: "Lead", enabled: true, emailVerified: true,
+    username: lead.username, email: lead.username, firstName: "Ana", lastName: "Lead", enabled: true, emailVerified: true,
     credentials: [{ type: "password", value: lead.password, temporary: false }],
   });
   expect(made.status).toBe(201);
@@ -39,7 +39,7 @@ async function invite(browser: Browser): Promise<{ group: string; link: string }
 
 /** Invite link -> Create account -> the filled sign-up form sent; ends on Keycloak's "Add a passkey". */
 async function signUp(page: Page, link: string): Promise<string> {
-  const username = `nora-${randomBytes(4).toString("hex")}`;
+  const email = `nora-${randomBytes(4).toString("hex")}@test.invalid`;
   const password = randomBytes(12).toString("hex");
   await resetRateLimits();
   await page.goto(link);
@@ -48,8 +48,11 @@ async function signUp(page: Page, link: string): Promise<string> {
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.locator("#kc-page-title")).toHaveText("Create your account");
   await expect(page.getByLabel("First name")).toBeVisible(); // not the raw attribute name
-  await page.locator("#email").fill(`${username}@test.invalid`);
-  await page.locator("#username").fill(username);
+  await expect(page.locator("#username")).toHaveCount(0); // the email is the sign-in name
+  await page.locator("#kc-register").click(); // nothing filled in
+  await expect(page.locator("#kc-register-form")).toContainText("Fill in every field.");
+  await expect(page.locator("body")).not.toContainText(/Please specify|Enter your email and password/);
+  await page.locator("#email").fill(email);
   await page.locator("#firstName").fill("Nora");
   await page.locator("#lastName").fill("Park");
   await page.locator("#password").fill(password);
@@ -62,7 +65,7 @@ async function signUp(page: Page, link: string): Promise<string> {
   await page.waitForLoadState("load"); // js/webauthn-register.js (module) attaches the button
   await shot(page, "3-add-a-passkey");
   await expectAccessible(page);
-  return username;
+  return email;
 }
 
 /** The new person's first page: the desktop app, their next step. */

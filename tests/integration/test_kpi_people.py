@@ -60,13 +60,13 @@ def test_never_signed_in_member_listed_and_removed(kcadm):
     facts = read(gid, uid)
     name = kcadm.get(f"/users/{uid}").json()["username"]
     assert facts["people"][uid] == ["bob Test", 0, False]
-    assert facts["user"] == [f"{name}@example.com", gid] and facts["memberships"] == [gid]
+    assert facts["user"] == [name, gid] and facts["memberships"] == [gid]
     assert facts["keys"] == 0  # mirrored only: no key, nothing in LiteLLM
 
     members.leave(uid, gid)
     assert wait_until(lambda: uid not in read(gid, uid)["people"], timeout=15)
     facts = read(gid, uid)
-    assert facts["user"] == [f"{name}@example.com", None] and facts["memberships"] == []
+    assert facts["user"] == [name, None] and facts["memberships"] == []
 
 
 def test_member_record_survives_without_any_sync(kcadm):

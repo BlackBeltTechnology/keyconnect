@@ -242,13 +242,13 @@ class Keycloak:
 
     def user(self, prefix: str = "desk") -> tuple[str, str, str]:
         """New user with a password; returns (id, username, password)."""
-        name, password = f"{prefix}-{uuid.uuid4().hex[:6]}", uuid.uuid4().hex
+        name, password = f"{prefix}-{uuid.uuid4().hex[:6]}@test.invalid", uuid.uuid4().hex
         r = self.admin.post(
             "/users",
             json={
                 "username": name,
                 "enabled": True,
-                "email": f"{name}@test.invalid",
+                "email": name,
                 "emailVerified": True,
                 "firstName": "Ana",
                 "lastName": "Test",

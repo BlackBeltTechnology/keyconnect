@@ -119,13 +119,13 @@ def group(admin) -> tuple[str, str]:
 
 @pytest.fixture
 def user(admin, group) -> dict:
-    name, password = f"ws-{uuid.uuid4().hex[:6]}", uuid.uuid4().hex
+    name, password = f"ws-{uuid.uuid4().hex[:6]}@test.invalid", uuid.uuid4().hex
     r = admin.post(
         "/users",
         json={
             "username": name,
             "enabled": True,
-            "email": f"{name}@test.invalid",
+            "email": name,
             "emailVerified": True,
             "firstName": "Ana",
             "lastName": "Websec",

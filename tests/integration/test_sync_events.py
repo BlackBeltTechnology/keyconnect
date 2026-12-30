@@ -68,13 +68,13 @@ def new_group(kc: httpx.Client | None, prefix: str) -> str:
 
 
 def new_user(kc: httpx.Client, prefix: str = "u") -> str:
-    name = f"{prefix}-{uuid.uuid4().hex[:6]}"
+    name = f"{prefix}-{uuid.uuid4().hex[:6]}@example.com"
     r = kc.post(
         "/users",
         json={
             "username": name,
             "enabled": True,
-            "email": f"{name}@example.com",
+            "email": name,
             "emailVerified": True,
             "firstName": prefix,
             "lastName": "Test",
@@ -82,7 +82,7 @@ def new_user(kc: httpx.Client, prefix: str = "u") -> str:
     )
     r.raise_for_status()
     uid = r.headers["Location"].rsplit("/", 1)[1]
-    members.user(uid, f"{name}@example.com", f"{prefix} Test")  # the record a first sign-in creates
+    members.user(uid, name, f"{prefix} Test")  # the record a first sign-in creates
     return uid
 
 

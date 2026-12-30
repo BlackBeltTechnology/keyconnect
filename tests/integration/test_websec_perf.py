@@ -22,13 +22,13 @@ ALL = "/api/web/kpi/overview?scope=all&range=24h"
 def admin_user(stack, make_user):  # noqa: F811
     kc = fresh_admin(stack)
     gid = members.group(f"perf-{uuid.uuid4().hex[:6]}")
-    name, password = f"perf-{uuid.uuid4().hex[:8]}", uuid.uuid4().hex
+    name, password = f"perf-{uuid.uuid4().hex[:8]}@test.invalid", uuid.uuid4().hex
     r = kc.post(
         "/users",
         json={
             "username": name,
             "enabled": True,
-            "email": f"{name}@test.invalid",
+            "email": name,
             "emailVerified": True,
             "firstName": "Perf",
             "lastName": "Admin",

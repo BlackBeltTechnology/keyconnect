@@ -99,13 +99,13 @@ class Person:
     """A Keycloak user in the group with a kc-desktop bearer; `base` picks the api replica (default Caddy)."""
 
     def __init__(self, kc: httpx.Client, group: str, name: str):
-        self.username, self.password = f"sh-{name.lower()}-{uuid.uuid4().hex[:6]}", uuid.uuid4().hex
+        self.username, self.password = f"sh-{name.lower()}-{uuid.uuid4().hex[:6]}@sharing.invalid", uuid.uuid4().hex
         r = kc.post(
             "/users",
             json={
                 "username": self.username,
                 "enabled": True,
-                "email": f"{self.username}@sharing.invalid",
+                "email": self.username,
                 "emailVerified": True,
                 "firstName": name,
                 "lastName": "Sharing",

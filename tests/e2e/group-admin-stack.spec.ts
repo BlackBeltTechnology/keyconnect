@@ -69,8 +69,8 @@ test("spare order: Try first and a strategy; the preview and the next routing de
 
 async function person(first: string, home: string): Promise<{ id: string; username: string; password: string; email: string }> {
   const api = await admin();
-  const username = `ga-${first.toLowerCase()}-${Date.now().toString(36)}`;
-  const email = `${username}@example.com`;
+  const email = `ga-${first.toLowerCase()}-${Date.now().toString(36)}@example.com`;
+  const username = email;
   const res = await api("POST", "/keyconnect/users", { username, email, firstName: first, lastName: "Northwind", enabled: true, emailVerified: true,
     credentials: [{ type: "password", value: PASSWORD, temporary: false }] });
   expect(res.status).toBe(201);
