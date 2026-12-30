@@ -77,7 +77,8 @@ def test_include_and_prompt_cache_key_logged_only_at_debug(kc, fake):
     finally:
         replica.stop()
     assert any("include=pass" in x and "prompt_cache_key=pop" in x for x in lines), lines
-    up = [r["body"] for r in fake.requests() if r["path"].startswith("/v1internal:")]
+    # a gateway process looks up the account's project once (loadCodeAssist); that is not a model call
+    up = [r["body"] for r in fake.requests() if "enerateContent" in r["path"]]
     assert len(up) == 2 and "prompt_cache_key" not in json.dumps(up), up
 
 

@@ -425,6 +425,8 @@ def evaluate(case: Case, scripts: list[dict], result: dict, driver: dict) -> lis
             problems.append(f"turn {k}: not reached")
             break
         rec = result["turns"][k]
+        # the gateway's own lookup of a Gemini account's project, once per process: not an inference request
+        rec["upstream"] = [u for u in rec["upstream"] if not u["path"].endswith(":loadCodeAssist")]
         problems += [f"turn {k}: {p}" for p in _host_guard(rec["upstream"], case.wire)]
         # inference requests; GETs are the stack's own probes of the fake (model lists), host-checked above
         upstream = [u for u in rec["upstream"] if u["body"] is not None]
