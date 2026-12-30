@@ -95,9 +95,10 @@ A new server can start with your groups, their sharing limits, model short names
 
 1. Edit `config/seed.yaml` before the first `deploy.sh up`.
 2. For each shared provider, put only the API key in the file named by `keyFile`, in the same folder.
-3. Make the key files readable for the container user id 10001 (`sudo chown 10001 deepseek.key && chmod 400 deepseek.key`).
+3. For your own server (`provider: custom_openai`), add its address and prices in dollars per 1 million tokens: `fields: {api_base: https://llm.example.com/v1, input_price_per_1m: 0, output_price_per_1m: 0}`.
+4. Make the key files readable for the container user id 10001 (`sudo chown 10001 deepseek.key && chmod 400 deepseek.key`).
 
-The file is read at each start until the server has its first group. After that the admin site owns the values and changes to the file do nothing. A mistake stops the start: `deploy.sh up` prints the file and the wrong field. Correct it and run the command again.
+The file is read at each start until the server has its first group. After that the admin site owns the values and changes to the file do nothing. A mistake stops the start: `deploy.sh up` prints the file and the wrong field or line. Correct it and run the command again.
 
 Coming from another server? See [Move to a new server](../operate/move-server.md).
 

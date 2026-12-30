@@ -25,6 +25,11 @@
 - fix(api): a second keyconnect-api without the config folder no longer clears the allowed base hosts and other values
   of `config.yaml`; an API base without a model list is refused; adding a provider while LiteLLM is down says "Try
   again"; API keys show when they were last used; a double-clicked **Create group** no longer logs an error.
+- feat(accounts): connecting your own server asks for its input and output price (0 if it costs nothing), so it no longer
+  uses up its budget at the highest catalog price. Connect servers added earlier again to enter the price.
+- fix(accounts): an API base where nobody answers is refused.
+- fix(deploy): after you correct `seed.yaml`, the first `deploy.sh up` works; a YAML mistake says its line and why.
+- fix(plugin): the admin site works in two tabs; the audit log shows names and dates instead of ids and timestamps.
 - fix(deploy): a mistake in `seed.yaml` is the last log line, and `deploy.sh` prints the error of an unhealthy module.
 - fix(plugin): on a server set up from `seed.yaml`, the first admin chooses their group and is listed on People.
 - feat(seed): a new server can start from `config/seed.yaml`; `jobs settings-export` writes that file from a running

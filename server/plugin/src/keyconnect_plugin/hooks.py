@@ -1050,9 +1050,7 @@ def _with_prices(snap: state.Snapshot, by_id: dict[str, dict[str, Any]]) -> stat
     return snap
 
 
-def _weighted(
-    model: str, usage: dict[str, int], cost_usd: float, entered: tuple[float, float] | None = None
-) -> float:
+def _weighted(model: str, usage: dict[str, int], cost_usd: float, entered: tuple[float, float] | None = None) -> float:
     """Price-weighted tokens: the list cost in units of the model's input price, else plain tokens."""
     import litellm
 

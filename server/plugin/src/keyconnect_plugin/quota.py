@@ -135,7 +135,9 @@ def estimate_pct(history_weighted_tokens: list[float], rate: float | None) -> fl
     return m / rate
 
 
-def estimate_priced(history_weighted_tokens: list[float], price: tuple[float, float], weekly_budget_usd: float) -> float:
+def estimate_priced(
+    history_weighted_tokens: list[float], price: tuple[float, float], weekly_budget_usd: float
+) -> float:
     """Reservation on an account with an entered price: the caller's usual tokens at that price, not what the model
     cost them elsewhere (an unknown price is counted at the catalog's highest). Free still holds a trace, so an
     account that gives others 0% stays closed to them."""

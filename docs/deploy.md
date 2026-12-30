@@ -582,7 +582,7 @@ it as long as the server runs. To remove a setting, delete its line and keep the
 servers, give each the folder; one without the file leaves the values of the others alone.
 
 A mistake in `seed.yaml` stops keyconnect-api before anything is set up. `deploy.sh up` then prints the file, the field
-and what is wrong; correct it and run `deploy.sh up` again.
+or line, and what is wrong; correct it and run `deploy.sh up` again.
 
 ### Mail and first admin
 

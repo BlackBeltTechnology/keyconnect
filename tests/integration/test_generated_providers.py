@@ -17,6 +17,7 @@ from test_accounts_logins import _py, admin, ben, fo, group  # noqa: F401  (fixt
 from test_accounts_routing import keys  # noqa: F401  (fixture)
 from test_websec_bff import user  # noqa: F401  (fixture)
 
+FREE = {"input_price_per_1m": "0", "output_price_per_1m": "0"}
 BASE = "http://fake-provider:9000/v1"
 MIRROR = """
 import asyncio
@@ -73,7 +74,11 @@ def test_generated_provider_connects_and_routes(ben, fake, keys, allowed):
     secret = f"fake-key-{uuid.uuid4().hex[:8]}"
     r = ben.post(
         "/api/app/accounts",
-        json={"provider_id": "custom_openai", "fields": {"api_base": BASE, "api_key": secret}, "weekly_budget_usd": 10},
+        json={
+            "provider_id": "custom_openai",
+            "fields": {"api_base": BASE, "api_key": secret, **FREE},
+            "weekly_budget_usd": 10,
+        },
     )
     assert r.status_code == 201, r.text
     assert secret not in r.text

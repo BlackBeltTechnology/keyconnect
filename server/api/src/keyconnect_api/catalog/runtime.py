@@ -148,7 +148,9 @@ async def refresh_generated(sessions: Sessions, map_dir: str | Path) -> int:
         return 0
     async with sessions() as s, s.begin():
         md = await _last(s, MD_PROVIDERS)
-        defs = generated.generate(snap, dict(md.payload or {}) if md else {}, definitions.shipped(), allowlist.priced_prefixes() or None)
+        defs = generated.generate(
+            snap, dict(md.payload or {}) if md else {}, definitions.shipped(), allowlist.priced_prefixes() or None
+        )
         changed = await definitions.sync_generated(s, defs)
     log.info("generated provider definitions: %d (%d changed)", len(defs), changed)
     return changed

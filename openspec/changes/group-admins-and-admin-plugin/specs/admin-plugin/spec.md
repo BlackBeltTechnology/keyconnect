@@ -107,6 +107,13 @@ KeyConnect's records (`keyconnect-admin`, membership); the claim's role SHALL NO
 - **WHEN** LiteLLM posts a fresh claim for seated admin Ben to the plugin frame and the frame exchanges it
 - **THEN** the plugin shows "Signed in through LiteLLM as Ben" and its page APIs answer for Ben
 
+### Requirement: Several tabs of one admin
+The plugin's CSRF token SHALL belong to the gate session, so every tab of the same sign-in can save.
+
+#### Scenario: Two tabs
+- **WHEN** an admin opens the admin site in a second tab and then saves in the first
+- **THEN** the save works; a token of another sign-in is refused with 403
+
 ### Requirement: Groups page
 The Groups page SHALL show one group at a time, chosen from a one-row tab strip of the groups with a "+" tab ("New
 group") at its end, and let a realm admin create, rename and delete groups (membership). Under it SHALL be three cards:
@@ -576,6 +583,13 @@ table SHALL be used for every list page in the plugin.
 #### Scenario: Refused attempt listed
 - **WHEN** group admin Ana tries to revoke an invite link of "design"
 - **THEN** the audit log lists "Invite link revoke" by Ana with outcome "Refused"
+
+### Requirement: Audit values in words
+People, groups and accounts in the old and new value of an audit row SHALL be names where KeyConnect has them, and times the usual date text.
+
+#### Scenario: Gift in the audit log
+- **WHEN** Ana gives Ben 20% of "Team Claude" until November 28
+- **THEN** the row says "account Team Claude; from Ana Kovacs; to Ben Okafor" and "ends Nov 28", with no id and no ISO time
 
 ### Requirement: Refused attempts are capped in the audit log
 Refused group-admin attempts SHALL be written to the audit log at most 30 times per person per hour; later attempts

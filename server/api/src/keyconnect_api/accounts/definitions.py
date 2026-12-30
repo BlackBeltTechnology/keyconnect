@@ -166,7 +166,9 @@ class ConnectField(_M):
 INPUT_PRICE, OUTPUT_PRICE = "input_price_per_1m", "output_price_per_1m"
 PRICE_PARAMS = {INPUT_PRICE: "input_cost_per_token", OUTPUT_PRICE: "output_cost_per_token"}
 PRICE_FIELDS = [
-    ConnectField(name=n, label=f"{side} price, $ per 1M tokens", kind="text", required=True, hint="0 if it costs nothing")
+    ConnectField(
+        name=n, label=f"{side} price, $ per 1M tokens", kind="text", required=True, hint="0 if it costs nothing"
+    )
     for n, side in ((INPUT_PRICE, "Input"), (OUTPUT_PRICE, "Output"))
 ]
 API_KEY_FIELD = ConnectField(name="api_key", label="API key", kind="secret", required=True)
