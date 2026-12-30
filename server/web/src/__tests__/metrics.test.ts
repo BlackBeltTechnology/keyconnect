@@ -358,10 +358,64 @@ test("People filter from the address: only that person; nothing matching offers 
   const mock = await open("/metrics/people?people=u-ben");
   expect(calls(mock, "people")).toContain("people=u-ben");
   expect(document.querySelectorAll("tbody tr")).toHaveLength(1);
-  await open("/metrics/people?people=u-nobody");
+  await open("/metrics?models=kimi/k9", { usage: emptyUsage });
   expect(text()).toContain("Nothing matches these filters");
   await click(byText("button", "Clear filters"));
-  expect(document.querySelectorAll("tbody tr").length).toBeGreaterThan(1);
+  expect(location.search).toBe("");
+});
+
+// A2: a copied address shows the recipient the same page
+const PAGES = [["/metrics", "usage"], ["/metrics/performance", "performance"], ["/metrics/accounts", "accounts"], ["/metrics/people", "people"]];
+test("scope, group and time range are in the address of every metrics page, and a fresh load of it asks for the same", async () => {
+  let mock = await open("/metrics", { me: { is_admin: true } });
+  await click(byText('[data-action="metrics-scope"]', "All groups"));
+  const sel = document.getElementById("m-group") as HTMLSelectElement;
+  sel.value = "g-data"; sel.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle(); await settle();
+  await click(byText('[data-action="range"]', "7d"));
+  for (const [path] of PAGES) {
+    await click(document.querySelector(`a.nav-link[href="${path}"]`));
+    expect(location.pathname + location.search).toBe(`${path}?scope=all&group=g-data&range=7d`);
+  }
+  for (const [path, tab] of PAGES) {
+    mock = await open(`${path}?scope=all&group=g-data&range=7d`, { me: { is_admin: true } });
+    expect(calls(mock, tab)).toBe(`GET /api/web/kpi/${tab}?scope=all&range=7d&group_id=g-data`);
+    expect(document.querySelector('[data-action="range"][aria-pressed="true"]')?.textContent).toBe("7d");
+    expect((document.getElementById("m-group") as HTMLSelectElement).value).toBe("g-data");
+    expect(location.search).toBe("?scope=all&group=g-data&range=7d");
+  }
+  await click(document.querySelector('a.nav-link[href="/download"]'));
+  expect(location.search).toBe("");
+});
+
+test.each(PAGES)("a member who opens an admin's link to %s gets their own group, without the people they can't see", async (path, tab) => {
+  const mock = await open(`${path}?scope=all&group=g-data&range=7d&people=u-stranger,u-ben`);
+  expect(calls(mock, tab)).toBe(`GET /api/web/kpi/${tab}?scope=group&range=7d&people=u-ben`);
+  expect(mock.state.calls.some((c) => c.includes("scope=all") || c.includes("g-data"))).toBe(false);
+  expect(location.search).toBe("?scope=group&range=7d&people=u-ben");
+  await open(`${path}?scope=all&people=u-stranger`);
+  expect(text()).not.toContain("Nothing matches these filters");
+  expect(location.search).toBe("?scope=group");
+});
+
+test("a link to a group that is gone shows all groups", async () => {
+  const mock = await open("/metrics?scope=all&group=g-gone", { me: { is_admin: true } });
+  expect(mock.state.calls.some((c) => c.includes("g-gone"))).toBe(false);
+  expect(location.search).toBe("?scope=all");
+});
+
+// A6: "Whose tokens" adds up to the total, whatever source the requests carry
+const whose = () => Object.fromEntries([...document.querySelectorAll('section[aria-label="Whose tokens"] dl > div')].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
+test("Whose tokens: shared providers and refusals have a row, an unknown source is Everything else", async () => {
+  const sum = (requests: number, cost: number) => ({ requests, input: requests, output: 0, cache_read: 0, cost });
+  const usage = (sources: object) => (q: Record<string, string>) => ({ status: 200, body: { ...emptyUsage().body, meta: { ...emptyUsage().body.meta, scope: q.scope }, totals: sum(10, 124), models: [{ model: "openai/gpt-5.1", ...sum(10, 124), estimate: false }],
+    series: { "openai/gpt-5.1": [{ t: "2027-03-01T10:00:00Z", ...sum(10, 124) }] }, sources: { own: sum(0, 0), gift: sum(0, 0), spare: sum(0, 0), ...sources } } });
+  await open("/metrics", { usage: usage({ shared: sum(7, 100), none: sum(1, 0), later: sum(2, 24) }) });
+  expect(whose()).toEqual({ "Own accounts": "$0.00", Gifts: "$0.00", "Group's spare tokens": "$0.00", "Shared with all groups": "$100.00", "Refused, nobody's": "$0.00", "Everything else": "$24.00" });
+  await click(byText('[aria-label="Show"] button', "Requests"));
+  expect(whose()).toMatchObject({ "Shared with all groups": "7", "Refused, nobody's": "1", "Everything else": "2" });
+  await open("/metrics", { usage: usage({ own: sum(10, 124) }) });
+  expect(Object.keys(whose())).toEqual(["Own accounts", "Gifts", "Group's spare tokens"]);
 });
 
 test("the Usage chart switches between cost, tokens and requests", async () => {

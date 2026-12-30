@@ -1,6 +1,7 @@
 // shadcn/ui Dialog and Sheet on Base UI: focus stays inside, Escape and a click outside close, focus returns after.
 import { useState } from "react";
 import { Dialog as Base } from "@base-ui/react/dialog";
+import { openerNow, rememberOpener } from "../../lib/dialog-focus.js";
 import { cn } from "./cn.js";
 import { Button } from "./button.jsx";
 
@@ -10,12 +11,13 @@ const VISIBLE = "tw:h-(--vis-h,100vh)";
 
 function Shell({ onClose, slot, className, title, sub, foot, children }) {
   // a dialog that replaces another one does not fade in again (nothing flashes)
-  const [first] = useState(() => !document.querySelector("[data-slot=backdrop]"));
+  const [first] = useState(() => { const none = !document.querySelector("[data-slot=backdrop]"); if (none) rememberOpener(); return none; });
+  const back = () => (document.querySelector("[data-slot=backdrop], #overlay-root [role=dialog]") ? false : openerNow()); // another one replaced it: it has the focus
   return (
     <Base.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
       <Base.Portal>
         <Base.Backdrop data-slot="backdrop" className={cn("tw:fixed tw:inset-x-0 tw:top-0 tw:z-(--z-overlay) tw:bg-overlay", first && "tw:transition-opacity tw:duration-200 tw:data-starting-style:opacity-0", VISIBLE)} />
-        <Base.Popup data-slot={slot} className={cn(POPUP, className, !first && "tw:transition-none")}>
+        <Base.Popup data-slot={slot} finalFocus={back} className={cn(POPUP, className, !first && "tw:transition-none")}>
           <header className="tw:flex tw:items-center tw:justify-between tw:gap-3 tw:border-0 tw:border-b tw:border-solid tw:border-border tw:px-5 tw:py-4">
             <div className="tw:min-w-0">
               <Base.Title className="tw:m-0 tw:text-lg tw:font-semibold tw:wrap-anywhere">{title}</Base.Title>

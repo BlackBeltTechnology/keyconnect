@@ -3,6 +3,7 @@
 // and "Then sort the rest by" (a named strategy, or Custom: the sort-key builder). Stored as one spareOrder list:
 // [{key: "owner", rank: [user ids]}?, ...strategy keys], so the gate and the schema are unchanged.
 // The preview is the server's (POST /api/web/group/preview, routing.explain): this module only renders it.
+import { count } from "../lib/format.js";
 import { html } from "../lib/html.js";
 import { icon, button, segmented } from "../components/ui.js";
 
@@ -133,7 +134,7 @@ export function orderSentence(order, people = []) {
   return first.length ? `${first.join(", ")} first, then ${how}` : how[0].toUpperCase() + how.slice(1);
 }
 
-const left = (ms) => { const m = Math.max(1, Math.round((ms - Date.now()) / 60_000)); return m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`; };
+const left = (ms) => { const m = Math.max(1, Math.round((ms - Date.now()) / 60_000)); return m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : count(Math.round(m / 1440), "day"); };
 /** Why an account has its place: what the chosen order compares ("resets in 2 h · 40% left"). */
 const facts = (v) => [v?.reset != null ? `resets in ${left(v.reset)}` : "", v?.headroom != null ? `${Math.round(v.headroom)}% left` : ""].filter(Boolean).join(" · ");
 /** The accounts that would answer one person's next request to one model, in the order they are tried. */

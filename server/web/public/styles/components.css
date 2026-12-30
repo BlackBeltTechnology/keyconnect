@@ -297,3 +297,7 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
   .lg-shot { display: none; }
   .lg-form { padding: var(--space-8) var(--space-6); }
 }
+
+/* a long name without spaces breaks instead of making the page wider */
+.cell-main, .row > div, .drawer-head > div, .modal-head > h2, .page-head > div, .answer-t { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .quota-top, .quota-key { flex-wrap: wrap; } .quota .quota-top > span, .table td .quota-top > .num, .quota-key-item { white-space: normal; overflow-wrap: anywhere; } .table td { overflow-wrap: anywhere; } }

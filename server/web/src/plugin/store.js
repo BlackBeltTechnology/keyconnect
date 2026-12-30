@@ -1,7 +1,9 @@
 // Plugin data: everything the pages show, loaded from /kc-plugin/api and kept in the shapes the approved mock's
 // pages read (mockups/admin-surfaces/js/data.js, plugin-data.js), so the page code stays the reviewed code. Groups are
 // keyed by name in these shapes (as in the mock); `gid(name)` gives the id the API wants. `load()` refreshes it all.
+import { count } from "../lib/format.js";
 import { api } from "./api.js";
+import { KEY_INFO, orderSentence } from "./views.js";
 
 export const ME = { id: null, name: "", web: "" };
 export const GROUPS = [];
@@ -65,7 +67,7 @@ function expiry(iso, status) {
   if (status === "revoked") return "revoked";
   const m = minsUntil(iso);
   if (!m) return `expired ${when(iso)}`;
-  if (m < 120) return `in ${Math.round(m)} minutes`;
+  if (m < 120) return `in ${count(Math.round(m), "minute")}`;
   if (m < 2880) return `in ${Math.round(m / 60)} hours`;
   return `in ${Math.round(m / 1440)} days`;
 }
@@ -89,16 +91,22 @@ const ACTION_WORDS = {
 };
 export const actionWords = (a) => ACTION_WORDS[a] || (a.charAt(0).toUpperCase() + a.slice(1)).replace(/[._]/g, " ").replace(/ refused$/, "");
 const KEY_WORDS = {
-  highestLimit: "highest share", defaultLimit: "default share", biggestGift: "biggest gift",
-  leftoverMargin: "leftover margin", askExpiryDays: "ask expiry", providerHighestLimit: "provider limits",
-  sortKeys: "allowed options", spareOrder: "order", home_group: "home group", status: "status", name: "name",
+  highestLimit: "share of one account", defaultLimit: "default limit for new accounts", biggestGift: "one gift",
+  leftoverMargin: "reserve when sharing leftovers", askExpiryDays: "unanswered asks end after", providerHighestLimit: "share of a provider's account",
+  sortKeys: "sorting the group admin may use:", spareOrder: "whose tokens are used first:", spareMovable: "members may use shared tokens before their own:",
+  timeout: "whole answer", stream_timeout: "first byte", target: "points to", group_admin_of: "group admin of", max_uses: "people at most", home_group: "home group", status: "status", name: "name",
   limit_pct: "limit", admin_disabled: "paused by an admin", role: "role", ask_groups: "can ask in",
 };
 const show = (k, v) => {
   if (v == null) return "";
   if (k === "home_group" || k === "group_admin_of") return gname(v) || String(v);
   if (k === "ask_groups" && Array.isArray(v)) return v.map(gname).join(", ");
-  if (k === "spareOrder" && Array.isArray(v)) return v.map((e) => e.key).join(", then ");
+  if (k === "spareOrder" && Array.isArray(v) && v.length) return orderSentence(v);
+  if (k === "sortKeys" && Array.isArray(v)) return v.map((x) => KEY_INFO[x]?.label.toLowerCase() || x).join(", ");
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (k === "askExpiryDays") return count(v, "day");
+  if (k === "timeout" || k === "stream_timeout") return `${v} s`;
+  if (["highestLimit", "defaultLimit", "biggestGift", "leftoverMargin", "limit_pct"].includes(k)) return `${v}%`;
   if (k === "caps") return Object.entries(v).map(([g, pct]) => `${g === "*" ? "every group" : gname(g) || "a deleted group"} ${pct}%`).join(", ") || "an even split";
   if (typeof v === "object") return Array.isArray(v) ? v.join(", ") : Object.entries(v).map(([a, b]) => `${a} ${b}`).join(", ");
   return String(v);
@@ -107,7 +115,7 @@ function change(before, after) {
   if (!before && !after) return ["", ""];
   const keys = [...new Set([...Object.keys(before || {}), ...Object.keys(after || {})])]
     .filter((k) => JSON.stringify((before || {})[k]) !== JSON.stringify((after || {})[k]) && !["outcome", "email"].includes(k));
-  const side = (o) => keys.filter((k) => o && o[k] != null).map((k) => `${KEY_WORDS[k] || k} ${show(k, o[k])}`.trim()).join("; ");
+  const side = (o) => keys.filter((k) => o && o[k] != null).map((k) => `${KEY_WORDS[k] || k.replaceAll("_", " ")} ${show(k, o[k])}`.trim()).join("; ");
   return [side(before), side(after)];
 }
 function subject(r) {
@@ -188,7 +196,7 @@ async function loadModels() {
     .map(([id, r]) => [id, { ...settingsOf(r.settings), ...(r.settings.headers.length && { headers: r.settings.headers.map((name) => ({ name })) }) }])));
   Object.assign(GATEWAY, { timeout: m.gateway.timeout, streamTimeout: m.gateway.stream_timeout });
   replace(ALIASES, m.short_names.map((s) => ({ alias: s.name, target: s.target })));
-  Object.assign(COST_MAP, { source: m.source?.name || "not loaded yet", version: m.source ? when(m.source.updated_at) : "not yet", models: m.models.length });
+  Object.assign(COST_MAP, { source: m.source?.name || "", version: m.source ? when(m.source.updated_at) : "", models: m.models.length });
 }
 
 async function loadRequests() {

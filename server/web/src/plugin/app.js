@@ -4,6 +4,7 @@
 // it is accepted only from the parent window on our own origin and exchanged for a plugin session.
 import { html } from "../lib/html.js";
 import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, emptyState, select, setSprite } from "../components/ui.js";
+import { count } from "../lib/format.js";
 import { mount, render, openOverlay, closeOverlay, toast, onRender } from "./kit.js";
 import { mountAccounts } from "./accounts/index.jsx";
 import { api, onSessionLost } from "./api.js";
@@ -56,6 +57,7 @@ const grpForm = () => { const f = S.grp.form; return modal({ title: f.mode === "
   foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: f.mode === "new" ? "Create group" : "Rename", variant: "primary", action: "grpSave" })}` }); };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const draft = () => S.grp.draft || (S.grp.draft = clone(RULES[S.grp.sel]));
+const dropDraft = () => Object.assign(S.grp, { draft: null, saveErr: "", conflict: false });
 const forSave = (d) => ({ ...d, spareOrder: d.spareOrder || REALM_DEFAULT_ORDER });
 
 function firstRun() {
@@ -107,7 +109,7 @@ function groupsPage() {
       ${more ? html`<div id="grp-more">
       ${row("Share of a Claude account", "If Claude accounts need a lower limit", html`<select class="select" id="r-prov" aria-label="Share of a Claude account" data-change="ruleProv">${[["", "Same as above"], ...pct(10, d.highestLimit).map((v) => [v, `up to ${v}%`])].map(([v, l]) => html`<option value="${v}" ${String(v) === String(d.providerHighestLimit.anthropic ?? "") ? "selected" : ""}>${l}</option>`)}</select>`)}
       ${row("Reserve when sharing leftovers", "Near a reset, owners can share more than the limit. This much stays theirs", sel("leftoverMargin", pct(0, 50), "Reserve when sharing leftovers"))}
-      ${row("Unanswered asks end after", "", sel("askExpiryDays", Array.from({ length: 30 }, (_, i) => i + 1), "Unanswered asks end after", (v) => `${v} ${v === 1 ? "day" : "days"}`))}
+      ${row("Unanswered asks end after", "", sel("askExpiryDays", Array.from({ length: 30 }, (_, i) => i + 1), "Unanswered asks end after", (v) => count(v, "day")))}
       ${row("Members may use shared tokens before their own", "Off: their own accounts always come first", html`<label class="switch" for="r-spareMovable"><input type="checkbox" role="switch" id="r-spareMovable" data-change="ruleMovable" ${d.spareMovable !== false ? "checked" : ""}><span class="sr-only">Members may use shared tokens before their own</span></label>`)}
       <div class="grp-order"><div class="set-label">Whose tokens are used first</div>
       <p class="muted text-xs">Now: ${orderSentence(order)}. The group admin decides, using the sorting you allow here.</p>
@@ -117,13 +119,13 @@ function groupsPage() {
   </section></div>
   <div class="settings"><section aria-labelledby="h-links"><h2 id="h-links" class="set-title">Invite links</h2>
       <p class="muted text-sm">Anyone who opens a working link can join ${name}.</p>
-      ${links.length ? links.map((l) => html`<div class="set-row"><div class="cell-main"><span>${l.max === 1 ? "One person" : l.max ? `Up to ${l.max} people` : "Any number of people"}</span><small>by ${l.byName || person(l.by).name} · ${l.uses} joined${l.status === "live" ? ` · ends ${l.expires}` : ""}</small></div>
+      ${links.length ? links.map((l) => html`<div class="set-row"><div class="cell-main"><span>${l.max === 1 ? "One person" : l.max ? `Up to ${count(l.max, "person", "people")}` : "Any number of people"}</span><small>by ${l.byName || person(l.by).name} · ${l.uses} joined${l.status === "live" ? ` · ends ${l.expires}` : ""}</small></div>
         ${l.status === "live" ? button({ label: "Revoke", size: "sm", variant: "ghost-danger", action: "linkRevokeAdmin", attrs: `data-id="${l.id}"` }) : quiet(l.status === "revoked" ? "Revoked" : "Ended", false)}</div>`) : html`<p class="oe-empty mt-2">No invite links.</p>`}
       ${row("A link works for", "Every group. Links made earlier keep their end date", html`<select class="select" id="r-linkmax" aria-label="A link works for" data-change="linkMax">${DAY_CHOICES.map((v) => html`<option value="${v}" ${v === INVITE.maxDays ? "selected" : ""}>up to ${v} ${v === 1 ? "day" : "days"}</option>`)}</select>`)}
   </section></div>
   ${dirty ? html`<div class="savebar" role="region" aria-label="Unsaved changes"><span class="dirty">${icon("alert-circle", "icon-sm")}Unsaved changes to ${name}</span>
     ${S.grp.saveErr ? html`<span class="field-error" role="alert">${S.grp.saveErr}</span>` : ""}
-    <div class="row">${button({ label: "Discard", variant: "ghost", action: "discard" })}${button({ label: "Save", variant: "primary", action: "saveRules", disabled: orderBad.length > 0 })}</div></div>` : ""}
+    <div class="row">${button({ label: S.grp.conflict ? "Reload" : "Discard", variant: "ghost", action: "discard" })}${button({ label: "Save", variant: "primary", action: "saveRules", disabled: orderBad.length > 0 || S.grp.conflict })}</div></div>` : ""}
   </div></div>`;
 }
 
@@ -190,7 +192,7 @@ mount(view, {
       foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: `Delete ${n}`, variant: "danger", action: "grpDeleteOk" })}` })); },
   grpDeleteOk: async () => { const n = S.grp.sel; const r = await act(() => api.deleteGroup(gid(n)), null);
     if (r?.error) return toast(r.error, "warn"); S.grp.sel = GROUPS[0]?.name || null; S.grp.draft = null; closeOverlay(); toast(`${n} deleted.`); },
-  pickGroup: (el) => { S.grp.sel = el.dataset.value; S.grp.draft = null; S.grp.saveErr = ""; S.grp.adminErr = ""; render(); },
+  pickGroup: (el) => { S.grp.sel = el.dataset.value; dropDraft(); S.grp.adminErr = ""; render(); },
   rule: (el) => {
     const d = draft(); d[el.dataset.key] = Number(el.value);
     for (const k of ["defaultLimit", "biggestGift"]) d[k] = Math.min(d[k], d.highestLimit);
@@ -200,7 +202,8 @@ mount(view, {
   ruleMovable: (el) => { draft().spareMovable = el.checked; render(); },
   ruleProv: (el) => { const d = draft(); if (el.value) d.providerHighestLimit.anthropic = Number(el.value); else delete d.providerHighestLimit.anthropic; render(); },
   sortKey: (el) => { S.grp.more = true; const d = draft(), k = el.dataset.key; d.sortKeys = el.checked ? [...d.sortKeys, k] : d.sortKeys.filter((x) => x !== k); render(); },
-  discard: () => { S.grp.draft = null; S.grp.saveErr = ""; render(); },
+  discard: async () => { if (S.grp.conflict) await reload("groups"); // what the other admin saved
+    dropDraft(); render(); },
   resetGroupOrder: () => { draft().spareOrder = null; render(); },
   saveRules: async () => {
     const name = S.grp.sel, d = draft(), id = gid(name);
@@ -209,9 +212,9 @@ mount(view, {
     S._commit = async () => {
       const resetOnly = !d.spareOrder && RULES[name].spareOrder;
       const r = await act(async () => { if (resetOnly) { const o = await api.resetOrder(id, TOKENS[name]); TOKENS[name] = o.token; } return api.saveRules(id, forSave(d), TOKENS[name]); }, "groups");
-      if (r?.error) { S.grp.saveErr = r.error; closeOverlay(); return; }
-      S.grp.draft = null; S.grp.saveErr = ""; closeOverlay();
-      toast(`Rules for ${name} saved.${clamps.length ? ` ${clamps.length} clamp${clamps.length > 1 ? "s" : ""} applied and the people affected are notified.` : ""}`);
+      if (r?.error) { S.grp.saveErr = r.error; S.grp.conflict = r.conflict; closeOverlay(); return; }
+      dropDraft(); closeOverlay();
+      toast(`Rules for ${name} saved.${clamps.length ? ` ${clamps.length} ${clamps.length === 1 ? "clamp" : "clamps"} applied and the people affected are notified.` : ""}`);
     };
     const spareLast = RULES[name].spareMovable !== false && d.spareMovable === false; // admin-plugin "Spare tokens movable switch"
     if (!clamps.length && !spareLast) return S._commit();

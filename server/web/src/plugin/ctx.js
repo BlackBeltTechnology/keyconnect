@@ -23,7 +23,7 @@ export async function reload(tab = null) {
 }
 
 /** Run a write, then refresh what it touched (`tab`: one page, null: everything). Errors come back as text, except a
- *  request to sign in again (temporary passwords), which the caller handles. */
+ *  request to sign in again (temporary passwords), which the caller handles. `conflict`: someone else changed it first. */
 export async function act(fn, tab = S.tab) {
   try {
     const out = await fn();
@@ -31,6 +31,6 @@ export async function act(fn, tab = S.tab) {
     return out;
   } catch (e) {
     if (e.extra?.sign_in_url) return { error: message(e), signIn: e.extra.sign_in_url };
-    return { error: message(e) };
+    return { error: message(e), conflict: e.status === 409 };
   }
 }

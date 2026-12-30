@@ -157,7 +157,7 @@ test("spare order: reset to default, and a 409 asks to reload", async () => {
   await click(byText("button", "Reset to default"));
   expect((document.getElementById("go-s-expiring") as HTMLInputElement).checked).toBe(true);
   await click(byText("button", "Save order"));
-  expect(text()).toContain("Someone else changed the order. Reload to see it, then make your change again.");
+  expect(text()).toContain("Someone else changed the rules. Reload them, then make your change again.");
 });
 
 test("preview with no account says there is no room, without a status code", async () => {
@@ -259,4 +259,26 @@ test("spare order: a save answered with sorted keys (as keyconnect-api does) rea
   await click(byText("button", "Save order"));
   expect(text()).toContain("Saved. Used for the next new conversation.");
   expect((document.getElementById("go-s-room") as HTMLInputElement).checked).toBe(true);
+});
+
+// A4: after a save someone else beat, Reload loads their values and the next save works
+test("two admins: Reload after a conflict shows the other's order, and saving works again", async () => {
+  const mock = await open("/group/sharing", GA), g = mock.state.group;
+  await click(document.querySelector('[data-action="ga-order-reset"]'));
+  g.rules.spareOrder = [{ key: "capacity", dir: "desc" }]; g.rules.defaultLimit = 35; g.rev++;
+  await click(document.querySelector('[data-action="ga-order-save"]'));
+  expect(text()).toContain("Someone else changed the rules.");
+  expect(document.querySelector<HTMLButtonElement>('[data-action="ga-order-save"]')!.disabled).toBe(true);
+  await click(byText('[data-action="ga-order-discard"]', "Reload"));
+  await until(() => (document.getElementById("def-limit") as HTMLSelectElement).value === "35");
+  expect(state.ui.order.order).toEqual([{ key: "capacity", dir: "desc" }]);
+  await click(document.querySelector('[data-action="ga-order-reset"]'));
+  await click(document.querySelector('[data-action="ga-order-save"]'));
+  expect(g.rules.spareOrder[0].key).toBe("reset");
+  g.rules.defaultLimit = 40; g.rev++; // the limit: loaded at once when nothing else is being edited
+  await change(document.getElementById("def-limit"), "55");
+  await until(() => (document.getElementById("def-limit") as HTMLSelectElement).value === "40");
+  expect(text()).toContain("They are loaded now; pick the limit again.");
+  await change(document.getElementById("def-limit"), "55");
+  expect(g.rules.defaultLimit).toBe(55);
 });
