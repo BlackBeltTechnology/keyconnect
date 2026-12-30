@@ -10,8 +10,8 @@ use its spare tokens.
 
 ## Account
 
-An **account** is a subscription (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi) or an API key (Z.ai GLM, OpenAI and
-other pay-per-token providers) that a member connects in
+An **account** is a subscription (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi) or an API key (Z.ai GLM Coding Plan, Z.ai API,
+OpenAI and other providers) that a member connects in
 the desktop app. The owner decides how much of it others may use:
 
 - **Don't let others go over** (the limit): others can use the account until its quota window reaches this percentage, for

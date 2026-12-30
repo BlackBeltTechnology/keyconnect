@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-KeyConnect is a lean key router built on **unmodified, auto-updated LiteLLM**. It adds
+KeyConnect is a lean key router built on **unmodified LiteLLM** (updated by hand at each release). It adds
 subscription OAuth accounts, quota sharing inside Keycloak groups, security, per-user usage KPIs,
 a web client and a Tauri 2 desktop app. Server: a thin LiteLLM plugin (`server/plugin`, extension
 points only, never a fork) plus `keyconnect-api` (`server/api`, Python, uv); web client

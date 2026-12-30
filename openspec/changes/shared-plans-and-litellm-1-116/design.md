@@ -50,17 +50,21 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
   before the reading, and a refresh on an account with unknown usage is followed by a reading: Kimi and Gemini have no
   keep-alive, so a shared plan would otherwise stay closed after a quiet night.
 - **D3 Two Z.ai entries.** The generated provider is skipped today because the hand-written plan claims it (`generated.py`
-  `_taken`). A hand-written plan no longer claims. A generated id equal to a hand-written id or family gets `_api`, so it
+  `_taken`). A hand-written plan no longer claims. A generated provider whose id or model prefix a hand-written definition
+  has gets `_api` (not the family: Kimi's family is `moonshot`, and the stored id `moonshot` must stay), so it
   becomes `zai_api`, "Z.ai API", as Gemini API stands next to Gemini. Its family is `zai_api` too, so a conversation never moves between the two: the plan speaks
   Anthropic's format, the API its own, and thinking would not survive. The plan is renamed "Z.ai GLM Coding Plan".
   The plan entry asks the usage endpoint first. Only an answer that names the missing "coding plan" (Z.ai: code 500 in
   the body) refuses with the pointer; anything else goes on to the normal key check, so a mistyped key keeps its message.
-  The same call is the first reading. Connected accounts keep working for their owner. The same key may
+  The first reading after the connect (D2) asks again. Connected accounts keep working for their owner. The same key may
   be connected in both entries; the release notes tell people with a pay-per-use key to add it as Z.ai API.
 - **D4 No credit.** Ordinary rate limits also speak of quota and billing (Google, Groq), and a busy provider must still
   connect. So: a 402; a 429 only with the code `insufficient_quota` or Z.ai's 1113; another 4xx whose text says
   "credit balance is too low", "insufficient balance", "insufficient funds" or "insufficient credits". Checked before
   the rate-limit rule. The provider's text is not shown: it may echo the request.
+  LiteLLM's answer is text only, and its OpenAI client (OpenAI, Z.ai) keeps the provider's message without the code. So
+  for a 429 two exact sentences count like the codes: Z.ai's "Insufficient balance or no resource package" and OpenAI's
+  "exceeded your current quota" together with its `platform.openai.com` link (Google writes the first half too).
 - **D5 The provider's own error.** When no account is left and this request got at least one provider failure, the client
   gets the last one instead of `keyconnect_no_room`: a new error with the provider's status and type and its scrubbed
   message. Retry-After is today's earliest opening (`decision.refusal.retry_after_s`); an overload without a cooldown
