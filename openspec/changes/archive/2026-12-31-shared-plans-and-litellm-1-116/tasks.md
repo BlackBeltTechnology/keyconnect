@@ -47,4 +47,4 @@ Tests first in every group: seen red, then green. Tests of `test-plan.md` are fo
   LiteLLM pin (`docs-sync`). Verify: docs tests, `ops/docs-impact.py`.
   Ran: `test_docs_site.py` + `test_design_system.py` (13 passed), `ops/docs-impact.py` with the two plugin pages reviewed (exit 0).
 - [x] 5.2 Upgrade from 0.5.1 and roll back on a real install. Verify: test-plan 27; `.github/rollback-floor` is 0.5.2, `docs/deploy.md` says so.
-- [ ] 5.3 `code-review` and `code-quality`, dry run green, list of known bugs shown to the user before the tag.
+- [x] 5.3 `code-review` and `code-quality`, dry run green, list of known bugs shown to the user before the tag.

@@ -6,12 +6,12 @@ Defines how KeyConnect runs on unmodified, auto-updated LiteLLM: the extension-p
 ## Requirements
 
 ### Requirement: Unmodified LiteLLM image
-The gateway image SHALL be built `FROM` the official LiteLLM image pinned by digest, adding only the keyconnect-plugin package and configuration, and replacing one dependency: `orjson` (flaws with no fixed release) by the hash-pinned `meteorjson` wheels and their `orjson` import shim. It MUST NOT contain a fork or a source patch. KeyConnect MUST NOT import or enable `litellm-enterprise` and MUST use no licensed LiteLLM feature; the official image may ship that package under its own licence, and its licence review is an open question.
+The gateway image SHALL be built `FROM` the official LiteLLM image pinned by digest, adding only the keyconnect-plugin package and configuration. It MUST NOT contain a fork or a source patch. KeyConnect MUST NOT import or enable `litellm-enterprise` and MUST use no licensed LiteLLM feature; the official image may ship that package under its own licence, and its licence review is an open question.
 
 #### Scenario: Gateway image contents
 - **WHEN** the gateway image is built for a release
 - **THEN** its base layer is the official LiteLLM image referenced by an immutable digest
-- **AND** the only additions are the keyconnect-plugin package, configuration files and the pinned `meteorjson` wheels, and the only removal is `orjson`
+- **AND** the only additions are the keyconnect-plugin package and configuration files
 
 #### Scenario: No enterprise feature enabled
 - **WHEN** the plugin and configuration are scanned in CI
@@ -22,7 +22,7 @@ The gateway image SHALL be built `FROM` the official LiteLLM image pinned by dig
 - **THEN** none reproduces, and `import orjson` loads `meteorjson`
 
 ### Requirement: Plugin install leaves LiteLLM unchanged
-The plugin SHALL be installed with `pip install --no-deps`, with its dependencies pinned to versions compatible with the pinned LiteLLM image. A CI hash check MUST prove that every LiteLLM package file and every dependency file in the gateway image is identical to the official image, except the `orjson` to `meteorjson` swap.
+The plugin SHALL be installed with `pip install --no-deps`, with its dependencies pinned to versions compatible with the pinned LiteLLM image. A CI hash check MUST prove that every LiteLLM package file and every dependency file in the gateway image is identical to the official image.
 
 #### Scenario: Hash check after install
 - **WHEN** CI compares file hashes of the installed LiteLLM package and its dependencies in the gateway image against the official image
@@ -211,7 +211,7 @@ The conversation key SHALL be, in order: the key recorded for a `previous_respon
 - **THEN** turn 2 is routed to account A
 
 #### Scenario: Unknown previous_response_id
-- **WHEN** a request carries a `previous_response_id` that is not in KeyConnect's pin map and a `prompt_cache_key` pinned to account B
+- **WHEN** a request to a provider with a Responses API carries a `previous_response_id` that is not in KeyConnect's pin map and a `prompt_cache_key` pinned to account B
 - **THEN** the request is routed to account B
 
 #### Scenario: Request ids are not conversations
@@ -278,7 +278,7 @@ If a spike shows LiteLLM re-invokes the KeyConnect strategy on retry with the fa
 - **AND** the caller's next request is routed to another account because A is in cooldown
 
 ### Requirement: Model-conditional queue errors
-The strategy SHALL use the first queue item that can serve the requested model and has room. The accounts that can serve are those of the caller's home group and the accounts behind gifts the caller received (ask-only groups). If none serves the model, it SHALL return HTTP 404 `keyconnect_model_not_available`. If accounts exist but none has room, it SHALL return HTTP 429 with type `keyconnect_no_room` and `Retry-After` set to the earliest reset, in the error format of the request's dialect.
+The strategy SHALL use the first queue item that can serve the requested model and has room. The accounts that can serve are those of the caller's home group and the accounts behind gifts the caller received (ask-only groups). If none serves the model, it SHALL return HTTP 404 `keyconnect_model_not_available`. If accounts exist but none has room, and this request reached no provider (else see "Provider refusal answered when every account refused"), it SHALL return HTTP 429 with type `keyconnect_no_room` and `Retry-After` set to the earliest reset, in the error format of the request's dialect.
 
 #### Scenario: Model not served in the group
 - **WHEN** a caller requests `gemini/gemini-2.5-pro` and no account in the caller's group serves it, and no gift the caller received does
@@ -288,6 +288,10 @@ The strategy SHALL use the first queue item that can serve the requested model a
 - **WHEN** every account serving the model is closed for the caller and the earliest reset is in 1200 seconds
 - **THEN** the response is HTTP 429 with type `keyconnect_no_room` and `Retry-After: 1200`
 - **AND** the body is a valid error for Responses, Chat Completions or Messages, matching the request's endpoint
+
+#### Scenario: Room in a few seconds
+- **WHEN** no account has room and the earliest one opens in 40 seconds
+- **THEN** the 429 is answered within 4 seconds, not after waiting for the opening
 
 #### Scenario: Served by a gift from another group
 - **WHEN** Ana's home group has no account serving `gpt-5` and her queue holds a gift on Kenji's "GPT Team" from her ask-only group "design"
@@ -378,12 +382,28 @@ A provider 429 on a Claude subscription account without `anthropic-ratelimit-uni
 - **THEN** the whole account cools down for 50 minutes
 
 ### Requirement: Provider refusal answered when every account refused
-When every candidate account refused the model, the client SHALL receive the provider's own status, error type and message in its dialect, secrets scrubbed, never `keyconnect_no_room` or a replaced or redacted message, with a `Retry-After` up to the earliest end of the model's cooldowns. The scrubbed provider message SHALL be logged for operators.
+When every candidate account refused the model, the client SHALL receive the provider's own status, error type and message in its dialect, secrets scrubbed, never `keyconnect_no_room` or a replaced or redacted message, with a `Retry-After` up to the earliest end of the model's cooldowns. When a request reached at least one provider, every attempt failed and no account is left, the client SHALL likewise receive the last provider error instead of `keyconnect_no_room`, with `Retry-After` set to the earliest opening when one is known. The message SHALL NOT hold the account's key, another credential, an organisation id or an email address. The scrubbed provider message SHALL be logged for operators.
 
 #### Scenario: Only account refused the model
 - **WHEN** the only Claude Max account serving `claude-haiku-5-5` answers 429 `rate_limit_error` "Error" without unified headers
 - **THEN** the client receives 429 with type `rate_limit_error` and message "Error"
 - **AND** a `claude-haiku-5-5` request within 30 seconds gets the same 429 with a `Retry-After` and no upstream call
+
+#### Scenario: Overloaded provider
+- **WHEN** the only account serving `claude-sonnet-5-5` answers 529 `overloaded_error` "Overloaded" on every attempt
+- **THEN** a Messages client receives 529 and a Responses or Chat client 503, with the message "Overloaded"
+
+#### Scenario: Credit used up
+- **WHEN** the only OpenAI account answers 429 `insufficient_quota`
+- **THEN** the client receives 429 with the provider's message about its quota
+
+#### Scenario: Provider asks to wait
+- **WHEN** the only account answers 429 with `Retry-After: 20`
+- **THEN** the client receives the 429 with a `Retry-After` within 6 seconds, not after 20
+
+#### Scenario: No account was asked
+- **WHEN** every account is closed before any provider is called
+- **THEN** the client receives 429 `keyconnect_no_room`
 
 ### Requirement: Auth failures refresh once
 On a provider 401 the gateway SHALL ask keyconnect-api to refresh the account's token once, at most one refresh per account per 60 seconds. A 403 MUST NOT trigger a refresh; it is a provider refusal and is returned. The request is retried only when gateway retry is enabled; otherwise the error goes to the client. Only a refresh rejected with an `invalid_grant`-class error SHALL mark the account "needs login" (see `subscription-accounts`).
@@ -833,15 +853,19 @@ No log of any KeyConnect component or LiteLLM SHALL contain prompts, completions
 - **THEN** none of the markers, tokens or the master key appear
 
 ### Requirement: LiteLLM update pipeline
-Renovate SHALL track LiteLLM `main-stable` and open a pull request pinning the new digest. Before merge a maintainer MUST run the release dry run on it (recorded-fixture suite and every stack test) and the live suite locally (see `protocol-conformance`); a failure blocks the merge. A merge leads to a release tag that builds images and installers. Operators bump `KEYCONNECT_VERSION` by Renovate or by hand.
+KeyConnect SHALL ship LiteLLM `main-stable` pinned by digest, the same version in the image and in the Python workspace. The pin is moved by hand while a release is prepared, to the newest `main-stable`. No bot opens updates and a running server MUST NOT change its LiteLLM version by itself. Before the release tag a maintainer MUST run the release dry run on the branch (recorded-fixture suite and every stack test); a failure blocks the release. Operators get the new LiteLLM by updating `KEYCONNECT_VERSION`.
 
 #### Scenario: New LiteLLM release passes
-- **WHEN** LiteLLM publishes a new `main-stable` image and both conformance suites pass on it
-- **THEN** a pull request with the new digest is ready for a person to merge
+- **WHEN** a maintainer pins the newest `main-stable` while preparing a release and the dry run passes
+- **THEN** the release ships that LiteLLM version
 
 #### Scenario: New LiteLLM release breaks conformance
-- **WHEN** the conformance suite fails on the bumped digest
-- **THEN** the pull request is not merged and the running version is unchanged
+- **WHEN** a suite fails on the new digest
+- **THEN** the release is not tagged with it until the failure is fixed or the previous digest is restored
+
+#### Scenario: Image and workspace differ
+- **WHEN** only one of the image digest and the Python pin is moved
+- **THEN** the test suite fails and names both versions
 
 ### Requirement: Rollback one minor version
 Rollback SHALL be supported one minor version back, unless the release declares a newer minimum rollback version (release-deployment "Declared minimum rollback version"), in which case the backup is restored. KeyConnect migrations SHALL otherwise be expand/contract so version N-1 runs on schema N. A Postgres backup SHALL be taken nightly and before every upgrade. CI SHALL check LiteLLM Prisma migrations and the Keycloak and Postgres major versions between releases, and block automatic rollback across a destructive migration or a Keycloak or Postgres major, in which case the backup is restored.
@@ -1020,7 +1044,7 @@ A session header or top-level `session_id` the client sent itself SHALL be left 
 - **THEN** Fireworks receives "0199-abc" and the conversation is pinned by the same value
 
 ### Requirement: Every offered provider is swept before a release
-A release SHALL be stopped unless one request per offered provider, dialect and streaming mode, sent through the built LiteLLM image without network, gives the same upstream request with and without the conversation id, apart from the session header or body field named per provider in the test's expectation file. A provider, dialect and streaming mode that sends no request SHALL be named in that file with its reason.
+A release SHALL be stopped unless one request per offered provider, dialect and streaming mode, sent through the built LiteLLM image without network, gives the same upstream request with and without the conversation id, apart from the session header or body field named per provider in the test's expectation file. A provider, dialect and streaming mode that sends no request SHALL be named in that file with its reason. An offered provider that sends no request in any of them SHALL stop the release, unless the reason is the missing network of the check itself.
 
 #### Scenario: LiteLLM update drops a header
 - **WHEN** a new LiteLLM image no longer sends `x-session-affinity` to Fireworks
@@ -1051,3 +1075,21 @@ For a provider outside KeyConnect's capability table, a thinking level LiteLLM's
 #### Scenario: Cache key on a model served in Claude's format
 - **WHEN** pi sends `prompt_cache_key` to `opencode_go/claude-haiku-5-5`
 - **THEN** the request is sent without that field
+
+### Requirement: Every thinking block of an earlier answer goes back
+A replayed answer SHALL reach the provider with every thinking block it was written with, in the same order and place, also when several blocks stand directly next to each other. It SHALL hold for plain text answers and for answers with the client's own tool calls. In a request with the provider's server-side tools, adjacent blocks MAY follow LiteLLM's rule, because the provider refuses blocks whose hidden step is missing.
+
+#### Scenario: Thinking followed by narration
+- **WHEN** Claude answers with a thinking block, a narration block and a text, and the client replays the answer over Responses in the next turn
+- **THEN** both blocks with their signatures stand before the text in the provider request
+
+#### Scenario: Text between two thinking blocks
+- **WHEN** an answer is thinking, text, thinking, text and is replayed over Responses
+- **THEN** the provider receives the four blocks in that order
+
+### Requirement: Follow-up without its earlier turns refused
+A Responses request that names a `previous_response_id` whose earlier turns can't be found, sent to a provider without a Responses API and with input that does not carry the conversation itself, SHALL be refused with a clear error. It MUST NOT be answered as if it were a new conversation.
+
+#### Scenario: Provider without a Responses API
+- **WHEN** a client sends only a new message and the `previous_response_id` of an answer by a chat-only provider, and prompts are not stored
+- **THEN** it receives a 400 that names the previous response, and no provider is called

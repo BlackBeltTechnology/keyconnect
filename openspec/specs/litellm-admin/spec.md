@@ -338,12 +338,11 @@ When a sharing rule bound is lowered, at the next sync the stored limit SHALL be
 - **THEN** Dan's gift ends, Cara's shrinks to 10%, Ben's stays 30%, Ana and Cara are notified of the shrink, Ana and Dan that Dan's gift ended, and the clamp is audited
 
 ### Requirement: Gateway updates are pull requests
-Updates to the LiteLLM version SHALL arrive as a Renovate pull request gated by the conformance suites in CI and applied only when a person merges it. KeyConnect SHALL offer no update page. The pipeline and rollback are defined in gateway-runtime.
+Updates to the LiteLLM version SHALL be part of a KeyConnect release: a maintainer moves the pinned digest in a pull request gated by the conformance suites. KeyConnect SHALL offer no update page. The pipeline and rollback are defined in gateway-runtime.
 
 #### Scenario: New LiteLLM release
-- **WHEN** Renovate finds a newer LiteLLM `main-stable` image
-- **THEN** a pull request bumping the pinned digest is opened and CI runs the conformance suites on it
-- **AND** nothing is released until a person merges it
+- **WHEN** LiteLLM publishes a newer `main-stable` image
+- **THEN** nothing changes on any server until a KeyConnect release with it is installed
 
 ### Requirement: Settings change through git
 Deployment settings (Keycloak connection, model sources, benchmark key, notifications, sharing rule defaults) SHALL be deployment configuration and secrets changed through git, not through any KeyConnect or admin screen.

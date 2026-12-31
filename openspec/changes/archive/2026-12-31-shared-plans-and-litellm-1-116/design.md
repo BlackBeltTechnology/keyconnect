@@ -2,7 +2,7 @@
 
 ## Context
 
-Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.patch`, full stack, 823 tests):
+Facts, from the code and from a trial of LiteLLM 1.116.0 (full stack, 823 tests):
 
 - `usage_unknown` (`server/plugin/src/keyconnect_plugin/quota.py:254`) closes a percent plan without windows to everyone
   but the owner. `zai_glm`, `kimi` and `gemini` are `subscription_window` with no `quota` block

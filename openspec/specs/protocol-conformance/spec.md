@@ -160,7 +160,7 @@ The plugin hooks SHALL forward output items unchanged. The deployment-level hook
 - **THEN** the client receives HTTP 502 with an error object of type `keyconnect_unrepresentable_item` naming the item type instead of a response without it
 
 ### Requirement: Conformance suite gates every release and LiteLLM update
-The suite SHALL run multi-turn thinking plus tool conversations for every model family over `openai-responses`, driven by pi's own clients through the proxy on the pinned LiteLLM version. Recorded-fixture tests SHALL run on every release and its dry run; a LiteLLM bump is merged only after a maintainer's release dry run and local live run. The live suite SHALL never run in a release. Any failure MUST block the merge or release, except for listed families below.
+The suite SHALL run multi-turn thinking plus tool conversations for every model family over `openai-responses`, driven by pi's own clients through the proxy on the pinned LiteLLM version. Recorded-fixture tests SHALL run on every release and its dry run; a LiteLLM bump is merged only after a maintainer's release dry run. The live suite SHALL never run in a release. Any failure MUST block the merge or release, except for listed families below.
 
 #### Scenario: Regression in a LiteLLM update
 - **WHEN** a LiteLLM version bump breaks signature round-trip for Claude
@@ -173,23 +173,8 @@ For a family listed on the API access page as "use chat completions for <family>
 - **WHEN** the Kimi family is listed as "use chat completions for Kimi" and fails only its `openai-responses` run
 - **THEN** the release is not blocked by that failure and Kimi's chat completions run must pass
 
-### Requirement: Live suite accounts and flake policy
-The live suite SHALL use dedicated low-tier subscription accounts and API-key accounts with a monthly spend cap. It SHALL run only on a maintainer's machine (`KC_CONFORMANCE_LIVE=1`); its secrets MUST NOT be stored in any workflow. A failing live test SHALL be retried twice before it counts as failed. During a provider outage a maintainer may merge anyway, and the release notes SHALL record the skipped provider.
-
-#### Scenario: Renovate pull request waits for approval
-- **WHEN** Renovate opens a LiteLLM bump pull request
-- **THEN** no live test runs in CI and no provider secret is exposed; the pull request waits until a maintainer has run the live suite locally
-
-#### Scenario: Flaky live test
-- **WHEN** a live test fails once and passes on its first retry
-- **THEN** the suite passes
-
-#### Scenario: Provider outage
-- **WHEN** a live test fails three times because the provider is down and a maintainer merges anyway
-- **THEN** the next release notes name the skipped provider
-
 ### Requirement: Routing touchpoint tests
-The suite SHALL check on every LiteLLM bump that `router.set_custom_routing_strategy` still installs the KeyConnect strategy, that the router uses it for every request, that the strategy re-installs itself after a router rebuild, and, when gateway retry is enabled, that a retry re-invokes the strategy with the failed deployment excluded.
+The suite SHALL check on every LiteLLM bump that `router.set_custom_routing_strategy` still installs the KeyConnect strategy and the router holds that same strategy afterwards, that the router uses it for every request, that the strategy re-installs itself after a router rebuild, and, when gateway retry is enabled, that a retry re-invokes the strategy with the failed deployment excluded.
 
 #### Scenario: Retry no longer re-invokes the strategy
 - **WHEN** gateway retry is enabled and a bumped LiteLLM version retries on a deployment without calling the KeyConnect strategy
@@ -287,3 +272,18 @@ The recorded suite SHALL compare direct provider responses with the proxied resp
 #### Scenario: Parity difference found
 - **WHEN** the proxied response for a request is missing an item present in the direct response
 - **THEN** the parity check flags the request and the missing item
+
+### Requirement: Live suite accounts, secrets and flakes
+The live suite SHALL use dedicated low-tier subscription accounts and API-key accounts with a monthly spend cap. It SHALL run only on a maintainer's machine (`KC_CONFORMANCE_LIVE=1`); its secrets MUST NOT be stored in any workflow. A failing live test SHALL be retried twice before it counts as failed. During a provider outage a maintainer may merge anyway, and the release notes SHALL record the skipped provider.
+
+#### Scenario: LiteLLM update pull request
+- **WHEN** a maintainer opens a pull request with a new LiteLLM digest
+- **THEN** no live test runs in CI and no provider secret is exposed; the pull request waits until a maintainer has run the live suite locally
+
+#### Scenario: Flaky live test
+- **WHEN** a live test fails once and passes on its first retry
+- **THEN** the suite passes
+
+#### Scenario: Provider outage
+- **WHEN** a live test fails three times because the provider is down and a maintainer merges anyway
+- **THEN** the next release notes name the skipped provider
