@@ -79,6 +79,10 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (full stack, 823 tests)
   strategy again when that fails, and it accepts no replacement error from a callback. So the error is cleaned in place: in
   the hook of every failed deployment call (LiteLLM hands it a copy), in the final failure hook (the one it answers with)
   and in mid-stream. Headers that name an organisation or project go too.
+- **D5b An unreachable provider.** 1.116.0 raises a refused or lost connection without `litellm_response_headers`, so
+  `classify` took it for LiteLLM's own error: no cooldown and "No account with room". It is told by its text now, and the
+  address is taken out of the message. Any other error of an attempt that LiteLLM makes itself is named too, but closes no
+  account.
 - **D5a A refusal is final.** 1.116.0 waits out a Retry-After below a minute and asks the strategy again: a client without
   room hung for more than 100 s. What the strategy raises carries `num_retries = 0`, which LiteLLM's retry loop reads.
   It also sleeps out a provider's own short Retry-After (1.109.1 did too). So the loop never sees one: it is taken out of

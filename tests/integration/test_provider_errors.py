@@ -114,3 +114,13 @@ def test_the_provider_text_is_in_no_log(kc, fake):
         [*COMPOSE, "logs", "--no-color", "litellm", "litellm-b"], capture_output=True, text=True, check=True
     )
     assert "litellm" in out.stdout and quoted not in out.stdout + out.stderr
+
+
+@pytest.mark.parametrize("dialect", list(PATHS))
+def test_an_unreachable_provider_is_named_and_closes_the_account(kc, fake, dialect):
+    key = kc.key(kc.user("ben", "platform"))
+    params = {"model": "anthropic/{aid}", "api_base": "http://fake-provider:9999", "api_key": KEY}  # nobody listens
+    a = kc.account("A", kc.id("ana"), "platform", litellm_params=params)
+    r = ask(key, kc.model, dialect, False)
+    assert r.status_code == 500 and "Cannot connect to the provider" in error(r, dialect)["message"], r.text
+    assert "fake-provider" not in r.text and int(kc.r.hget(f"kc:cool:{a}", "until_ms") or 0) > kc.now_ms()

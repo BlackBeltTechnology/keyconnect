@@ -8,6 +8,7 @@ import litellm
 import pytest
 from keyconnect_plugin import failure, guard
 from keyconnect_plugin.events import Origin, StatusClass
+from litellm.integrations.custom_logger import CustomLogger
 
 NOW = 1_700_000_000_000
 DAY = 86_400_000
@@ -354,3 +355,34 @@ def test_an_answered_provider_text_never_reaches_a_log(caplog):
     except Exception as raised:
         logging.getLogger("LiteLLM Proxy").error("Exception occured - %s", raised.message, exc_info=True)
     assert "my secret prompt text" not in caplog.text and logscrub.REDACTED in caplog.text
+
+
+@pytest.mark.parametrize("model", ["anthropic/x", "openai/x", "groq/x"])
+@pytest.mark.parametrize("dialect", ["chat", "responses", "messages"])
+async def test_an_unreachable_provider_closes_the_account_and_hides_its_address(model, dialect, monkeypatch):
+    seen = []
+
+    class Seen(CustomLogger):
+        async def async_post_call_failure_deployment_hook(self, request_data, exception, call_type, **kw):
+            seen.append(exception)
+
+    monkeypatch.setattr(litellm, "callbacks", [Seen()])
+    params = {"model": model, "api_base": "http://127.0.0.1:9", "api_key": "k"}
+    router = litellm.Router([{"model_name": "m", "litellm_params": params, "model_info": {"id": "d"}}], num_retries=0)
+    turn = [{"role": "user", "content": "x"}]
+    with pytest.raises(Exception):  # noqa: B017
+        if dialect == "chat":
+            await router.acompletion(model="m", messages=turn)
+        elif dialect == "responses":
+            await router.aresponses(model="m", input="x")
+        else:
+            await router.aanthropic_messages(model="m", max_tokens=5, messages=turn)
+    f = failure.classify(seen[-1], 0, "d")
+    assert (f.origin, f.cooldown) == (Origin.PROVIDER, "5xx")
+    failure.scrub(seen[-1])
+    assert "127.0.0.1" not in failure.answer(seen[-1], f, openai=True).message
+
+
+def test_an_error_litellm_makes_itself_closes_no_account():
+    e = litellm.APIConnectionError(message="'NoneType' object is not a mapping", llm_provider="x", model="m")
+    assert failure.classify(e, 0, "d").origin is Origin.LITELLM

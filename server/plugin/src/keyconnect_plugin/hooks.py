@@ -601,11 +601,11 @@ class KeyConnectHandler(CustomLogger):
         failure.take_retry_after(exception, shared)
         now = await self.now_ms()
         f = failure.classify(exception, now, dep)
+        ctx = self.ctx.get(str(request_data.get("litellm_call_id") or ""))
+        if ctx is not None and dep and f.origin is not Origin.GATEWAY:
+            ctx.failed = (exception, f)
         if f.origin is not Origin.PROVIDER or not dep:
             return
-        ctx = self.ctx.get(str(request_data.get("litellm_call_id") or ""))
-        if ctx is not None:
-            ctx.failed = (exception, f)
         account_id = await self.r.get(keys.deployment_account(deployment_id=str(dep)))
         if account_id and f.cooldown == "429":  # a Claude subscription may have refused just this model
             kind = await self.r.hget(keys.account(account_id=account_id), "quota_headers")

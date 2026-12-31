@@ -1,8 +1,8 @@
 """Failure origin and class (spike 2.9), KeyConnect refusals, and the cooldown a failure sets.
 
 origin = provider  <=> the exception has `failed_deployment_id` and `litellm_response_headers` (LiteLLM's
-mapping of an upstream answer; `{}` for a transport failure); `gateway` for KeyConnect refusals
-(`keyconnect_*`); else `litellm` (its own key limits). Only provider failures cool an account down.
+mapping of an upstream answer), or the connection was refused or lost (no response, so no headers); `gateway` for
+KeyConnect refusals (`keyconnect_*`); else `litellm` (its own key limits). Only provider failures cool an account down.
 
 A Claude subscription 429 (account quota header kind `anthropic_unified`) is a real window exhaustion only when the
 unified headers say so (status `rejected`, or a window's utilization >= 1); without unified headers, or with the
@@ -199,6 +199,13 @@ def reset_from_headers(h: dict[str, str], now_ms: int) -> int:
     return 0
 
 
+_UNREACHABLE = re.compile(  # with a space: every `APIConnectionError`, also LiteLLM's own, has the name in its text
+    r"Cannot connect to |Connection error|Server disconnected|All connection attempts failed"
+    r"|Connection (?:reset|aborted|closed|refused|lost)|RemoteProtocolError",
+    re.I,
+)
+
+
 def _status(e: BaseException) -> int:
     for attr in ("status_code", "code"):
         try:
@@ -223,7 +230,9 @@ def classify(
     called = getattr(e, "failed_deployment_id", None) or deployment_id
     # a provider timeout has no response (no headers) but is still the provider's (cooldown rules)
     timed_out = "Timeout" in type(e).__name__
-    provider = called and (getattr(e, "litellm_response_headers", None) is not None or timed_out)
+    # nor has a refused or lost connection; any other error without a response is LiteLLM's own (a request it can't map)
+    lost = status >= 500 and _UNREACHABLE.search(str(getattr(e, "message", None) or e)) is not None
+    provider = called and (getattr(e, "litellm_response_headers", None) is not None or timed_out or lost)
     if not provider:
         cls = StatusClass.KEY_LIMIT if status == 429 else StatusClass.REQUEST_ERROR
         return Failure(Origin.LITELLM, cls, status, etype or type(e).__name__)

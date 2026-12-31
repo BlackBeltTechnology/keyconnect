@@ -40,11 +40,16 @@ def secrets(text: str) -> str:
     return _TOKENS.sub(_token, text)
 
 
+_ADDRESS = re.compile(  # aiohttp's: the host, its TLS setting, the addresses tried
+    r"Cannot connect to host [^\s\"']{1,300}(?: ssl:(?:<[^>]{0,120}>|[^\s\]]{1,80}))?(?: \[[^\]]{0,300}\])?"
+)
+
+
 def for_client(text: str, key: str = "") -> str:
     """A provider's error as members may read it: no credential (`key`: the account's own), organisation id or email."""
     if len(key) >= 8:
         text = text.replace(key, TOKEN_REDACTED)
-    return _WHO.sub(TOKEN_REDACTED, secrets(text))
+    return _WHO.sub(TOKEN_REDACTED, _ADDRESS.sub("Cannot connect to the provider", secrets(text)))
 
 
 # provider texts answered without LiteLLM's `<Name>Exception - ` marker (`failure.answer`): LiteLLM logs an error right
