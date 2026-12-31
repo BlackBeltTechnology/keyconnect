@@ -142,7 +142,9 @@ def take_retry_after(e: BaseException, shared: Any) -> None:
     """LiteLLM's retry loop sleeps out a provider's Retry-After below a minute before it asks for another account; the
     client waits with it. `e` is the hook's copy of the error: its response and `shared` (its first headers) are the
     original's too. The copy keeps the value for the cooldown."""
-    for h in (shared, getattr(getattr(e, "response", None), "headers", None)):
+    response: Any = getattr(e, "response", None)
+    held: list[Any] = [shared, getattr(response, "headers", None)]
+    for h in held:
         for name in [k for k in (h or {}) if str(k).lower() == "retry-after"]:
             with contextlib.suppress(TypeError, KeyError):
                 del h[name]
