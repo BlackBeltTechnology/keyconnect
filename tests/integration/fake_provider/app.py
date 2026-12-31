@@ -244,6 +244,30 @@ async def _stream(dialect: str, body: dict, text: str):
         for name, data in events:
             yield f"event: {name}\ndata: {json.dumps(data)}\n\n"
         return
+    if dialect == "responses":
+        part = {"type": "output_text", "text": text, "annotations": []}
+        item = {"id": "msg_1", "type": "message", "role": "assistant", "status": "completed", "content": [part]}
+        usage = {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
+        answer = {
+            "id": f"resp_{uuid.uuid4().hex}",
+            "object": "response",
+            "created_at": int(time.time()),
+            "model": model,
+        }
+        at, place = {"output_index": 0}, {"output_index": 0, "content_index": 0, "item_id": "msg_1"}
+        opened = {**answer, "status": "in_progress", "output": []}
+        for name, data in (
+            ("created", {"response": opened}),
+            ("output_item.added", {**at, "item": {**item, "status": "in_progress", "content": []}}),
+            ("content_part.added", {**place, "part": {**part, "text": ""}}),
+            ("output_text.delta", {**place, "delta": text}),
+            ("output_text.done", {**place, "text": text}),
+            ("content_part.done", {**place, "part": part}),
+            ("output_item.done", {**at, "item": item}),
+            ("completed", {"response": {**answer, "status": "completed", "output": [item], "usage": usage}}),
+        ):
+            yield f"event: response.{name}\ndata: {json.dumps({'type': f'response.{name}', **data})}\n\n"
+        return
     cid = f"chatcmpl-{uuid.uuid4().hex}"
     base = {"id": cid, "object": "chat.completion.chunk", "created": int(time.time()), "model": model}
     first = {**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}}]}
