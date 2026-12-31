@@ -115,7 +115,11 @@ def test_tag_is_the_whole_release_stamp_first():
     assert 'b=$t; [ "$(git log -1 --format=%s "$t")" = "release $VERSION: version stamp [skip ci]" ] && b=$t^' in run
     branches = jobs["branches"]
     assert list(jobs)[-1] == "branches" and branches["needs"] == ["prepare", "publish", "npm"]
-    assert branches["permissions"] == {"contents": "write"} and "environment" not in branches
+    # both branches are protected: only the deploy key in the tag-only `release` environment may push to them
+    assert branches["permissions"] == {"contents": "read"}
+    assert branches["environment"] == f"${{{{ {TAG} && 'release' || '' }}}}"
+    checkout = next(s for s in branches["steps"] if s.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["ssh-key"] == "${{ secrets.RELEASE_DEPLOY_KEY }}" and "token" not in checkout["with"]
     move = next(s for s in branches["steps"] if s.get("id") == "branches")
     assert move["if"] == TAG
     for piece in (

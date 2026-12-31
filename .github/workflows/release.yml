@@ -884,10 +884,13 @@ jobs:
     # The release is out: fast-forward master to the stamp commit (a merge when master has its own commits) and
     # merge master back into develop (--no-ff, [skip ci]). Runs only after publish succeeded, so a failed or
     # cancelled run never moves a branch. Re-run safe (an equal master and a develop that already has it = no-op).
+    # Repository rulesets protect both branches (master: no pushes, develop: pull requests only). Their one exception
+    # is the deploy key RELEASE_DEPLOY_KEY, a secret of the tag-only `release` environment.
     needs: [prepare, publish, npm]
     runs-on: ubuntu-24.04
+    environment: ${{ github.event_name == 'push' && 'release' || '' }}
     permissions:
-      contents: write
+      contents: read
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -895,8 +898,7 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
-          # GITHUB_TOKEN cannot move a branch over .github/workflows changes; RELEASE_PUSH_TOKEN can ([skip ci]).
-          token: ${{ secrets.RELEASE_PUSH_TOKEN || github.token }}
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}  # empty in a dry run, which pushes nothing
       - name: Version stamp (tag - check; dry run - this workspace only)
         run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
         env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
@@ -908,7 +910,7 @@ jobs:
         run: |
           set -euo pipefail
           push() {
-            git push "$@" || { echo "::error::git push $* refused. GITHUB_TOKEN cannot move a branch over .github/workflows changes: set the RELEASE_PUSH_TOKEN secret (contents + workflows write) or push master to the tagged commit yourself, then re-run this job"; exit 1; }
+            git push "$@" || { echo "::error::git push $* refused. Both branches are protected: check the RELEASE_DEPLOY_KEY secret (environment release), its deploy key (write access) and the ruleset exception for deploy keys, then re-run this job"; exit 1; }
           }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
