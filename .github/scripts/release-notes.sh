@@ -1,5 +1,5 @@
 #!/bin/sh
-# Release notes for <tag> (release workflow): rollback guidance from rollback_notes.py (LiteLLM Prisma migrations of
+# Release notes for <tag> (release workflow): the CHANGELOG section of the version ($VERSION, else the tag), rollback guidance from rollback_notes.py (LiteLLM Prisma migrations of
 # the previous vs. new pinned digest, Postgres and Keycloak majors) and every merged `provider-outage` pull request
 # since the previous tag (live conformance was red). Usage: release-notes.sh <tag>   (needs docker, git, gh)
 set -eu
@@ -20,6 +20,8 @@ migrations() {  # <ref> <dir>
   docker rm "$id" > /dev/null
 }
 echo "## KeyConnect $tag"
+echo
+python3 "$(dirname "$0")/changelog_section.py" "${VERSION:-${tag#v}}"
 echo
 if [ -z "$prev" ]; then
   echo "First release."

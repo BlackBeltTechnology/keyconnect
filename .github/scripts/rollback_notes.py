@@ -12,6 +12,7 @@ Usage: rollback_notes.py --old-migrations D --new-migrations D --old-postgres V 
 
 import argparse
 import re
+import sys
 from pathlib import Path
 
 DESTRUCTIVE = re.compile(
@@ -43,15 +44,19 @@ def reasons(a: argparse.Namespace) -> list[str]:
     out = []
     lowest = floor(Path(a.floor_file))
     if core(a.previous) < core(lowest):
-        out.append(f"KeyConnect {a.previous} cannot run on this release's database (oldest that can: {lowest})")
+        out.append(f"KeyConnect {a.previous} can't run on this release's database (the oldest that can is {lowest})")
+    destructive = False
     for m in new_migrations(Path(a.old_migrations), Path(a.new_migrations)):
         for n, line in enumerate(m.read_text().splitlines(), 1):
             if DESTRUCTIVE.search(line.split("--")[0]):
-                out.append(f"LiteLLM migration `{m.parent.name}` line {n} is destructive: `{line.strip()}`")
+                destructive = True  # the lines are for the build log, not for people reading the release
+                print(f"destructive: {m.parent.name}:{n}: {line.strip()}", file=sys.stderr)
+    if destructive:
+        out.append("this release changed LiteLLM's database")
     if major(a.old_postgres) != major(a.new_postgres):
-        out.append(f"Postgres major {major(a.old_postgres)} -> {major(a.new_postgres)}")
+        out.append(f"Postgres moved from {major(a.old_postgres)} to {major(a.new_postgres)}")
     if major(a.old_keycloak) != major(a.new_keycloak):
-        out.append(f"Keycloak major {major(a.old_keycloak)} -> {major(a.new_keycloak)}")
+        out.append(f"Keycloak moved from {major(a.old_keycloak)} to {major(a.new_keycloak)}")
     return out
 
 
@@ -59,11 +64,13 @@ def notes(a: argparse.Namespace) -> str:
     r = reasons(a)
     if not r:
         return (
-            "### Rollback\nSet `KEYCONNECT_VERSION` back to the previous version in your setup and run "
+            f"### Going back to {a.previous}\nSet `KEYCONNECT_VERSION` back to it in your setup and run "
             "`deploy.sh upgrade <setup.toml>`.\n"
         )
-    lines = "".join(f"- {x}\n" for x in r)
-    return f"### Rollback\n**Rollback: restore the pre-upgrade backup** (a version revert is not safe):\n{lines}"
+    return (
+        f"### Going back to {a.previous}\nSetting the version back is not enough: **restore the pre-upgrade backup** "
+        f"that `deploy.sh upgrade` made. Why: {'; '.join(r)}.\n"
+    )
 
 
 if __name__ == "__main__":

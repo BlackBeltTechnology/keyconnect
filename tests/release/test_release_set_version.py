@@ -150,6 +150,18 @@ def test_a_drifted_location_fails_loudly(tree: Path):
     assert (tree / "client/package.json").read_text() == FIXTURE["client/package.json"]  # nothing half-written
 
 
+def test_unreleased_section_becomes_the_version(tree: Path):
+    """Notes written before the release are the release's notes; a pre-release leaves them for the version itself."""
+    log = tree / "CHANGELOG.md"
+    log.write_text("# Changelog\n\n## Unreleased\n\n- mine\n\n## 0.4.0 (2026-11-01)\n\n- old\n")
+    before = log.read_text()
+    args = ("--changelog", "-", "--date", "2026-12-01")
+    assert run("--root", str(tree), "0.5.0-rc.1", *args, stdin="feat: a\n").returncode == 0
+    assert log.read_text() == before
+    assert run("--root", str(tree), "0.5.0", *args, stdin="feat: a\n").returncode == 0
+    assert log.read_text() == before.replace("## Unreleased", "## 0.5.0 (2026-12-01)")
+
+
 def test_changelog_section_from_subjects_unless_present(tree: Path):
     r = run("--root", str(tree), "0.5.0", "--changelog", "-", "--date", "2026-12-01", stdin="feat: a\n\nfix: b\n")
     assert r.returncode == 0 and "CHANGELOG.md" in r.stdout.split()

@@ -136,11 +136,17 @@ def check(root: Path, version: str) -> list[str]:
 
 
 def changelog(root: Path, version: str, subjects: list[str], date: str) -> bool:
-    """Add `## <version> (<date>)` with one bullet per subject after the title; keep an existing section."""
+    """Name `## Unreleased` `## <version> (<date>)`, or without one add that section with one bullet per subject after
+    the title; keep an existing section. A pre-release leaves `## Unreleased` for the version itself."""
     path = root / "CHANGELOG.md"
     text = path.read_text(encoding="utf-8") if path.exists() else "# Changelog\n"
     if re.search(rf"(?m)^## v?{re.escape(version)}(?:\s|$)", text):
         return False
+    if re.search(r"(?m)^## Unreleased$", text):
+        if "-" in version:
+            return False
+        _write(path, re.sub(r"(?m)^## Unreleased$", f"## {version} ({date})", text, count=1))
+        return True
     bullets = "\n".join(f"- {s.strip()}" for s in subjects if s.strip()) or "- No changes listed."
     section = f"## {version} ({date})\n\n{bullets}\n\n"
     m = re.search(r"(?m)^## ", text)

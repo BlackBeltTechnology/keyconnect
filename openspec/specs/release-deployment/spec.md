@@ -317,13 +317,17 @@ On a release tag CI SHALL build multi-arch (amd64 and arm64) images, the desktop
 - **AND** a manual start with `dry_run` false fails: only a version tag publishes
 
 ### Requirement: Tag-driven release
-Pushing a version tag `vX.Y.Z[-pre]` on a commit of `develop` (the work branch, the only branch releases are tagged from) SHALL be the whole release; `master` only follows published releases (moved by the release workflow, never pushed to by hand, no CI); nobody bumps a version by hand and there are no release branches. Before anything builds, the release workflow SHALL stamp the tag's version into every version location (desktop, web, server packages, lockfile entries of the workspace packages only, `__version__`, the OpenAPI contract, the production `.env` example) and add a CHANGELOG section from the commit subjects since the previous tag unless one exists, commit that as `release X.Y.Z: version stamp [skip ci]` and move the tag to the stamp commit; every later job SHALL build that commit. Only after the release is published SHALL the workflow bring `master` to the stamp commit and merge `master` back into `develop`; a failed or cancelled run MUST NOT move a branch. Both branches SHALL be protected: neither can be deleted or force-pushed, nobody can push to `master`, and `develop` changes only through a pull request with green CI checks; the only exception is the deploy key of the final branch job, readable only by a run started by a version tag. A stable version SHALL be published as the repository's Latest release; a pre-release MUST NOT become Latest. Only the stamp job and the final branch job may write to the repository.
+Pushing a version tag `vX.Y.Z[-pre]` on a commit of `develop` (the work branch, the only branch releases are tagged from) SHALL be the whole release; `master` only follows published releases (moved by the release workflow, never pushed to by hand, no CI); nobody bumps a version by hand and there are no release branches. Before anything builds, the release workflow SHALL stamp the tag's version into every version location (desktop, web, server packages, lockfile entries of the workspace packages only, `__version__`, the OpenAPI contract, the production `.env` example) and add a CHANGELOG section from the commit subjects since the previous tag unless one exists (a section `## Unreleased` gets the version and date instead; a pre-release leaves it), commit that as `release X.Y.Z: version stamp [skip ci]` and move the tag to the stamp commit; every later job SHALL build that commit. Only after the release is published SHALL the workflow bring `master` to the stamp commit and merge `master` back into `develop`; a failed or cancelled run MUST NOT move a branch. Both branches SHALL be protected: neither can be deleted or force-pushed, nobody can push to `master`, and `develop` changes only through a pull request with green CI checks; the only exception is the deploy key of the final branch job, readable only by a run started by a version tag. The release text SHALL start with the CHANGELOG section of the version, breaking changes first. A stable version SHALL be published as the repository's Latest release; a pre-release MUST NOT become Latest. Only the stamp job and the final branch job may write to the repository.
 
 #### Scenario: Tag to release
 - **WHEN** `v0.2.0` is pushed on a `develop` commit whose manifests say 0.1.9
 - **THEN** a `release 0.2.0: version stamp [skip ci]` commit by github-actions[bot] sets 0.2.0 in every location and adds `## 0.2.0 (<date>)` to the CHANGELOG, `v0.2.0` points at the stamp commit
 - **AND** the images, installers and server bundle are built from the stamp commit and published as release 0.2.0, marked Latest
 - **AND** after the publish `master` fast-forwards to the stamp commit and `develop` gets a no-ff merge of `master`
+
+#### Scenario: Release text
+- **WHEN** a version is released whose CHANGELOG section lists breaking changes
+- **THEN** the release text shows them first, then the other changes, then how to go back to the previous version
 
 #### Scenario: Failed release moves no branch
 - **WHEN** a release run fails or is cancelled after the stamp job
@@ -548,7 +552,7 @@ The deployment script's `upgrade` SHALL take a Postgres backup before every upgr
 - LiteLLM Prisma migrations between the old and new digest;
 - the Keycloak and Postgres major versions.
 
-If a LiteLLM migration is destructive or a Keycloak or Postgres major changes, the release notes MUST mark rollback as "restore the pre-upgrade backup" instead of a version revert.
+If a LiteLLM migration is destructive or a Keycloak or Postgres major changes, the release notes MUST mark rollback as "restore the pre-upgrade backup" instead of a version revert, with the reason in plain words; the SQL lines go to the build log only.
 
 #### Scenario: Plain rollback
 - **WHEN** 0.9.1 has no destructive LiteLLM migration and the operator sets `KEYCONNECT_VERSION` back to 0.9.0 and runs the deployment script's `upgrade`

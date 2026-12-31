@@ -527,7 +527,8 @@ git push origin vX.Y.Z
 2. writes X.Y.Z into every version location (`.github/scripts/set-version.py`: Tauri config, Cargo.toml/.lock,
    npm manifests and lockfiles, pyprojects, uv.lock, `__version__`, openapi.json, the `single-host` example; Python
    locations take the PEP 440 form of a pre-release) and adds a `## X.Y.Z (date)` CHANGELOG section from the commit
-   subjects since the previous tag (a section you wrote before tagging is kept);
+   subjects since the previous tag. If you wrote `## Unreleased`, that section gets the version and date instead (a
+   pre-release leaves it). The release text starts with this section;
 3. commits that as `release X.Y.Z: version stamp [skip ci]` (github-actions[bot]; no commit if nothing changed)
    and moves the tag to the stamp commit;
 4. builds, checks, signs and publishes exactly that commit (the rest of the release, sections above); a stable
@@ -555,7 +556,8 @@ owner does it):
 
 Before a release, on a branch: set the newest LiteLLM `main-stable` digest (`ARG LITELLM_IMAGE` in
 `ops/litellm/Dockerfile`) and the same version in `server/plugin/pyproject.toml` (a test fails when they differ), then
-run the dry run and the live conformance suite on it.
+run the dry run and the live conformance suite on it. Write `## Unreleased` in `CHANGELOG.md` for the people who upgrade:
+short, in plain words, `### Breaking changes` first (leave it out when there are none), then `### New` and `### Fixed`.
 
 Re-running a failed run stamps nothing twice (the stamp commit is deterministic; an already-stamped tag is reused).
 Pull `develop` after a release (CI merged into it).
