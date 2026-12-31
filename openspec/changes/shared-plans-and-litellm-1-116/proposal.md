@@ -40,6 +40,7 @@ None.
 - `quota`: usage readings of Z.ai, Kimi and Gemini; first reading at connect; plans shared with all groups waited for.
 - `subscription-accounts`: two Z.ai entries, no-credit message, providers not offered.
 - `gateway-runtime`: provider's own error when every tried account failed; unknown earlier turns refused; LiteLLM update.
+- `edge-route-contract`: one read of LiteLLM's admin UI needs no session.
 - `release-deployment`, `litellm-admin`, `protocol-conformance`: LiteLLM updates by hand at a release; non-root image.
 
 ## Impact

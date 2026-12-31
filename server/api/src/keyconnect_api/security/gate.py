@@ -35,6 +35,9 @@ KEYCONNECT_OWNED_WRITES = re.compile(
 )
 # Reads sent as POST, and the admin pause (`kc_status: paused` through /model/update, litellm-admin "Admin disables an
 # account"); reconcile still puts back any other deployment field.
+# LiteLLM's admin UI reads this before anything else, without cookies and refusing redirects: a sign-in answer leaves
+# the page dead. LiteLLM serves it to anyone: addresses and on/off flags, no version, no data. Exactly this, GET only.
+OPEN_READ = "/litellm/.well-known/litellm-ui-config"
 WRITE_EXCEPTIONS = re.compile(r"^/(key/health|budget/info|model/update|model/[^/]+/update)$")
 
 

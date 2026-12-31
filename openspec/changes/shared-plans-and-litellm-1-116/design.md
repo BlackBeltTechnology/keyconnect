@@ -104,6 +104,10 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
 - **D9 New LiteLLM surface.** Each of the 89 new write routes gets a class in `litellm-write-routes.json`; anything that
   could write what KeyConnect owns is refused. The new workspaces (customer portal, conversations, lens) stay as
   LiteLLM ships them if they need no KeyConnect data, else they are switched off by LiteLLM's setting.
+- **D9a The admin UI starts with a request without cookies.** 1.116.0's UI reads `/litellm/.well-known/litellm-ui-config`
+  with `credentials: "omit"` and `redirect: "error"`; the gate's redirect left the whole site dead ("Could not determine
+  dashboard mode"). The gate lets exactly this GET through. LiteLLM serves it to anyone; it names no version and no data.
+  A 404 would do for the UI as well, but nginx turns it into a 500, and installed servers keep their edge.
 - **D10 Non-root.** A server keeps its own copy of the setup modules over an upgrade, and those name no user. So the
   image keeps root as its default, as before, and the `litellm` module of the setups sets `user: 65532`. `model-map-init`
   stays root (`0:0`): its volume belongs to root and LiteLLM never mounts it. Installed servers upgrade unchanged; they

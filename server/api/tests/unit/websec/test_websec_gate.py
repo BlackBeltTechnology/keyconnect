@@ -114,6 +114,19 @@ async def test_authz_redirects_without_session_and_admits_with_one(ws, client, k
     assert (log.user_id, log.host, log.method, log.path) == ("u-boss", GW, "GET", "/key/list")
 
 
+async def test_only_litellms_ui_discovery_needs_no_session(ws, client):
+    """Its admin UI reads it without cookies and refuses a redirect; nothing next to it opens with it."""
+    path = "/litellm/.well-known/litellm-ui-config"
+    r = await client.get("/internal/authz", headers=authz_headers(uri=path))
+    assert r.status_code == 200 and "x-keyconnect-user" not in r.headers
+    for uri in (path + "/", path + "?x=1", path + "/../../../key/list", "/litellm/.well-known/%6citellm-ui-config",
+                "/litellm/.well-known/", "/litellm/key/list", path.upper()):  # fmt: skip
+        assert (await client.get("/internal/authz", headers=authz_headers(uri=uri))).status_code in (302, 403), uri
+    for method in ("POST", "HEAD", "PUT"):
+        h = authz_headers(uri=path, method=method)
+        assert (await client.get("/internal/authz", headers=h)).status_code in (302, 403), method
+
+
 async def test_gate_session_is_host_scoped(ws, client, keycloak, db):
     """E377 (10.20): the gate session is only valid on its host; the former Keycloak admin host is no admin host
     (keyconnect-owns-membership 3.4) and a web session is no gate session."""

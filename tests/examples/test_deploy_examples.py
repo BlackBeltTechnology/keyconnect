@@ -320,7 +320,8 @@ def test_own_certs(leg):
         "print(c.getresponse().headers['location'])"
     )
     out = lg.compose("exec", "-T", "litellm", "python", "-c", code)
-    assert out.stdout.strip().startswith("https://"), out
+    where = out.stdout.strip()  # absolute on https, or relative: the browser stays where it is
+    assert where.startswith("https://") or (where.startswith("/") and not where.startswith("//")), out
 
 
 def test_caddy_edge_import(leg):
