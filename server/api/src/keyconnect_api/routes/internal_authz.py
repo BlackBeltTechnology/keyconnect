@@ -42,6 +42,8 @@ async def authz(request: Request) -> Response:
     path = uri.split("?", 1)[0]
     if gate.blocked_path(host, s, path):
         raise forbidden("Sign in to the admin site with your company account")
+    if method == "GET" and uri == gate.OPEN_READ and host == s.admin_hosts[0]:
+        return Response(status_code=200)
     sid = request.cookies.get(sessions.GATE_COOKIE)
     try:
         async with rt.db() as db:

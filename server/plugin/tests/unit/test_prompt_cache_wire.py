@@ -61,7 +61,7 @@ async def ask(dialect: str, model: str, stream: bool = True, **kw):
 async def test_openrouter_anthropic_model_gets_top_level_breakpoint(plugin, fake, dialect, stream):
     try:
         await ask(dialect, "openrouter/anthropic/claude-sonnet-4.5", stream, api_base=f"{fake}/v1", api_key="sk-or-x")
-    except AttributeError:
+    except (AttributeError, litellm.APIConnectionError):
         pass  # LiteLLM's OpenRouter Responses stream parser rejects the fake's SSE; the upstream body is what counts
     # LiteLLM sends Responses to OpenRouter natively, Chat Completions as they are
     ((body, _),) = upstream(fake, "/v1/responses" if dialect == "responses" else "/v1/chat/completions")

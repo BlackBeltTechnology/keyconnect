@@ -30,7 +30,7 @@ export const PROVIDERS = {
   anthropic: { name: "Claude", short: "An" },
   chatgpt: { name: "ChatGPT", short: "Ch" },
   openai: { name: "OpenAI API", short: "Oa" },
-  glm: { name: "Z.ai GLM", short: "Gl" },
+  glm: { name: "Z.ai GLM Coding Plan", short: "Gl" },
   copilot: { name: "GitHub Copilot", short: "Gh" },
   gemini: { name: "Gemini", short: "Ge" },
   deepseek: { name: "DeepSeek", short: "Ds" },

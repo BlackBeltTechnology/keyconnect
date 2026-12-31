@@ -1,12 +1,14 @@
 """L1: failure origin/class (spike 2.9 rule), cooldown anomaly log (3.25), output guard detection (spike 2.14)."""
 
 import logging
+import time
 
 import httpx
 import litellm
 import pytest
 from keyconnect_plugin import failure, guard
 from keyconnect_plugin.events import Origin, StatusClass
+from litellm.integrations.custom_logger import CustomLogger
 
 NOW = 1_700_000_000_000
 DAY = 86_400_000
@@ -254,3 +256,133 @@ def test_unmapped_blocks_in_raw_anthropic_and_gemini_data():
     e = guard.unrepresentable_refusal("container_upload", Dialect.RESPONSES, from_responses=False)
     assert "Responses API;" in e.message and "Use the" not in e.message
     assert "Use the" not in guard.unrepresentable_refusal("x", Dialect.CHAT, from_responses=False).message
+
+
+ZAI = "0123456789abcdef0123456789abcdef.AbCdEfGh12345678"
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "gsk_" + "a1" * 20,
+        "xai-" + "b2" * 20,
+        ZAI,
+        "org-AbC123dEf456",
+        "ana.kiss@example.com",
+        "own-odd-key-format-1234",
+    ],
+)
+def test_a_provider_error_names_no_credential_and_no_owner(secret):
+    e = litellm.InternalServerError(message=f"Incorrect key {secret} provided", llm_provider="groq", model="m")
+    e.body = {"error": {"message": f"bad {secret}", "param": [secret]}}
+    failure.scrub(e, "own-odd-key-format-1234")
+    assert secret not in str(e) + repr(e.args) + repr(e.body) + e.message
+    assert "Incorrect key [redacted] provided" in e.message
+
+
+def test_an_ordinary_provider_error_is_left_as_it_is():
+    text = "Rate limit reached for gpt-5 in user messages: 3 of 3 per min. Visit https://platform.openai.com/account"
+    e = litellm.RateLimitError(message=text, llm_provider="openai", model="m")
+    before = (e.message, str(e), e.args)
+    failure.scrub(e)
+    assert (e.message, str(e), e.args) == before
+
+
+def test_field_names_and_plain_words_survive():
+    text = (
+        "tools.0.web_search_20250305.user_location: Field required (user_provided, org-level-rate-limit, proj_settings)"
+    )
+    e = litellm.BadRequestError(message=text, llm_provider="anthropic", model="m")
+    failure.scrub(e)
+    assert text in e.message
+
+
+def test_a_long_unbroken_text_is_cleaned_quickly():
+    e = litellm.InternalServerError(message="a.b-" * 50_000 + " ana@example.com", llm_provider="x", model="m")
+    t0 = time.perf_counter()
+    failure.scrub(e)
+    assert time.perf_counter() - t0 < 0.5 and "ana@" not in e.message
+
+
+def test_headers_that_name_the_owner_are_dropped():
+    e = litellm.RateLimitError(message="x", llm_provider="openai", model="m")
+    e.litellm_response_headers = httpx.Headers(
+        {
+            "openai-organization": "acme-corp",
+            "openai-project": "p",
+            "anthropic-organization-id": "o",
+            "retry-after": "7",
+        }
+    )
+    failure.scrub(e)
+    assert dict(e.litellm_response_headers) == {"retry-after": "7"}
+
+
+def test_the_headers_of_the_providers_response_are_cleaned():
+    """LiteLLM relays the headers of `response` before its own copy."""
+    r = httpx.Response(429, headers={"openai-organization": "acme", "x-ratelimit-limit-requests": "3"})
+    e = litellm.RateLimitError(message="x", llm_provider="openai", model="m", response=r)
+    failure.scrub(e)
+    assert dict(e.response.headers) == {"x-ratelimit-limit-requests": "3"}
+    assert failure.classify(e, 0, "dep").http_status == 429
+
+
+def test_the_retry_loop_sees_no_retry_after_the_cooldown_does():
+    shared = {"retry-after": "20", "x": "1"}
+    r = httpx.Response(429, headers=shared)
+    original = litellm.RateLimitError(message="x", llm_provider="openai", model="m", response=r)
+    original.litellm_response_headers = shared
+    copy = litellm.RateLimitError.__new__(litellm.RateLimitError)  # as LiteLLM hands it to the hook
+    copy.__dict__.update(original.__dict__)
+    failure.scrub(copy)
+    failure.take_retry_after(copy, shared)
+    assert "retry-after" not in original.response.headers and original.litellm_response_headers == {"x": "1"}
+    assert failure.classify(copy, 1_000, "dep").reset_ms == 21_000
+
+
+def test_an_answered_provider_text_never_reaches_a_log(caplog):
+    from keyconnect_plugin import logscrub
+
+    logscrub.install()
+    e = litellm.InternalServerError(
+        message="OpenAIException - echo: my secret prompt text", llm_provider="x", model="m"
+    )
+    e.litellm_response_headers = {}
+    out = failure.answer(e, failure.classify(e, 0, "dep"), openai=True)
+    assert "my secret prompt text" in out.message
+    try:
+        raise out
+    except Exception as raised:
+        logging.getLogger("LiteLLM Proxy").error("Exception occured - %s", raised.message, exc_info=True)
+    assert "my secret prompt text" not in caplog.text and logscrub.REDACTED in caplog.text
+
+
+@pytest.mark.parametrize("model", ["anthropic/x", "openai/x", "groq/x"])
+@pytest.mark.parametrize("dialect", ["chat", "responses", "messages"])
+async def test_an_unreachable_provider_closes_the_account_and_hides_its_address(model, dialect, monkeypatch):
+    seen = []
+
+    class Seen(CustomLogger):
+        async def async_post_call_failure_deployment_hook(self, request_data, exception, call_type, **kw):
+            seen.append(exception)
+
+    monkeypatch.setattr(litellm, "callbacks", [Seen()])
+    params = {"model": model, "api_base": "http://127.0.0.1:9", "api_key": "k"}
+    router = litellm.Router([{"model_name": "m", "litellm_params": params, "model_info": {"id": "d"}}], num_retries=0)
+    turn = [{"role": "user", "content": "x"}]
+    with pytest.raises(Exception):  # noqa: B017
+        if dialect == "chat":
+            await router.acompletion(model="m", messages=turn)
+        elif dialect == "responses":
+            await router.aresponses(model="m", input="x")
+        else:
+            await router.aanthropic_messages(model="m", max_tokens=5, messages=turn)
+    f = failure.classify(seen[-1], 0, "d")
+    assert (f.origin, f.cooldown) == (Origin.PROVIDER, "5xx")
+    failure.scrub(seen[-1])
+    assert "127.0.0.1" not in failure.answer(seen[-1], f, openai=True).message
+
+
+def test_an_error_litellm_makes_itself_closes_no_account():
+    e = litellm.APIConnectionError(message="'NoneType' object is not a mapping", llm_provider="x", model="m")
+    assert failure.classify(e, 0, "d").origin is Origin.LITELLM

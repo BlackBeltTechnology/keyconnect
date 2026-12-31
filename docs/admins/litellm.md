@@ -13,8 +13,9 @@ KeyConnect never forks or patches LiteLLM. It uses LiteLLM's extension points on
   deployments, and every 5 minutes puts back anything changed by hand.
 - A **UI plugin** adds the **KeyConnect** workspace to LiteLLM's admin site, using LiteLLM's own plugin mechanism.
 
-LiteLLM updates arrive as pull requests. Each one runs the conformance suites before a maintainer merges it, so a
-LiteLLM release that breaks an extension point is caught before it reaches you.
+LiteLLM is updated with KeyConnect releases: a server never updates it by itself. Each new LiteLLM version runs the
+conformance suites before a release carries it, so a LiteLLM release that breaks an extension point is caught before it
+reaches you.
 
 ## Who owns what
 

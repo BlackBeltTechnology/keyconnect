@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.2 (2026-12-31)
+
+- feat(accounts): Z.ai has two entries: **Z.ai GLM Coding Plan** (a coding plan) and **Z.ai API** (pay per use, with a
+  weekly budget). People who connected a pay-per-use Z.ai key as a plan should add it again as "Z.ai API".
+- feat(quota): usage of Z.ai, Kimi and Gemini plans is read after connecting and every 15 minutes, so these plans can be
+  shared. Readings of Kimi and Gemini could not be tested with a real account.
+- feat(gateway): LiteLLM 1.116.0; new setups run it without root. It is updated by hand with each KeyConnect release.
+  It knows newer models (GLM 5.4, Qwen4 Max, MiniMax M4) and 14 more providers, and streams the Claude and MiniMax models
+  of OpenCode Go in every format.
+- fix(accounts): a key without credit is reported as such, not as a wrong key.
+- fix(gateway): when every account tried failed, the provider's own error is shown, without keys, organisation ids or
+  email addresses of the account's owner. It comes at once, also when the provider asks to wait, and says when to try
+  again.
+- fix(gateway): a connection the provider had just closed is tried again on the same account instead of failing the request.
+- fix(gateway): two thinking blocks in a row (Claude 5.6 writes them) are kept over Responses.
+- fix(gateway): a follow-up that only names an earlier answer is refused on providers without a Responses API, instead
+  of starting a new conversation.
+- change: fal.ai, GDC, Microsoft 365 Copilot, Predibase, SageMaker, SageMaker Nova, Vertex AI (beta) and vLLM are no longer
+  offered. Heroku asks for its API base. Minimum rollback version is 0.5.2.
+- change: a client's own `x-litellm-call-id` may hold letters, digits and `. _ : -` only.
+
 ## 0.5.1 (2026-12-30)
 
 - fix(gateway): **OpenCode Go works.** KeyConnect and LiteLLM each worked out the conversation of a request and never

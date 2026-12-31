@@ -154,7 +154,7 @@ def _item(t: str, **kw) -> dict:
 
 
 # One sample per Responses input item type of the dialect schema (schema coverage meta-test, 4.22).
-# Tool-call item ids carry OpenAI's own prefixes (fc_, ctc_, tsc_): LiteLLM strips a foreign-prefixed id on
+# Tool-call item ids carry OpenAI's own prefixes (fc_, ctc_, tsc_, tso_): LiteLLM strips a foreign-prefixed id on
 # openai/azure (the provider would refuse it), see docs/build-log/WP-gateway.md run 7.
 NATIVE_SHAPES: dict[str, dict] = {
     "message": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]},
@@ -181,7 +181,7 @@ NATIVE_SHAPES: dict[str, dict] = {
     "custom_tool_call": {"type": "custom_tool_call", "id": "ctc_1", "call_id": "c6", "name": "t", "input": "x"},
     "custom_tool_call_output": {"type": "custom_tool_call_output", "call_id": "c6", "output": "ok"},
     "tool_search_call": {"type": "tool_search_call", "id": "tsc_1", "call_id": "c7", "arguments": {}},
-    "tool_search_output": _item("tool_search_output", call_id="c7", tools=[]),
+    "tool_search_output": {"type": "tool_search_output", "id": "tso_1", "call_id": "c7", "tools": []},
     "additional_tools": _item("additional_tools", tools=[]),
     "compaction": _item("compaction", encrypted_content="enc"),
     "compaction_trigger": {"type": "compaction_trigger"},

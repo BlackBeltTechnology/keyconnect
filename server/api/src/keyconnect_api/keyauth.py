@@ -130,7 +130,7 @@ async def _key_info(h: str, ip: str) -> dict[str, Any] | None:
 
 def _usable(info: dict[str, Any]) -> bool:
     if info.get("blocked") or info.get("deleted_at") or info.get("status") == "deleted":
-        return False  # LiteLLM 1.109.1 still answers /key/info for deleted keys
+        return False  # LiteLLM still answers /key/info for deleted keys
     expires = info.get("expires")
     if expires:
         try:

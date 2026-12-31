@@ -20,7 +20,7 @@ IDENTITY = claude_code.IDENTITY
 @pytest.fixture
 def plugin(monkeypatch, redis_kc):
     # LiteLLM filters Anthropic betas through its beta-headers config, fetched at runtime from LiteLLM's main
-    # branch (which lists claude-code-20250219 for `anthropic`); the copy bundled with 1.109.1 predates it and unit
+    # branch (which lists claude-code-20250219 for `anthropic`); the copy bundled with LiteLLM predates it and unit
     # tests cannot resolve the remote host: load the runtime form
     from litellm import anthropic_beta_headers_manager as betas
 

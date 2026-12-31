@@ -4,7 +4,7 @@ const MARKS = new Set(("ai21 amazon_bedrock anthropic anthropic_api assemblyai a
   + "featherless featherless_ai fireworks_ai friendli friendliai gemini github_models glm google_ai_studio groq hugging_face huggingface hyperbolic inception kimi lambda_ai lm_studio meta_llama minimax mistral modelscope moonshot morph nebius "
   + "nlp_cloud novita nvidia nvidia_nim ollama openai openai_api openrouter parasail perplexity poe qwen qwencloud reka replicate sagemaker sambanova snowflake stepfun streamlake tencent together together_ai v0 vercel vercel_ai_gateway "
   + "vertex_ai vertexai vllm volcengine wandb watsonx weights_biases xai zai").split(" "));
-const ALIAS = { claude: "anthropic", zai_glm: "zai", ai21_chat: "ai21", azure_ai: "azure_ai_foundry", bedrock: "amazon_bedrock", bedrock_mantle: "amazon_bedrock", amazon_nova: "amazon_bedrock", cohere_chat: "cohere", gemini_api: "google_ai_studio",
+const ALIAS = { claude: "anthropic", zai_glm: "zai", zai_api: "zai", ai21_chat: "ai21", azure_ai: "azure_ai_foundry", bedrock: "amazon_bedrock", bedrock_mantle: "amazon_bedrock", amazon_nova: "amazon_bedrock", cohere_chat: "cohere", gemini_api: "google_ai_studio",
   github: "github_models", github_copilot: "copilot", hosted_vllm: "vllm", llamafile: "lm_studio", meta: "meta_llama", microsoft_365_copilot: "copilot", ollama_chat: "ollama", qwen_ai_platform: "qwen", sagemaker_chat: "sagemaker", sagemaker_nova: "sagemaker", vertex_ai_beta: "vertex_ai" };
 
 /** The logo's name for a provider id or display name, else undefined: then the letters (`markLetters`) show. */

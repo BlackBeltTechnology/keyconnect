@@ -5,6 +5,7 @@ import json
 
 import httpx
 import requests
+from keyconnect_plugin import thinking_guard
 from litellm.integrations.custom_logger import CustomLogger
 
 LOG = open("/x/wire.jsonl", "a", buffering=1)
@@ -61,6 +62,9 @@ def requests_send(self, request, **_):
 httpx.AsyncClient.send = asend
 httpx.Client.send = send
 requests.Session.send = requests_send
+
+
+thinking_guard.install()  # as in the running gateway: Claude's Messages requests go out from Python
 
 
 class Hook(CustomLogger):

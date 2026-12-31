@@ -87,7 +87,8 @@ async def check(d: Definition, values: dict[str, Any], allowed: list[str], resol
     if not d.needs_base_url and secrets and not any(f.name in v for f in secrets):
         raise FormError(f"Enter {secrets[0].label}.")
     key = v.get("api_key")
-    if key and d.api_key_prefix and not key.startswith(d.api_key_prefix):
+    # a header can't carry anything else (a zero-width space copied along)
+    if key and (not key.isascii() or not key.isprintable() or not key.startswith(d.api_key_prefix or "")):
         raise FormError("This doesn't look like a key for this provider.")
     endpoint = v.pop("model", None)
     return Checked(params=v, endpoint=endpoint, user_base=any(form[k].kind == "url" for k in v))

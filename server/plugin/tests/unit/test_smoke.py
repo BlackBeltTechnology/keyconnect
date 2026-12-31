@@ -7,7 +7,7 @@ import keyconnect_plugin
 
 def test_plugin_imports_with_pinned_litellm():
     assert keyconnect_plugin.__version__
-    assert importlib.metadata.version("litellm") == "1.109.1"
+    assert importlib.metadata.version("litellm") == "1.116.0"
 
 
 def test_litellm_extension_base_classes_exist():

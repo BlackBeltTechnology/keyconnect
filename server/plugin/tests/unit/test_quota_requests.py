@@ -12,8 +12,7 @@ from keyconnect_plugin.ledger import keys
 
 
 class StubCore:
-    async def _core_async_get_available_deployment(self, *a, **kw):
-        return None
+    _custom_strategy = None  # LiteLLM: the strategy that picks every deployment, or None
 
 
 class StubRouter:
@@ -24,7 +23,7 @@ class StubRouter:
         return SimpleNamespace(deployments=lambda model: self.deployments_)
 
     def set_custom_routing_strategy(self, strategy):
-        self._core.__dict__["_core_async_get_available_deployment"] = strategy.async_get_available_deployment
+        self._core._custom_strategy = strategy
 
 
 def dep(dep_id, model):
@@ -71,7 +70,7 @@ async def settle(gw, model, cid):
         "proxy_server_request": {"url": "http://litellm:4000/v1/chat/completions", "headers": {}},
     }
     await gw.h.async_pre_call_hook(SimpleNamespace(metadata={"kc_user": "priya"}, api_key="hk"), None, data, "x")
-    await gw.router._core.__dict__["_core_async_get_available_deployment"](
+    await gw.router._core._custom_strategy.async_get_available_deployment(
         model, request_kwargs={"litellm_call_id": cid}
     )
     held = await gw.r.hgetall(keys.account_reservations(account_id="C"))

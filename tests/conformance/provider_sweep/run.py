@@ -63,6 +63,7 @@ OWN = {
 }
 # model ids a provider cannot do without; every other one gets the first chat model of LiteLLM's list
 MODELS = {
+    "vertex_ai": ["gemini-2.0-flash"],  # the first one listed goes over gRPC, which the hook does not see
     "clarifai": ["openai.chat-completion.gpt-4o"],
     "opencode_go": ["glm-5.3", "minimax-m3", "qwen3.7-max"],  # Chat, Messages
 }

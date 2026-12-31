@@ -2,13 +2,16 @@
 `/v1/models` list has the same context window, max output, prices and reasoning flag as the cost map registered on
 every LiteLLM replica (`/public/litellm_model_cost_map` = the replica's in-process map). A replica that missed the
 last reload is simulated by a throwaway clone (`replica.Replica`) started on an older copy of the map (one price
-changed; `LITELLM_LOCAL_MODEL_COST_MAP` + the copy mounted as LiteLLM's packaged map)."""
+changed, served over HTTP)."""
 
 import json
+import subprocess
+import uuid
 
 import httpx
-from kcstack import LITELLM, PROXY, wait_until
-from replica import LITELLM_PKG, Replica
+import kc_test_containers as kct
+from kcstack import IMAGE_TAG, LITELLM, PROJECT, PROXY, wait_until
+from replica import Replica
 
 MODELS = ["anthropic/claude-sonnet-4-5", "openai/gpt-5", "deepseek/deepseek-reasoner"]
 # /v1/models field -> (cost map field, scale)
@@ -73,15 +76,18 @@ def test_replica_that_missed_the_reload_is_named(kc, tmp_path):
         old["anthropic/claude-sonnet-4-5"]["input_cost_per_token"] = entry["input_cost_per_token"]
     stale = tmp_path / "map.json"
     stale.write_text(json.dumps(old))
-    replica = Replica(
-        env={"LITELLM_LOCAL_MODEL_COST_MAP": "True"},
-        files={str(stale): f"{LITELLM_PKG}/model_prices_and_context_window_backup.json"},
-    )
+    # LiteLLM's own map is built into its binary: the replica reads the old one over HTTP
+    served = f"kc-stale-map-{uuid.uuid4().hex[:6]}"
+    run = ["docker", "run", "--rm", "-d", "--name", served, *kct.owned(), "--network", f"{PROJECT}_default"]
+    run += ["-v", f"{stale}:/map/map.json:ro", "--entrypoint", "python", f"keyconnect/litellm:{IMAGE_TAG}"]
+    subprocess.run([*run, "-m", "http.server", "8099", "-d", "/map"], check=True, capture_output=True, timeout=120)
+    replica = Replica(env={"LITELLM_MODEL_COST_MAP_URL": f"http://{served}:8099/map.json"})
     try:
         assert wait_until(replica.ready, timeout=400, interval=3), "stale replica did not start"
         replicas = {"litellm-a": cost_map(LITELLM["a"]), "replica-2": cost_map(replica.url)}
     finally:
         replica.stop()
+        subprocess.run(["docker", "rm", "-f", served], capture_output=True, check=False, timeout=60)
     found = drift(listed, replicas)
     assert len(found) == 1, found
     assert found[0].startswith("replica-2 anthropic/claude-sonnet-4-5 input_cost_per_token:"), found

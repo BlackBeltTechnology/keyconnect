@@ -19,6 +19,9 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from keyconnect_api.accounts.oauth import challenge_of
 
+# quota usage endpoints: Claude, ChatGPT, Copilot, Z.ai, Kimi (Gemini's is a POST)
+USAGE_PATHS = ("oauth/usage", "wham/usage", "copilot_internal/user", "quota/limit", "coding/v1/usages")
+
 
 class _Dropped(Response):
     """Scripted status 0: the connection drops mid-answer (declared length never sent), the stand-in for a
@@ -51,6 +54,7 @@ class FakeOAuth:
         self.devices: dict[str, dict[str, Any]] = {}
         self.scripts: dict[str, list[tuple[Any, ...]]] = {}
         self.delay_s: dict[str, float] = {}
+        self.usage: dict[str, Any] = {}  # end of the usage path -> its lasting answer; none = no usage endpoint (404)
         self.calls: list[dict[str, Any]] = []
         self.expires_in = 28800
         self.copilot_expires_in = 1800
@@ -147,6 +151,16 @@ class FakeOAuth:
                 )
             return None
 
+        async def _usage(path: str, request: Request) -> Response:
+            await _record(request, "usage")
+            await _delay("usage")
+            if r := _scripted("usage"):
+                return r
+            for end, answer in fake.usage.items():
+                if path.endswith(end):
+                    return JSONResponse(answer)
+            return JSONResponse({"error": "no usage scripted"}, status_code=404)
+
         def _err(error: str, status: int = 400) -> JSONResponse:
             return JSONResponse({"error": error}, status_code=status)
 
@@ -169,6 +183,11 @@ class FakeOAuth:
             for k in ("expires_in", "rotate", "access_prefix", "models"):
                 if k in b:
                     setattr(fake, k, b[k])
+            return {}
+
+        @app.post("/_control/usage")
+        async def _usage_answers(request: Request) -> dict:
+            fake.usage = await request.json()  # {end of path: body}, e.g. {"quota/limit": {...}}; {} = no endpoint
             return {}
 
         @app.post("/_control/plan")
@@ -215,6 +234,8 @@ class FakeOAuth:
                         "expires_in": 900,
                     }
                 )
+            if path.endswith("retrieveUserQuota"):  # Gemini's usage per model
+                return await _usage(path, request)
             if path.endswith("loadCodeAssist"):  # Gemini Code Assist tier (plan detection)
                 await _record(request, "plan")
                 if r := _scripted("plan"):
@@ -288,12 +309,8 @@ class FakeOAuth:
                         **fake.plans.get(who, {}),
                     }
                 )
-            if path.endswith(("oauth/usage", "wham/usage", "copilot_internal/user")):  # quota usage endpoints
-                await _record(request, "usage")
-                await _delay("usage")
-                if r := _scripted("usage"):
-                    return r
-                return JSONResponse({"error": "no usage scripted"}, status_code=404)
+            if path.endswith(USAGE_PATHS):
+                return await _usage(path, request)
             if path.endswith("models"):  # provider model list (allow-lists), ETag over the list
                 await _record(request, "models")
                 if r := _scripted("models"):

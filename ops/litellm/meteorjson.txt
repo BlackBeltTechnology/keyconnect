@@ -1,8 +1,0 @@
-# Replaces the official image's orjson 3.13.0 (GHSA-8w9h-qcf8-jg86, GHSA-gxwc-9pfr-x84p, GHSA-x24x-6cph-g679: no fixed
-# release) by Trail of Bits' fork and its `orjson` import shim. Same versions as uv.lock (root pyproject.toml).
-# Maintained until 2027-05-31: docs/research/litellm-1-112.md.
-meteorjson==3.13.0 \
-    --hash=sha256:060c6f30fbd96e9413ff34a5320c3074b50e8624c4e5521c01f02579773c0eaf \
-    --hash=sha256:86f7f639c3a4cb3f11e03a6c217b879b808d452fb67f28547edbe7f4aaf63f7d
-meteorjson-orjson==0.1.0 \
-    --hash=sha256:a6fb3a285d6a8388b5aaf9de3ff721acedcb3b195a98c9767f4ede9998e6db40

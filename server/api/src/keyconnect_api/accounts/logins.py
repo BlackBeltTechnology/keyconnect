@@ -35,6 +35,7 @@ from . import (
     naming,
     oauth,
     plans,
+    quota,
     refresh,
     route_settings,
     schedule,
@@ -44,6 +45,7 @@ from . import (
 from .definitions import Definition
 from .service import Deps
 
+PLAN_CHECK_S = 10  # a slow usage endpoint does not hold up the connect
 GROUP_LIMIT_PCT = 100  # a group account's limit for its group (D24), settable down to 10%
 SHARED_PLANS = DOLLAR_PLANS | PERCENT_PLANS  # a per-group cap is a share of the weekly budget or of the limit windows
 log = logging.getLogger("keyconnect.accounts")
@@ -368,6 +370,8 @@ async def finish_redirect(deps: Deps, user_id: str, login_id: uuid.UUID, redirec
         await complete(deps, session, d, login, tokens)
         result = _status(deps, login, now)
     _raise_if_rate_limited(login)
+    if login.status == "done" and login.result_account_id:
+        await quota.first_reading(deps, login.result_account_id)
     return result
 
 
@@ -415,7 +419,9 @@ async def poll_once(deps: Deps, login_id: uuid.UUID) -> float | None:
         assert p.tokens is not None
         login.used_at = _dt(now)
         await complete(deps, session, d, login, p.tokens)
-        return None
+    if login.status == "done" and login.result_account_id:
+        await quota.first_reading(deps, login.result_account_id)
+    return None
 
 
 async def run_device_login(deps: Deps, login_id: uuid.UUID, sleep: Any = asyncio.sleep) -> None:
@@ -846,6 +852,14 @@ async def connect_api_key(
         raise _bad(str(e)) from e
     key = c.params.get("api_key", "")
     extra = {k: v for k, v in c.params.items() if k != "api_key"}
+    usage: dict[str, Any] | None = None  # asked already: the first reading needs no second request ({}: no answer)
+    if not d.needs_weekly_budget:  # a plan's key (Z.ai): does it have a plan? A pay-per-use key would answer chats too
+        try:
+            usage = await asyncio.wait_for(quota.read_usage(deps, d, key), PLAN_CHECK_S) or {}
+        except TimeoutError:
+            usage = {}
+        if quota.no_plan(d, usage):
+            raise _bad("This key has no GLM Coding Plan. Connect it as Z.ai API instead.")
     try:
         initial = await allowlist.initial(deps, d, key, c.endpoint, extra.get("api_base"))  # what the account allows
     except allowlist.NotAModelApi as e:
@@ -856,6 +870,8 @@ async def connect_api_key(
         await keycheck.check(deps, d, key, extra, initial[0])
     except keycheck.NoAnswer as e:
         raise _bad(NO_ANSWER) from e
+    except keycheck.NoCredit as e:
+        raise _bad(f"{d.name} accepted the key but says it has no credit left. Add credit there and try again.") from e
     except keycheck.Rejected as e:
         one_key = [f.name for f in d.form if f.required] == ["api_key"] and not extra
         raise _bad(
@@ -870,14 +886,14 @@ async def connect_api_key(
     if c.endpoint:
         payload["endpoint"] = c.endpoint
     async with deps.sessions() as session, session.begin():
-        taken = await _taken(session, d, ident)
+        taken, acc = await _taken(session, d, ident), None
         if taken is not None:  # generic (the owner's own: named), audited, rate-limited like the OAuth path (D6)
             retry = await _dup_attempt(deps, session, user_id, d)
             message = _dup_message(d, user_id, taken)
         else:
             await naming.lock_owner(session, owner, group_id)
             try:
-                return await create_account(
+                acc = await create_account(
                     deps,
                     session,
                     d,
@@ -903,6 +919,9 @@ async def connect_api_key(
                 )
             except LiteLLMError as e:
                 raise _bad("The gateway did not accept the account. Try again.", 503, Code.UNAVAILABLE) from e
+    if acc is not None:
+        await quota.first_reading(deps, acc.id, usage)
+        return acc
     if retry:  # raised after the audit row commits
         raise KeyConnectError(
             429, Code.RATE_LIMITED, "Too many attempts. Try again later.", {"Retry-After": str(retry)}

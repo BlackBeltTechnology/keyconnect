@@ -62,36 +62,16 @@ def test_hash_check_names_overwritten_dependency_file(tmp_path):
         subprocess.run(["docker", "rmi", "-f", tag], capture_output=True, check=False)
 
 
-# ---- orjson -> meteorjson (orjson 3.13.0 has no fixed release; LiteLLM 1.109.1 imports it)
-
-REQUIREMENTS = ROOT / "ops/litellm/meteorjson.txt"
+# ---- orjson 3.13.0 has no fixed release: LiteLLM uses meteorjson since 1.110
 
 
-def test_no_orjson_in_the_lock_and_the_image_installs_the_locked_wheels():
-    lock = (ROOT / "uv.lock").read_text()
-    assert 'name = "orjson"' not in lock
-    pins = dict(re.findall(r"^([a-z-]+)==(\S+)", REQUIREMENTS.read_text(), re.M))
-    assert set(pins) == {"meteorjson", "meteorjson-orjson"}
-    for name, version in pins.items():
-        assert f'name = "{name}"\nversion = "{version}"\n' in lock, name
-    hashes = re.findall(r"--hash=(sha256:[0-9a-f]{64})", REQUIREMENTS.read_text())
-    assert len(hashes) == 3 and all(f'hash = "{h}"' in lock for h in hashes)  # amd64, arm64, the compat wheel
+def test_no_orjson_in_the_lock():
+    assert 'name = "orjson"' not in (ROOT / "uv.lock").read_text()
 
 
-def _triggers(image: str) -> list[str]:
-    cmd = ["docker", "run", "--rm", "--network", "none", "-e", "PYTHONMALLOC=debug"]
-    cmd += ["-v", f"{ROOT / 'tests/release/orjson_triggers.py'}:/triggers.py:ro", "--entrypoint", "python", image]
-    r = subprocess.run([*cmd, "/triggers.py"], capture_output=True, text=True, check=True, timeout=600)
-    return r.stdout.splitlines()
-
-
-@pytest.mark.skipif(not (_have(OFFICIAL) and _have(BUILT)), reason="litellm images not built locally")
-def test_built_image_runs_meteorjson_for_import_orjson_and_the_advisories_do_not_reproduce():
-    code = "import orjson, meteorjson, importlib.metadata as m; assert orjson is meteorjson; "
-    code += "assert not [d for d in m.distributions() if d.metadata['Name'] == 'orjson']; print(orjson.__file__)"
+@pytest.mark.skipif(not _have(BUILT), reason="litellm image not built locally")
+def test_no_orjson_in_the_image():
+    code = "import importlib.metadata as m; print([d for d in m.distributions() if d.name == 'orjson'])"
     run = ["docker", "run", "--rm", "--network", "none", "--entrypoint", "python", BUILT, "-c", code]
-    r = subprocess.run(run, capture_output=True, text=True, check=False)
-    assert r.returncode == 0 and "/meteorjson/" in r.stdout, r.stdout + r.stderr
-    # the triggers are real: each one reproduces on the official image's orjson, none on ours
-    assert [line.split()[1] for line in _triggers(OFFICIAL)] == ["reproduces"] * 3
-    assert [line.split()[1] for line in _triggers(BUILT)] == ["clean"] * 3
+    r = subprocess.run(run, capture_output=True, text=True, check=True)
+    assert r.stdout.strip() == "[]"

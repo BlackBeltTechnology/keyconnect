@@ -110,13 +110,19 @@ def test_a_follow_up_by_response_id_keeps_its_account(kc, fake):
     assert len(set(kc.r.scan_iter(match="kc:pin:*")) - before) == 1
 
 
-def test_a_follow_up_by_response_id_stays_in_its_conversation(kc, fake, strict):
+def test_a_follow_up_whose_turns_are_not_stored_is_refused(kc, fake, strict):
+    """gateway-runtime "Follow-up without its earlier turns refused": a chat-only provider can't look them up."""
     key = kc.key(kc.user("ben", "platform"))
     recorded = answers(kc)
     first = send(key, kc.model, "responses", {"session-id": "0199aaaa-0003"})
     assert first.status_code == 200, first.text
     assert wait_until(lambda: answers(kc) - recorded, timeout=10)  # written after the answer
-    r = send(key, kc.model, "responses", text="more", previous_response_id=first.json()["id"])
+    previous = first.json()["id"]
+    r = send(key, kc.model, "responses", text="more", previous_response_id=previous)
+    assert r.status_code == 400 and "Previous response" in r.text, r.text
+    assert len(fake.requests()) == 1  # no answer without the history
+    whole = [{"role": "user", "content": "hi"}, *first.json()["output"], {"role": "user", "content": "more"}]
+    r = send(key, kc.model, "responses", text=whole, previous_response_id=previous)
     assert r.status_code == 200, r.text
     ids = sessions(fake)
     assert ids[0] == ids[1]

@@ -12,11 +12,13 @@ Code: a `/v1/messages` request whose first system block (after a billing-header 
 line gets 429 `rate_limit_error` "Error" with no `anthropic-ratelimit-unified-*` headers.
 `require_header: "x-opencode-session"` refuses a request without that header as OpenCode does (400 `MissingSessionID`);
 no other session header will do.
+Port 9001 is the same provider with a bad line: `drop: n` closes the next n connections of the model without a byte.
 GET /_requests returns every request received (path, headers, body), also to unknown paths (answered 404); POST
 /_reset clears rules and log.
 """
 
 import asyncio
+import contextlib
 import json
 import time
 import uuid
@@ -25,7 +27,38 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-app = FastAPI()
+
+async def _bad_line(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    try:
+        head = await reader.readuntil(b"\r\n\r\n")
+        size = next((int(x.split(b":")[1]) for x in head.split(b"\r\n") if x.lower().startswith(b"content-length:")), 0)
+        body = await reader.readexactly(size)
+        rule = _rule_for(json.loads(body or b"{}").get("model", "")) or {}
+        if rule.get("drop", 0) > 0:
+            rule["drop"] -= 1
+            return
+        head = b"\r\n".join(x for x in head.split(b"\r\n") if not x.lower().startswith(b"connection:"))
+        up_reader, up = await asyncio.open_connection("127.0.0.1", 9000)
+        up.write(head[:-2] + b"Connection: close\r\n\r\n" + body)
+        while chunk := await up_reader.read(65536):
+            writer.write(chunk)
+            await writer.drain()
+        up.close()
+    finally:
+        writer.close()
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(_: FastAPI):
+    server = None
+    with contextlib.suppress(OSError):  # unit tests serve several of these on one machine
+        server = await asyncio.start_server(_bad_line, port=9001)
+    yield
+    if server is not None:
+        server.close()
+
+
+app = FastAPI(lifespan=_lifespan)
 RULES: dict[str, dict] = {}
 LOG: list[dict] = []
 
@@ -210,6 +243,30 @@ async def _stream(dialect: str, body: dict, text: str):
         ]
         for name, data in events:
             yield f"event: {name}\ndata: {json.dumps(data)}\n\n"
+        return
+    if dialect == "responses":
+        part = {"type": "output_text", "text": text, "annotations": []}
+        item = {"id": "msg_1", "type": "message", "role": "assistant", "status": "completed", "content": [part]}
+        usage = {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
+        answer = {
+            "id": f"resp_{uuid.uuid4().hex}",
+            "object": "response",
+            "created_at": int(time.time()),
+            "model": model,
+        }
+        at, place = {"output_index": 0}, {"output_index": 0, "content_index": 0, "item_id": "msg_1"}
+        opened = {**answer, "status": "in_progress", "output": []}
+        for name, data in (
+            ("created", {"response": opened}),
+            ("output_item.added", {**at, "item": {**item, "status": "in_progress", "content": []}}),
+            ("content_part.added", {**place, "part": {**part, "text": ""}}),
+            ("output_text.delta", {**place, "delta": text}),
+            ("output_text.done", {**place, "text": text}),
+            ("content_part.done", {**place, "part": part}),
+            ("output_item.done", {**at, "item": item}),
+            ("completed", {"response": {**answer, "status": "completed", "output": [item], "usage": usage}}),
+        ):
+            yield f"event: response.{name}\ndata: {json.dumps({'type': f'response.{name}', **data})}\n\n"
         return
     cid = f"chatcmpl-{uuid.uuid4().hex}"
     base = {"id": cid, "object": "chat.completion.chunk", "created": int(time.time()), "model": model}

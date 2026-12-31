@@ -31,7 +31,7 @@ On every host, the edge MUST answer HTTP 404 for `/internal/*`.
 - **THEN** the edge answers 404
 
 ### Requirement: Admin hosts behind the auth gate
-On the LiteLLM admin host, every request except `/api/web/auth/gate/*` SHALL first be checked by keyconnect-api `/internal/authz`. The edge MUST strip any client-sent `X-KeyConnect-User`. It MUST send the gate the request's real method in `X-Forwarded-Method` and its raw path and query in `X-Forwarded-Uri`, never client-sent values. It MUST refuse the request when the check fails or cannot be reached. The gate SHALL refuse a check without a method or URI.
+On the LiteLLM admin host, every request except `/api/web/auth/gate/*` SHALL first be checked by keyconnect-api `/internal/authz`. The edge MUST strip any client-sent `X-KeyConnect-User`. It MUST send the gate the request's real method in `X-Forwarded-Method` and its raw path and query in `X-Forwarded-Uri`, never client-sent values. It MUST refuse the request when the check fails or cannot be reached. The gate SHALL refuse a check without a method or URI. The gate SHALL let one request through without a session: `GET /litellm/.well-known/litellm-ui-config`, exactly as written, which LiteLLM's admin UI reads without cookies before anything else and which holds only addresses and on/off flags.
 
 #### Scenario: No admin session
 - **WHEN** a browser without an admin session opens the LiteLLM admin host
@@ -48,6 +48,14 @@ On the LiteLLM admin host, every request except `/api/web/auth/gate/*` SHALL fir
 #### Scenario: Forged method header
 - **WHEN** a client sends `POST /key/generate` to the LiteLLM admin host with `X-Forwarded-Method: GET` and `X-Forwarded-Uri: /ui/`
 - **THEN** the gate is asked about `POST /key/generate` and LiteLLM receives nothing
+
+#### Scenario: LiteLLM's UI starts
+- **WHEN** a signed-in admin opens the LiteLLM admin host and its UI reads `/litellm/.well-known/litellm-ui-config` without cookies
+- **THEN** the answer is LiteLLM's and the admin site opens
+
+#### Scenario: Neighbour of the open path
+- **WHEN** a client without a session requests that path with a query, a trailing slash, an encoded letter or another method
+- **THEN** the gate treats it like any other request without a session
 
 ### Requirement: Path cleaning before routing
 For a path with repeated slashes, the edge SHALL either collapse them before matching and in what it forwards, or answer HTTP 404. It MUST NOT forward the path with the slashes collapsed by decoding it. It MUST answer HTTP 404 for literal `.` or `..` path segments. It MUST answer HTTP 400 for an encoded slash (`%2F`) anywhere except under `/v1/models/`.

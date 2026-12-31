@@ -1,8 +1,8 @@
 """Failure origin and class (spike 2.9), KeyConnect refusals, and the cooldown a failure sets.
 
 origin = provider  <=> the exception has `failed_deployment_id` and `litellm_response_headers` (LiteLLM's
-mapping of an upstream answer; `{}` for a transport failure); `gateway` for KeyConnect refusals
-(`keyconnect_*`); else `litellm` (its own key limits). Only provider failures cool an account down.
+mapping of an upstream answer), or the connection was refused or lost (no response, so no headers); `gateway` for
+KeyConnect refusals (`keyconnect_*`); else `litellm` (its own key limits). Only provider failures cool an account down.
 
 A Claude subscription 429 (account quota header kind `anthropic_unified`) is a real window exhaustion only when the
 unified headers say so (status `rejected`, or a window's utilization >= 1); without unified headers, or with the
@@ -11,14 +11,19 @@ Code): cooldown `model`, for that (account, model) only, and the provider's type
 kept so the client gets them when no other account serves the model.
 """
 
+import contextlib
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
+from typing import Any
+
+import httpx
 
 from keyconnect_plugin.events import Origin, StatusClass
-from keyconnect_plugin.logscrub import secrets
+from keyconnect_plugin.logscrub import for_client, hide, secrets
 
 log = logging.getLogger("keyconnect.failure")
 MAX_COOLDOWN_MS = 31 * 86400 * 1000
@@ -47,6 +52,22 @@ def refusal(status: int, code: str, message: str, retry_after_s: int | None = No
         headers=headers,
         provider_specific_fields={"error": {"type": code, "message": message}},
     )
+
+
+def answer(e: BaseException, f: "Failure", openai: bool) -> Exception:
+    """A (cleaned) provider error as the final answer. As LiteLLM's own type: the only one whose headers reach a
+    Messages client. An overload is 503 in the OpenAI formats, as LiteLLM answers it there."""
+    from litellm.proxy._types import ProxyException
+
+    etype, message = provider_error(e, f.error_type or "api_error")
+    message = for_client(message)
+    hide(message)  # may quote the prompt: for the client, never for a log
+    status = (503 if openai else 529) if f.status_class is StatusClass.OVERLOADED else f.http_status
+    out = ProxyException(message=message, type=etype, param=None, code=status, headers={ORIGIN_HEADER: "provider"})
+    # `classify` takes it for the provider's
+    out.failed_deployment_id = getattr(e, "failed_deployment_id", None) or "?"  # type: ignore[attr-defined]
+    out.litellm_response_headers = {}  # type: ignore[attr-defined]
+    return out
 
 
 @dataclass(frozen=True)
@@ -88,13 +109,65 @@ def provider_error(e: BaseException, fallback_type: str) -> tuple[str, str]:
     etype, message = fallback_type, text.strip()
     if "{" in text:
         try:
-            body = json.loads(text[text.index("{") :])
+            body = json.JSONDecoder().raw_decode(text[text.index("{") :])[0]  # a stream's error ends in `'`
             err = body.get("error") if isinstance(body.get("error"), dict) else body
             etype = str(err.get("type") or etype)
             message = str(err.get("message") if err.get("message") is not None else message)
         except (ValueError, AttributeError):
             pass
     return etype, secrets(message)[:2000]
+
+
+_OWNER_HEADER = re.compile(r"organization|project", re.I)
+
+
+def _relayed(e: BaseException) -> dict[str, Any]:
+    """The provider headers LiteLLM relays with this error: of the error, its response, or its own copy."""
+    for h in (getattr(e, "headers", None), getattr(getattr(e, "response", None), "headers", None)):
+        if h:
+            return dict(h)
+    return dict(getattr(e, "litellm_response_headers", None) or {})
+
+
+def set_headers(e: BaseException, headers: dict[str, Any]) -> None:
+    """Replaces them in every place LiteLLM looks at; `classify` reads the last one."""
+    if getattr(e, "headers", None):
+        e.headers = {k: str(v) for k, v in headers.items()}  # type: ignore[attr-defined]
+    response: Any = getattr(e, "response", None)
+    if getattr(response, "headers", None):
+        response.headers = httpx.Headers({k: str(v) for k, v in headers.items()})
+    if getattr(e, "litellm_response_headers", None) is not None or headers:
+        e.litellm_response_headers = headers  # type: ignore[attr-defined]
+
+
+def take_retry_after(e: BaseException, shared: Any) -> None:
+    """LiteLLM's retry loop sleeps out a provider's Retry-After below a minute before it asks for another account; the
+    client waits with it. `e` is the hook's copy of the error: its response and `shared` (its first headers) are the
+    original's too. The copy keeps the value for the cooldown."""
+    response: Any = getattr(e, "response", None)
+    held: list[Any] = [shared, getattr(response, "headers", None)]
+    for h in held:
+        for name in [k for k in (h or {}) if str(k).lower() == "retry-after"]:
+            with contextlib.suppress(TypeError, KeyError):
+                del h[name]
+
+
+def scrub(e: BaseException, key: str = "") -> None:
+    """Cleans a provider's error in place, before LiteLLM retries, logs or answers with it (web-security)."""
+
+    def clean(v: Any) -> Any:
+        if isinstance(v, str):
+            return for_client(v, key)
+        if isinstance(v, dict):
+            return {k: clean(x) for k, x in v.items()}
+        return type(v)(clean(x) for x in v) if isinstance(v, list | tuple) else v
+
+    for name in ("message", "body", "provider_specific_fields", "litellm_debug_info"):
+        if (v := getattr(e, name, None)) is not None and (cleaned := clean(v)) != v:
+            with contextlib.suppress(AttributeError):
+                setattr(e, name, cleaned)
+    e.args = clean(e.args)
+    set_headers(e, {k: v for k, v in _relayed(e).items() if not _OWNER_HEADER.search(str(k))})
 
 
 def _headers(e: BaseException) -> dict[str, str]:
@@ -126,6 +199,24 @@ def reset_from_headers(h: dict[str, str], now_ms: int) -> int:
     return 0
 
 
+_UNREACHABLE = re.compile(  # with a space: every `APIConnectionError`, also LiteLLM's own, has the name in its text
+    r"Cannot connect to |Connection error|Server disconnected|All connection attempts failed"
+    r"|Connection (?:reset|aborted|closed|refused|lost)|RemoteProtocolError",
+    re.I,
+)
+
+
+# a pooled connection the provider closed while the request went out (aiohttp, httpx; the
+# OpenAI client says "Connection error" to all of them): it saw no request
+_DROPPED = re.compile(r"Server disconnected|Connection (?:reset|error)|RemoteProtocolError", re.I)
+
+
+def dropped(e: BaseException) -> bool:
+    """The connection ended without a byte of an answer: worth one more try on the same account."""
+    text = str(getattr(e, "message", None) or e)
+    return getattr(e, "litellm_response_headers", None) is None and _DROPPED.search(text) is not None
+
+
 def _status(e: BaseException) -> int:
     for attr in ("status_code", "code"):
         try:
@@ -150,7 +241,9 @@ def classify(
     called = getattr(e, "failed_deployment_id", None) or deployment_id
     # a provider timeout has no response (no headers) but is still the provider's (cooldown rules)
     timed_out = "Timeout" in type(e).__name__
-    provider = called and (getattr(e, "litellm_response_headers", None) is not None or timed_out)
+    # nor has a refused or lost connection; any other error without a response is LiteLLM's own (a request it can't map)
+    lost = status >= 500 and _UNREACHABLE.search(str(getattr(e, "message", None) or e)) is not None
+    provider = called and (getattr(e, "litellm_response_headers", None) is not None or timed_out or lost)
     if not provider:
         cls = StatusClass.KEY_LIMIT if status == 429 else StatusClass.REQUEST_ERROR
         return Failure(Origin.LITELLM, cls, status, etype or type(e).__name__)

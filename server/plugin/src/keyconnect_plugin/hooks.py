@@ -109,6 +109,11 @@ class Ctx:
     model_refused: BaseException | None = None  # provider per-model refusal of a failed attempt
     refused_deps: set[str] = field(default_factory=set)  # deployments that refused the model in this request
     model_refusal: dict[str, Any] | None = None  # every serving account refused the model: the refusal to answer
+    failed: tuple[BaseException, failure.Failure] | None = None  # last provider error of this request
+    retry_after_s: int | None = None  # when the next account opens, for the answer with that error
+    asked: set[str] = field(default_factory=set)  # accounts this request was sent to
+    reported: bool = False  # the running attempt's failure is counted
+    again: set[str] = field(default_factory=set)  # deployments whose connection dropped once: asked a second time
 
 
 def dialect_of(data: dict[str, Any]) -> Dialect:
@@ -118,6 +123,18 @@ def dialect_of(data: dict[str, Any]) -> Dialect:
     if "/chat/completions" in url:
         return Dialect.CHAT
     return Dialect.RESPONSES
+
+
+def _key_of(deployment_id: Any) -> str:
+    """The credential of a deployment, to take it out of the provider's error text."""
+    with contextlib.suppress(Exception):
+        params = _router().get_deployment(model_id=str(deployment_id)).litellm_params
+        return str(params.get("api_key") or "")
+    return ""
+
+
+RETRY_AFTER = "_kc_retry_after"  # in a failed request's data
+CALL_ID = re.compile(r"[\w.:-]{1,256}", re.ASCII)
 
 
 def previous_deployments(request_kwargs: dict[str, Any]) -> set[str]:
@@ -167,7 +184,6 @@ class KeyConnectHandler(CustomLogger):
     def __init__(self, redis_url: str | None = None):
         super().__init__()
         self.strategy = KeyConnectStrategy(self)
-        self.installed_on: tuple[int, Any] | None = None
         self.redis_url = redis_url
         self._r: Any = None
         self._ledger: Ledger | None = None
@@ -225,8 +241,7 @@ class KeyConnectHandler(CustomLogger):
             self._ready_task = loop.create_task(readiness.serve(self.copy, port, app_port=app_port))
 
     def installed(self, router: Any) -> bool:
-        fn = router._core.__dict__.get("_core_async_get_available_deployment")
-        return self.installed_on is not None and self.installed_on[0] == id(router) and fn is self.installed_on[1]
+        return getattr(router._core, "_custom_strategy", None) is self.strategy
 
     def ensure_installed(self) -> None:
         """Per-request check (spikes 2.1, 2.3); no router yet = not serving yet."""
@@ -235,7 +250,8 @@ class KeyConnectHandler(CustomLogger):
             return
         try:
             router.set_custom_routing_strategy(self.strategy)
-            self.installed_on = (id(router), router._core.__dict__["_core_async_get_available_deployment"])
+            if not self.installed(router):
+                raise RuntimeError("the router did not keep the strategy")
         except Exception as e:
             log.error("keyconnect: routing strategy install failed: %s", type(e).__name__)
             raise failure.refusal(503, "keyconnect_routing_unavailable", "KeyConnect routing is unavailable") from e
@@ -251,6 +267,9 @@ class KeyConnectHandler(CustomLogger):
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         self.ensure_installed()
         self._start_copy()
+        if not CALL_ID.fullmatch(str(data.get("litellm_call_id") or "-")):  # it is a part of ledger entries
+            msg = "x-litellm-call-id may hold letters, digits and . _ : - only, at most 256"
+            raise failure.refusal(400, "keyconnect_bad_request", msg)
         meta = getattr(user_api_key_dict, "metadata", None) or {}
         user_id = meta.get("kc_user") if isinstance(meta, dict) else None
         if not user_id:
@@ -259,6 +278,7 @@ class KeyConnectHandler(CustomLogger):
             short = (await self._short_names()).get(str(data["model"]))
             data["model"] = short or bare_to_prefixed(str(data["model"]), _families())
         await self._apply_timeouts(data)
+        thinking_guard.note_request(data)
         key_hash = str(getattr(user_api_key_dict, "api_key", None) or getattr(user_api_key_dict, "token", ""))
         await self._check_moved(data, str(user_id))
         conv = await self._conversation(data, key_hash)
@@ -336,6 +356,14 @@ class KeyConnectHandler(CustomLogger):
 
     # ------------------------------------------------------------------ the strategy
     async def route(self, model: str, request_kwargs: dict[str, Any]) -> dict[str, Any]:
+        """`_route`, whose refusals are final: LiteLLM would wait out a short Retry-After and ask again."""
+        try:
+            return await self._route(model, request_kwargs)
+        except Exception as e:
+            e.num_retries = 0  # type: ignore[attr-defined]  # read by LiteLLM's retry loop
+            raise
+
+    async def _route(self, model: str, request_kwargs: dict[str, Any]) -> dict[str, Any]:
         t0 = time.perf_counter()
         ctx = self.ctx.get(str(request_kwargs.get("litellm_call_id") or ""))
         if ctx is None:
@@ -343,6 +371,9 @@ class KeyConnectHandler(CustomLogger):
         router = _router()
         candidates = list(router.registry().deployments(model) or []) if router is not None else []
         excluded = previous_deployments(request_kwargs)
+        if excluded:
+            await self._attempt_reported(ctx)
+            excluded -= ctx.again
         by_id = {_deployment_id(d): d for d in candidates}
         if ctx.no_retry is not None:
             # LiteLLM retries 401/403 on multi-deployment groups and its retry loop re-invokes the strategy after
@@ -370,9 +401,11 @@ class KeyConnectHandler(CustomLogger):
                 rf = decision.refusal
                 # a retry after a provider 401 that finds no other account answers the provider's 401 (6.23);
                 # every serving account refused the model: the provider's own refusal, not keyconnect_no_room
+                # an account was asked and failed: its own error says more than keyconnect_no_room
                 ctx.no_retry = (
                     ctx.unauthorized
                     or self._provider_refusal(ctx, now)
+                    or (await self._last_error(ctx, rf.retry_after_s) if rf.code == "keyconnect_no_room" else None)
                     or failure.refusal(rf.status, rf.code, rf.message, rf.retry_after_s)
                 )
                 raise ctx.no_retry
@@ -387,6 +420,8 @@ class KeyConnectHandler(CustomLogger):
             except RoomTaken:
                 continue  # concurrent holds took the room this decision saw: decide again on a fresh view (7.52)
             ctx.choice = choice
+            ctx.asked.add(choice.account.account_id)
+            ctx.failed, ctx.reported = None, False
             break
         else:
             msg = "No account with room serves this model for you"
@@ -566,12 +601,24 @@ class KeyConnectHandler(CustomLogger):
         return None
 
     async def _deployment_failure(self, exception: BaseException, request_data: dict[str, Any]) -> None:
-        now = await self.now_ms()
         dep = getattr(exception, "failed_deployment_id", None) or _called_deployment(request_data)
+        shared = getattr(exception, "litellm_response_headers", None)
+        failure.scrub(exception, _key_of(dep))
+        failure.take_retry_after(exception, shared)
+        now = await self.now_ms()
         f = failure.classify(exception, now, dep)
+        ctx = self.ctx.get(str(request_data.get("litellm_call_id") or ""))
+        if ctx is not None and dep:
+            if ctx.reported:  # LiteLLM reports a translated call twice: the inner call, then the route's
+                return
+            ctx.reported = True
+        if ctx is not None and dep and f.origin is not Origin.GATEWAY:
+            ctx.failed = (exception, f)
         if f.origin is not Origin.PROVIDER or not dep:
             return
-        ctx = self.ctx.get(str(request_data.get("litellm_call_id") or ""))
+        if ctx is not None and failure.dropped(exception) and str(dep) not in ctx.again:
+            ctx.again.add(str(dep))
+            return
         account_id = await self.r.get(keys.deployment_account(deployment_id=str(dep)))
         if account_id and f.cooldown == "429":  # a Claude subscription may have refused just this model
             kind = await self.r.hget(keys.account(account_id=account_id), "quota_headers")
@@ -607,14 +654,52 @@ class KeyConnectHandler(CustomLogger):
         if f.refresh:
             await self._ask_refresh(account_id, now, "401")
 
+    async def _opens_in_s(self, ctx: Ctx) -> int | None:
+        """Seconds until the first account this request asked opens again (for its model); None: one is open."""
+        opens: list[int] = []
+        with contextlib.suppress(Exception):
+            for a in ctx.asked:
+                whole = await self.r.hget(keys.cooldown(account_id=a), "until_ms")
+                model = await self.r.hget(keys.cooldown_model(account_id=a), ctx.model)
+                opens.append(max(int(whole or 0), int(json.loads(model)["until_ms"]) if model else 0))
+            if opens and (left := min(opens) - await self.now_ms()) > 0:
+                return max(1, -(-left // 1000))
+        return None
+
+    @staticmethod
+    async def _attempt_reported(ctx: Ctx) -> None:
+        """LiteLLM reports a failed attempt (deployment hook) while it already asks again."""
+        for _ in range(20):
+            if ctx.failed is not None or ctx.choice is None:
+                return
+            await asyncio.sleep(0.05)
+
+    async def _last_error(self, ctx: Ctx, retry_after_s: int | None) -> BaseException | None:
+        """The last provider error of this request, None when no account was asked. An account it closed says when the
+        next one opens."""
+        await self._attempt_reported(ctx)
+        if ctx.failed is None:
+            return None
+        e, f = ctx.failed
+        ctx.retry_after_s = retry_after_s if f.cooldown else None
+        return failure.answer(e, f, openai=ctx.dialect is not Dialect.MESSAGES)
+
     def _provider_refusal(self, ctx: Ctx, now: int) -> BaseException | None:
         """Every serving account refused the model: this request's provider error, else the stored one (a
         request inside the per-model cooldown) with Retry-After = the earliest end."""
         r = ctx.model_refusal
         if r is None:
             return None
-        if ctx.model_refused is not None:
-            return ctx.model_refused
+        if r.get("status") and int(r["until_ms"]) > now:
+            ctx.retry_after_s = max(1, -(-(int(r["until_ms"]) - now) // 1000))
+        e = ctx.model_refused or self._stored_refusal(ctx, r, now)
+        if ctx.dialect is not Dialect.MESSAGES:
+            return e
+        # a Messages client gets a Retry-After only with LiteLLM's own error type
+        return failure.answer(e, failure.classify(e, now, "?"), openai=False)
+
+    @staticmethod
+    def _stored_refusal(ctx: Ctx, r: dict[str, Any], now: int) -> BaseException:
         import httpx
         import litellm
 
@@ -726,6 +811,14 @@ class KeyConnectHandler(CustomLogger):
         self, request_data, original_exception, user_api_key_dict, traceback_str=None
     ):
         ctx = self.ctx.get(str((request_data or {}).get("litellm_call_id") or ""))
+        # the deployment hook cleaned a copy; LiteLLM answers with this one
+        choice = ctx.choice if ctx is not None else None
+        failure.scrub(original_exception, _key_of(choice.account.deployment_id) if choice is not None else "")
+        # added last: LiteLLM's retry loop would sleep out a Retry-After below a minute
+        if ctx is not None and (wait := ctx.retry_after_s or await self._opens_in_s(ctx)):
+            if isinstance(headers := getattr(original_exception, "headers", None), dict):
+                headers.setdefault("retry-after", str(wait))  # a Messages client gets only these
+            request_data[RETRY_AFTER] = wait  # for the headers hook, which runs next
         if ctx is None or ctx.empty:
             return None
         f = failure.classify(original_exception)
@@ -795,6 +888,8 @@ class KeyConnectHandler(CustomLogger):
     async def async_post_call_response_headers_hook(
         self, data, user_api_key_dict, response, request_headers=None, litellm_call_info=None
     ):
+        if response is None and (data or {}).get(RETRY_AFTER):  # a provider error that closed the account
+            return {"retry-after": str(data[RETRY_AFTER])}
         return ratelimit_headers.forward(data, response) or None
 
     async def async_post_call_streaming_iterator_hook(
@@ -834,6 +929,8 @@ class KeyConnectHandler(CustomLogger):
                     raise failure.refusal(502, guard.EMPTY_OUTPUT, guard.EMPTY_MESSAGE)
                 yield chunk
         except Exception as e:
+            if ctx is not None and ctx.choice is not None:
+                failure.scrub(e, _key_of(ctx.choice.account.deployment_id))
             if ctx is not None and not ctx.empty and not ctx.finished:
                 with contextlib.suppress(Exception):
                     await self._finish(ctx, settle=None, f=failure.classify(e))
@@ -973,7 +1070,9 @@ class KeyConnectHandler(CustomLogger):
         if ctx.degraded:
             return ev
         spent = cost if actual is None else actual  # list price until the provider reports the actual cost
-        await self.ledger.settle(
+        by_lane = choice.lane == "own" or choice.gift_id or choice.shared_group is not None  # shared: per group
+        field_name = choice.lane if by_lane else f"spare:{ctx.user_id}"
+        settled = await self.ledger.settle(
             ctx.call_id,
             a.account_id,
             ctx.user_id,
@@ -985,10 +1084,9 @@ class KeyConnectHandler(CustomLogger):
             weighted,
             cost,
             shared_group=choice.shared_group,
+            lane_field=field_name,
         )
-        if pct:
-            by_lane = choice.lane == "own" or choice.gift_id or choice.shared_group is not None  # shared: per group
-            field_name = choice.lane if by_lane else f"spare:{ctx.user_id}"
+        if pct and settled != 2:  # 2: attributed with the settle (account without quota headers)
             p = self.r.pipeline(transaction=False)
             for w in a.windows:
                 k = keys.attribution(account_id=a.account_id, window=w.name, reset_ms=str(w.reset_ms))

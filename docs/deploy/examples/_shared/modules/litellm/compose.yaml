@@ -1,6 +1,7 @@
 services:
   litellm:
     restart: unless-stopped
+    user: "65532:65532" # LiteLLM's own unprivileged user
     image: ${KEYCONNECT_REGISTRY:?}/keyconnect-litellm:${KEYCONNECT_IMAGE_TAG:-${KEYCONNECT_VERSION:?}}
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?}

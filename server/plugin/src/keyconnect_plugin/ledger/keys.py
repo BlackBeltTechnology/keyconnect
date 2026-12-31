@@ -206,7 +206,8 @@ window = _spec(
     "hooks (headers), api (WP-accounts usage fetchers)",
     "strategy, api",
     False,
-    "Snapshot used_pct, reset_ms, source header|endpoint, observed_ms, length_s. `window` e.g. 5h, 7d, 1mo.",
+    "Snapshot used_pct, reset_ms, source header|endpoint, observed_ms, length_s. `window` e.g. 5h, 7d, 1mo. Accounts "
+    "without quota headers also read_pct (the last reading; used_pct adds the estimates since) and asked_ms.",
 )
 account_windows = _spec(
     "account_windows",
@@ -227,6 +228,18 @@ tokens_per_pct = _spec(
     "strategy, hooks",
     False,
     "Observed price-weighted tokens per percent: rate, last_used_pct, tokens_since (quota attribution).",
+)
+pending_use = _spec(
+    "pending_use",
+    "kc:pend:{account_id}:{window}",
+    KeyType.ZSET,
+    40 * 86400,
+    "Lua ops only",
+    "Lua ops only",
+    False,
+    "Accounts without quota headers: requests no reading has measured yet, score the settle time, member "
+    "`<weighted_tokens>|<estimated percent>|<request_id>|<lane field of attribution>` (request_id `-`: a lane's "
+    "tokens that no reading saw increase).",
 )
 attribution = _spec(
     "attribution",
@@ -633,9 +646,10 @@ OPS: dict[str, OpSpec] = {
             "gift_spend",
             "cost_history",
             "shared_spend",
+            "account_windows",
         ),
-        ("request_id", "now_ms", "cost_pct", "cost_usd", "weighted_tokens", "list_usd"),
-        "1 settled | 0 unknown (runs once per litellm_call_id)",
+        ("request_id", "now_ms", "cost_pct", "cost_usd", "weighted_tokens", "list_usd", "account_id", "lane_field"),
+        "2 settled and its window percent attributed (account without quota headers) | 1 settled | 0 settled before",
         "hooks (success)",
     ),
     "kc_actual_cost": OpSpec(
@@ -652,10 +666,26 @@ OPS: dict[str, OpSpec] = {
     ),
     "kc_reap": OpSpec(("reservation_expiry",), ("now_ms", "limit"), "number of reservations released", "reaper (api)"),
     "kc_observe_window": OpSpec(
-        ("window", "account_windows", "tokens_per_pct"),
-        ("window", "used_pct", "reset_ms", "source", "observed_ms", "length_s", "weighted_tokens"),
+        ("window", "account_windows", "tokens_per_pct", "pending_use"),
+        (
+            "window",
+            "used_pct",
+            "reset_ms",
+            "source",
+            "observed_ms",
+            "length_s",
+            "weighted_tokens",
+            "account_id",
+            "asked_ms",
+        ),
         "1 applied | 0 older than stored snapshot",
         "hooks, api usage fetchers",
+    ),
+    "kc_forget_window": OpSpec(
+        ("window", "account_windows", "tokens_per_pct", "pending_use"),
+        ("window", "observed_ms", "account_id"),
+        "1 forgotten | 0 unknown or a newer snapshot stored",
+        "api usage fetchers",
     ),
     "kc_cooldown": OpSpec(
         ("cooldown",),

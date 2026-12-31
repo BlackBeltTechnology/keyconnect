@@ -7,16 +7,15 @@ from types import SimpleNamespace
 
 import litellm
 import pytest
-from keyconnect_plugin import hooks
-from keyconnect_plugin.events import REQUEST_STREAM, SIGNAL_STREAM, RequestEvent, Signal
+from keyconnect_plugin import failure, hooks
+from keyconnect_plugin.events import REQUEST_STREAM, SIGNAL_STREAM, Origin, RequestEvent, Signal
 from keyconnect_plugin.ledger import keys
 
 CLAUDE = "anthropic/claude-sonnet-4-5"
 
 
 class StubCore:
-    async def _core_async_get_available_deployment(self, *a, **kw):  # LiteLLM default selector
-        return None
+    _custom_strategy = None  # LiteLLM: the strategy that picks every deployment, or None
 
 
 class StubRouter:
@@ -35,7 +34,7 @@ class StubRouter:
         if self.fail_install:
             raise RuntimeError("touchpoint moved")
         self.installs += 1
-        self._core.__dict__["_core_async_get_available_deployment"] = strategy.async_get_available_deployment
+        self._core._custom_strategy = strategy
 
 
 def dep(dep_id, model="anthropic/*"):
@@ -77,7 +76,7 @@ def request(cid="req-1", stream=False, path="/v1/responses"):
 async def call(gw, cid="req-1", **kw):
     data = request(cid, **kw)
     await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
-    return data, await gw.router._core.__dict__["_core_async_get_available_deployment"](
+    return data, await gw.router._core._custom_strategy.async_get_available_deployment(
         CLAUDE, request_kwargs={"litellm_call_id": cid}
     )
 
@@ -359,6 +358,110 @@ async def test_key_without_owner_or_group_refused(gw, seed):
     assert ei.value.type == "keyconnect_group_required"
 
 
+async def _fails(gw, e, dep_id="dep-A", cid="req-1"):
+    e.litellm_response_headers = getattr(e, "litellm_response_headers", None) or {}
+    await gw.h.async_post_call_failure_deployment_hook(
+        {"metadata": {"model_info": {"id": dep_id}}, "litellm_call_id": cid}, e, "x"
+    )
+
+
+async def _answered(gw, e, cid="req-1"):
+    """Headers of the error answer: LiteLLM runs the failure hook, then the headers hook, on the same data."""
+    data = {"litellm_call_id": cid}
+    await gw.h.async_post_call_failure_hook(data, e, None)
+    return await gw.h.async_post_call_response_headers_hook(data, None, None) or {}
+
+
+async def _asked_again(gw, failed="dep-A", cid="req-1"):
+    with pytest.raises(Exception) as ei:
+        await gw.router._core._custom_strategy.async_get_available_deployment(
+            CLAUDE,
+            request_kwargs={"litellm_call_id": cid, "metadata": {"previous_models": [{"deployment_id": failed}]}},
+        )
+    return ei.value
+
+
+async def test_overloaded_provider_is_named_not_no_room(gw):
+    await call(gw)
+    e = litellm.InternalServerError(message="AnthropicException - Overloaded", llm_provider="anthropic", model="m")
+    await _fails(gw, e)
+    got = await _asked_again(gw)
+    assert (got.code, got.message) == ("503", "Overloaded")  # a Responses client
+    assert "retry-after" not in await _answered(gw, got) and "retry-after" not in got.headers  # closes no account
+
+
+async def test_one_failed_attempt_reported_twice_counts_once(gw):
+    await call(gw)
+    for _ in range(2):  # the inner chat call and the Messages route around it
+        await _fails(gw, litellm.RateLimitError(message="x", llm_provider="openai", model="m"))
+    assert await gw.r.hget(keys.cooldown(account_id="A"), "streak_429") == "1"
+
+
+async def test_a_dropped_connection_is_tried_once_more_on_the_same_account(gw):
+    await call(gw)
+
+    def drop():
+        e = litellm.InternalServerError(
+            message="OpenAIException - Server disconnected", llm_provider="openai", model="m"
+        )
+        e.litellm_response_headers = None
+        return e
+
+    async def fails(e):
+        data = {"metadata": {"model_info": {"id": "dep-A"}}, "litellm_call_id": "req-1"}
+        await gw.h.async_post_call_failure_deployment_hook(data, e, "x")
+
+    await fails(drop())
+    again = {"litellm_call_id": "req-1", "metadata": {"previous_models": [{"deployment_id": "dep-A"}]}}
+    pick = gw.router._core._custom_strategy.async_get_available_deployment
+    assert (await pick(CLAUDE, request_kwargs=again))["model_info"]["id"] == "dep-A"
+    assert await gw.r.hget(keys.cooldown(account_id="A"), "until_ms") is None
+    await fails(drop())  # a second time: a failure like any other
+    got = await _asked_again(gw)
+    assert "Server disconnected" in got.message and await gw.r.hget(keys.cooldown(account_id="A"), "until_ms")
+
+
+async def test_used_up_credit_is_named_with_the_next_opening(gw):
+    await call(gw)
+    e = litellm.RateLimitError(message="insufficient_quota: add credit", llm_provider="openai", model="m")
+    await _fails(gw, e)
+    got = await _asked_again(gw)
+    assert (got.code, got.message) == ("429", "insufficient_quota: add credit")
+    assert "retry-after" not in got.headers  # LiteLLM would sleep it out before answering
+    assert int((await _answered(gw, got))["retry-after"]) >= 1 and int(got.headers["retry-after"]) >= 1
+    assert failure.classify(got).origin is Origin.PROVIDER  # the request counts as the provider's failure
+
+
+async def test_the_error_litellm_answers_with_is_cleaned_too(gw):
+    """LiteLLM hands the deployment hook a copy; the answer is built from the original."""
+    await call(gw)
+    e = litellm.InternalServerError(message="bad key gsk_" + "a1" * 20, llm_provider="groq", model="m")
+    await gw.h.async_post_call_failure_hook({"litellm_call_id": "req-1"}, e, None)
+    assert "gsk_" not in str(e) + e.message
+
+
+@pytest.mark.parametrize("cid", ["x|shared:other", "a@b", "a b", "x" * 257])
+async def test_a_call_id_that_could_name_another_lane_is_refused(gw, cid):
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_pre_call_hook(key(), None, request(cid), "aresponses")
+    assert ei.value.code == "400" and "x-litellm-call-id" in ei.value.message
+
+
+async def test_a_single_failure_carries_the_end_of_its_cooldown(gw):
+    """With one account LiteLLM does not ask the strategy again."""
+    await call(gw)
+    e = litellm.RateLimitError(message="slow down", llm_provider="openai", model="m")
+    await _fails(gw, e)
+    assert int((await _answered(gw, e))["retry-after"]) >= 1
+
+
+async def test_no_provider_asked_stays_no_room(gw):
+    await gw.r.hset(keys.cooldown(account_id="A"), "until_ms", gw.seed_now + 1_200_000)
+    with pytest.raises(Exception) as ei:
+        await call(gw)
+    assert ei.value.type == "keyconnect_no_room"
+
+
 async def test_reinstall_failure_is_503(gw):
     # gateway-runtime "Re-install fails"
     gw.router.fail_install = True
@@ -367,10 +470,24 @@ async def test_reinstall_failure_is_503(gw):
     assert ei.value.type == "keyconnect_routing_unavailable" and ei.value.code == "503"
 
 
+async def test_an_install_the_router_does_not_keep_is_503(gw, monkeypatch):
+    monkeypatch.setattr(gw.router, "set_custom_routing_strategy", lambda strategy: None)
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_pre_call_hook(key(), None, request(), "aresponses")
+    assert ei.value.type == "keyconnect_routing_unavailable" and ei.value.code == "503"
+
+
+async def test_a_strange_strategy_is_replaced(gw):
+    await call(gw)
+    gw.router._core._custom_strategy = object()
+    await call(gw, cid="req-2")
+    assert gw.router.installs == 2 and gw.router._core._custom_strategy is gw.h.strategy
+
+
 async def test_strategy_replaced_in_place_is_reinstalled(gw):
     # spike 2.3: a routing_strategy write resets the selector without a new Router object
     await call(gw)
-    gw.router._core.__dict__.pop("_core_async_get_available_deployment")
+    gw.router._core._custom_strategy = None
     await call(gw, cid="req-2")
     assert gw.router.installs == 2
 
@@ -1287,6 +1404,19 @@ async def test_shared_sign_in_attributes_the_window_percent_to_the_group(gw, see
     reset = await gw.r.hget(keys.window(account_id="SL", window="5h"), "reset_ms")
     attr = await gw.r.hgetall(keys.attribution(account_id="SL", window="5h", reset_ms=reset))
     assert set(attr) == {"shared:platform"} and float(attr["shared:platform"]) > 0
+
+
+async def test_an_account_without_quota_headers_counts_the_request_at_once(gw):
+    """Z.ai, Kimi, Gemini (D1a): the settle raises the window's used percent and the caller's lane, once."""
+    win = keys.window(account_id="A", window="5h")
+    await gw.r.hset(win, "source", "endpoint")
+    before = float(await gw.r.hget(win, "used_pct"))
+    await call(gw, "req-z")
+    await settle(gw, "req-z")
+    assert float(await gw.r.hget(win, "used_pct")) == before + 0.5
+    reset = await gw.r.hget(win, "reset_ms")
+    assert await gw.r.hgetall(keys.attribution(account_id="A", window="5h", reset_ms=reset)) == {"spare:priya": "0.5"}
+    assert await gw.r.zcard(keys.pending_use(account_id="A", window="5h")) == 1
 
 
 @pytest.mark.parametrize(

@@ -11,6 +11,7 @@ logscrub (security review 14.2 L1). WP-websec.
 import logging
 import re
 import traceback
+from collections import deque
 from typing import Any
 
 REDACTED = "[provider message redacted]"
@@ -19,6 +20,13 @@ TOKEN_REDACTED = "[redacted]"
 _TOKENS = re.compile(
     r"\bgh[pousr]_[A-Za-z0-9]{20,}|\bAIza[0-9A-Za-z_-]{30,}|\bya29\.[\w.-]+|\b(?P<tid>tid=)[^\s\"',}]+"
     r"|\bsk-[A-Za-z0-9][A-Za-z0-9_-]{15,}|\b(?P<bearer>[Bb]earer )[A-Za-z0-9._~+/=-]{8,}"
+    r"|\b(?:gsk_|xai-)[A-Za-z0-9_-]{16,}|\b[0-9a-f]{32}\.[A-Za-z0-9]{16}\b"  # Groq, xAI, Z.ai
+)
+# whose account it is: an error may reach members who only share the account
+# (ids hold a digit: `user_location` is a field name); bounded, it runs on the event loop
+_WHO = re.compile(
+    r"\b(?:org|proj|acct|user)[-_](?=[A-Za-z-]{0,64}\d)[A-Za-z0-9-]{8,80}"
+    r"|(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}"
 )
 
 
@@ -32,7 +40,32 @@ def secrets(text: str) -> str:
     return _TOKENS.sub(_token, text)
 
 
+_ADDRESS = re.compile(  # aiohttp's: the host, its TLS setting, the addresses tried
+    r"Cannot connect to host [^\s\"']{1,300}(?: ssl:(?:<[^>]{0,120}>|[^\s\]]{1,80}))?(?: \[[^\]]{0,300}\])?"
+)
+
+
+def for_client(text: str, key: str = "") -> str:
+    """A provider's error as members may read it: no credential (`key`: the account's own), organisation id or email."""
+    if len(key) >= 8:
+        text = text.replace(key, TOKEN_REDACTED)
+    return _WHO.sub(TOKEN_REDACTED, _ADDRESS.sub("Cannot connect to the provider", secrets(text)))
+
+
+# provider texts answered without LiteLLM's `<Name>Exception - ` marker (`failure.answer`): LiteLLM logs an error right
+# after it is raised, so the last few are enough
+_answered: deque[str] = deque(maxlen=64)
+
+
+def hide(text: str) -> None:
+    if len(text) >= 8:
+        _answered.append(text)
+
+
 def scrub(text: str) -> str:
+    for t in tuple(_answered):
+        if t in text:
+            text = text.replace(t, REDACTED)
     return _TOKENS.sub(_token, _PROVIDER_TEXT.sub(lambda m: m.group(1) + REDACTED, text))
 
 

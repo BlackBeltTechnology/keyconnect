@@ -102,8 +102,11 @@ class Ledger:
         weighted_tokens: float,
         list_usd: float,
         shared_group: str | None = None,
-    ) -> bool:
-        """`shared_group`: the hold was on lane `shared:<group>` of a provider shared with all groups (D18)."""
+        lane_field: str = "",
+    ) -> int:
+        """`shared_group`: the hold was on lane `shared:<group>` of a provider shared with all groups (D18).
+        `lane_field`: the lane's field in `attribution`. 0 = settled before, 2 = its window percent was attributed here
+        (accounts without quota headers), 1 = the caller attributes it."""
         ks = [
             *self._resv_keys(request_id, account_id),
             keys.inflight(account_id=account_id),
@@ -111,9 +114,10 @@ class Ledger:
             keys.gift_spend(gift_id=gift_id or NO_GIFT),
             keys.cost_history(user_id=user_id, model=model),
             keys.shared_spend(account_id=account_id, group_id=shared_group or NO_GROUP),
+            keys.account_windows(account_id=account_id),
         ]
         args = [request_id, now_ms, _num(cost_pct), _num(cost_usd), _num(weighted_tokens), _num(list_usd)]
-        return bool(await self._run("kc_settle", ks, args))
+        return int(await self._run("kc_settle", ks, [*args, account_id, lane_field]))
 
     async def actual_cost(
         self, request_id: str, account_id: str, gift_id: str | None, usd: float, shared_group: str | None = None
@@ -138,14 +142,25 @@ class Ledger:
         observed_ms: int,
         length_s: int,
         weighted_tokens: float = 0,
+        asked_ms: int | None = None,
     ) -> bool:
-        ks = [
+        """`asked_ms`: when the usage endpoint was asked (default `observed_ms`); later requests are not in it."""
+        args = [window, _num(used_pct), reset_ms, source, observed_ms, length_s, _num(weighted_tokens), account_id]
+        args.append(observed_ms if asked_ms is None else asked_ms)
+        return bool(await self._run("kc_observe_window", self._window_keys(account_id, window), args))
+
+    @staticmethod
+    def _window_keys(account_id: str, window: str) -> list[str]:
+        return [
             keys.window(account_id=account_id, window=window),
             keys.account_windows(account_id=account_id),
             keys.tokens_per_pct(account_id=account_id, window=window),
+            keys.pending_use(account_id=account_id, window=window),
         ]
-        args = [window, _num(used_pct), reset_ms, source, observed_ms, length_s, _num(weighted_tokens)]
-        return bool(await self._run("kc_observe_window", ks, args))
+
+    async def forget_window(self, account_id: str, window: str, observed_ms: int) -> bool:
+        ks = self._window_keys(account_id, window)
+        return bool(await self._run("kc_forget_window", ks, [window, observed_ms, account_id]))
 
     async def cooldown(self, account_id: str, now_ms: int, reason: str, reset_ms: int = 0) -> int:
         return int(await self._run("kc_cooldown", [keys.cooldown(account_id=account_id)], [now_ms, reason, reset_ms]))

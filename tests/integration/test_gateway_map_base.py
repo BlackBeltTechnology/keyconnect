@@ -43,7 +43,7 @@ def test_e145_base_map_keyed_by_digest_and_rollback_restores_d1(stack, volume, t
     d2 = d1.split("@")[0] + "@sha256:" + "d2" * 32
 
     def start(ref: str, *mount: str) -> None:  # model-map-init on stack start
-        docker("run", "--rm", "-e", f"KC_LITELLM_IMAGE={ref}", "-v", f"{volume}:/mm", *mount,
+        docker("run", "--rm", "--user", "0:0", "-e", f"KC_LITELLM_IMAGE={ref}", "-v", f"{volume}:/mm", *mount,
                "--entrypoint", PY, image, "-m", "keyconnect_plugin.servedmap", "/mm")  # fmt: skip
 
     start(d1)

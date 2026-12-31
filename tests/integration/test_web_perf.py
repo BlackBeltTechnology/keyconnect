@@ -92,6 +92,15 @@ def _reset_api_limit() -> None:
     )
 
 
+def _page(b, name: str, **q) -> httpx.Response:
+    """A KPI page; the 503 "try again in a moment" while the session's tokens are renewed is followed, as told."""
+    r = _kpi(b, name, **q)
+    if r.status_code == 503 and r.headers.get("retry-after") == "1":
+        time.sleep(1)
+        r = _kpi(b, name, **q)
+    return r
+
+
 def test_p407_kpi_overview_p95_under_500ms_with_1m_rows(groups, make_user):  # noqa: F811
     """11.34 (P407): 1,000,000 request_events in the group over 30 days; repeated Overview loads (My group,
     30d): KPI API p95 < 500 ms."""
@@ -113,11 +122,11 @@ def test_p407_kpi_overview_p95_under_500ms_with_1m_rows(groups, make_user):  # n
     _psql("keyconnect", "ANALYZE request_events")
     try:
         b.http.timeout = httpx.Timeout(300)  # the first (cold) call is not measured
-        assert _kpi(b, "overview", scope="group", range="30d").json()["requests"] == 1_000_000
+        assert _page(b, "overview", scope="group", range="30d").json()["requests"] == 1_000_000
         took: list[float] = []
         for _ in range(100):  # under the 120 calls per minute per user API limit
             t = time.monotonic()
-            r = _kpi(b, "overview", scope="group", range="30d")
+            r = _page(b, "overview", scope="group", range="30d")
             took.append((time.monotonic() - t) * 1000)
             assert r.status_code == 200, r.text
             if sum(ms >= 500 for ms in took) > 5:  # more than 5 % of 100 over budget: p95 cannot pass
@@ -131,11 +140,11 @@ def test_p407_kpi_overview_p95_under_500ms_with_1m_rows(groups, make_user):  # n
             for people in (None, "peer-1"):
                 q = base | ({"people": people} if people else {})
                 _reset_api_limit()
-                assert _kpi(b, name, **q).status_code == 200  # cold, not measured
+                assert _page(b, name, **q).status_code == 200  # cold, not measured
                 took = []
                 for _ in range(60):
                     t = time.monotonic()
-                    assert _kpi(b, name, **q).status_code == 200
+                    assert _page(b, name, **q).status_code == 200
                     took.append((time.monotonic() - t) * 1000)
                 p95 = statistics.quantiles(took, n=20)[-1]
                 print(f"KPI {name} people={bool(people)} p95={p95:.0f} median={statistics.median(took):.0f}")
@@ -144,7 +153,7 @@ def test_p407_kpi_overview_p95_under_500ms_with_1m_rows(groups, make_user):  # n
         # three of them read 120,000 raw rows at once: no budget, only reported
         _reset_api_limit()
         t = time.monotonic()
-        assert _kpi(b, "performance", **base, people="peer-1,peer-2,peer-3").status_code == 200
+        assert _page(b, "performance", **base, people="peer-1,peer-2,peer-3").status_code == 200
         print(f"KPI performance three people: {(time.monotonic() - t) * 1000:.0f}")
         assert not slow, slow
     finally:

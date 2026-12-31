@@ -1,5 +1,5 @@
 # Official LiteLLM image by digest + the keyconnect-plugin wheel only (design D1). No source patch.
-ARG LITELLM_IMAGE=ghcr.io/berriai/litellm@sha256:11175975a3093e05e92faee2fe2fe3412a3ae2fcaa849eb0fe25d5f0d8bcb2e9
+ARG LITELLM_IMAGE=ghcr.io/berriai/litellm@sha256:3da50b8ad7c69c7188b1da1bde3c42f0b60d87abdf4d931a374e916dfc041c31
 FROM --platform=$BUILDPLATFORM ghcr.io/astral-sh/uv:0.13 AS uv
 # a pure-Python wheel: built natively on the build machine, no arm64 emulation
 FROM --platform=$BUILDPLATFORM python:3.13-slim AS wheel
@@ -8,16 +8,15 @@ COPY server/plugin /src
 RUN cd /src && uv build --wheel --out-dir /dist
 
 FROM ${LITELLM_IMAGE}
+# The official image runs as nonroot (65532). Ours keeps root as its default: the setups of servers installed before
+# 0.5.2 name no user, and their model-map volume belongs to root. The litellm module sets `user: 65532`.
+USER root
 ARG LITELLM_IMAGE
 # model-map-init keys the bundled cost map by this digest (keyconnect_plugin.servedmap)
 ENV KC_LITELLM_IMAGE=${LITELLM_IMAGE}
 COPY --from=uv /uv /bin/uv
 COPY --from=wheel /dist/*.whl /tmp/
-# orjson -> meteorjson (hash-pinned wheels; `import orjson` in LiteLLM then loads meteorjson). No LiteLLM file changes.
-COPY ops/litellm/meteorjson.txt /tmp/
-RUN uv pip uninstall --python /app/.venv/bin/python orjson \
- && uv pip install --python /app/.venv/bin/python --no-deps --no-cache --require-hashes --only-binary :all: -r /tmp/meteorjson.txt \
- && uv pip install --python /app/.venv/bin/python --no-deps --no-cache /tmp/*.whl && rm /tmp/*.whl /tmp/meteorjson.txt /bin/uv
+RUN uv pip install --python /app/.venv/bin/python --no-deps --no-cache /tmp/*.whl && rm /tmp/*.whl /bin/uv
 COPY ops/litellm/config.yaml /app/keyconnect-config.yaml
 # break-glass config: the live one with the master-key UI login back on (docs/deploy.md section 8)
 RUN sed 's/disable_env_credential_login: true/disable_env_credential_login: false/' /app/keyconnect-config.yaml > /app/keyconnect-breakglass.yaml \

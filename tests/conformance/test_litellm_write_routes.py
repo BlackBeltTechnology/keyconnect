@@ -15,7 +15,14 @@ from keyconnect_api.security import gate
 
 SNAPSHOT = json.loads((pathlib.Path(__file__).parent / "fixtures/litellm-write-routes.json").read_text())
 SAFE = {"GET", "HEAD", "OPTIONS", "PARAMETERS"}
-SWITCHER = ["ai-gateway", "chat", "moyai"]  # LiteLLM 1.109.1's built-in workspaces (plugins come after them)
+SWITCHER = [
+    "ai-gateway",
+    "customer-portal",
+    "chat",
+    "conversations",
+    "moyai",
+    "lens",
+]  # LiteLLM 1.116.0's built-in workspaces (plugins come after them)
 GW = "gateway.example.com"
 
 

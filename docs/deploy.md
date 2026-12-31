@@ -170,7 +170,7 @@ still works).
 | Google AI Pro (Gemini) | Automatic, per session | Sends the conversation id as session id | Not yet |
 | OpenCode Go | Automatic, routed by the session | Sends the conversation id (OpenCode refuses requests without one) | Not yet |
 | Fireworks | Automatic, routed by the session | Sends the conversation id | Not yet |
-| Z.ai GLM | Automatic | Nothing | Not yet |
+| Z.ai GLM Coding Plan, Z.ai API | Automatic | Nothing | Not yet |
 | Mistral | No prompt caching | Nothing | Not applicable |
 
 The conversation id is a random-looking code made from the person's API key and the conversation; what the client uses
@@ -320,8 +320,8 @@ checked like a release. Keep `KEYCONNECT_LOCAL_IMAGES` for machines where you bu
 A rollback is an upgrade to the previous release: set `KEYCONNECT_VERSION` back in `setup.toml` and run the
 previous release's `deploy.sh upgrade setup.toml` (or the current one: the modules are the same unless the release
 notes say otherwise). KeyConnect migrations are expand/contract: the previous **minor** version runs on the new
-schema, except where a release sets a newer minimum rollback version. **0.5.0 sets it to 0.5.0:** you cannot go back to
-0.4 without restoring the backup. Read the release notes first:
+schema, except where a release sets a newer minimum rollback version. **0.5.2 sets it to 0.5.2:** you cannot go back to
+0.5.1 or earlier without restoring the backup. Going back means restoring the backup the upgrade took. Read the release notes first:
 
 - "Set `KEYCONNECT_VERSION` back ...": upgrade to the previous version as above.
 - "**Rollback: restore the pre-upgrade backup**" (a destructive LiteLLM migration, a Postgres or Keycloak major
@@ -552,6 +552,10 @@ owner does it):
    trusted publisher (a tag run in the tag-only `release` environment) can publish;
 3. verify with a pre-release tag (`vX.Y.Z-rc.N`): the `npm` job publishes it with `next` and no token. No `NPM_TOKEN`
    secret exists anywhere.
+
+Before a release, on a branch: set the newest LiteLLM `main-stable` digest (`ARG LITELLM_IMAGE` in
+`ops/litellm/Dockerfile`) and the same version in `server/plugin/pyproject.toml` (a test fails when they differ), then
+run the dry run and the live conformance suite on it.
 
 Re-running a failed run stamps nothing twice (the stamp commit is deterministic; an already-stamped tag is reused).
 GITHUB_TOKEN cannot move `master` over commits that change `.github/workflows/`: then either add a repository

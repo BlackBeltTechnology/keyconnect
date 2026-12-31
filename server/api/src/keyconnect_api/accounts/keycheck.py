@@ -7,7 +7,9 @@ AWS / Vertex / Azure requests itself. An account with no model is not probed. An
 refuses the account at once. Any other refusal may be about the model (not in the plan, no chat model): up to `TRIES`
 models over the price range are asked, in `TIMEOUT_S` together, before the account is refused. A rate limit, timeout or
 provider 5xx as the first answer (and a gateway that can't run the test) lets it connect: the provider is busy, not the
-credential wrong. The answer text is never logged (it may echo the request). Without a verdict an entered `api_base`
+credential wrong. A key without
+credit (`no_credit`) is decided before that and refused at once (`NoCredit`). The answer text is never logged (it may
+echo the request). Without a verdict an entered `api_base`
 must at least answer (`NoAnswer`).
 """
 
@@ -32,11 +34,27 @@ TRANSIENT = re.compile(
     r"RateLimit|Timeout|ServiceUnavailable|InternalServerError|BadGateway|\b(429|500|502|503|504|529)\b", re.I
 )
 
-NOT_THE_MODEL = re.compile(r"AuthenticationError|\b(401|402)\b")  # the key or its credit: no other model helps
+NOT_THE_MODEL = re.compile(r"AuthenticationError|\b401\b")  # the key: no other model helps
+
+# An empty balance. LiteLLM's answer is text, and for OpenAI and Z.ai it keeps the provider's message without its code,
+# so their two sentences are matched as well. A plain 429 that speaks of quota or billing (Google, Groq) is only busy.
+PAYMENT_REQUIRED = re.compile(r"PaymentRequired|Error code: 402|['\"](?:code|status)['\"]: ?402\b")
+RATE_LIMIT = re.compile(r"RateLimit|\b429\b")
+EMPTY_BALANCE_429 = re.compile(
+    r"insufficient_quota|['\"]code['\"]: ?['\"]?1113\b|insufficient balance or no resource package"
+    r"|exceeded your current quota.*platform\.openai\.com",
+    re.I,
+)
+SERVER_SIDE = re.compile(r"Timeout|ServiceUnavailable|InternalServerError|BadGateway", re.I)
+EMPTY_BALANCE = re.compile(r"credit balance is too low|insufficient (balance|funds|credits)", re.I)
 
 
 class Rejected(Exception):
     pass
+
+
+class NoCredit(Exception):
+    """The provider accepted the key and has nothing left to bill."""
 
 
 class NoAnswer(Exception):
@@ -53,6 +71,15 @@ def _can_chat(model_id: str) -> bool:
     return (served.lookup(model_id) or {}).get("mode") in (None, "chat", "responses")  # None: an own server's model
 
 
+def no_credit(error: str) -> bool:
+    text = error.split("\nstack trace:")[0]
+    if PAYMENT_REQUIRED.search(text):
+        return True
+    if RATE_LIMIT.search(text):
+        return bool(EMPTY_BALANCE_429.search(text))
+    return not SERVER_SIDE.search(text) and bool(EMPTY_BALANCE.search(text))
+
+
 def probe_models(d: Definition, models: list[str]) -> list[str]:
     """The LiteLLM models the check may call: the cheapest allowed chat model, then others up to the dearest."""
     ranked = sorted([m for m in models if _can_chat(m)] or models, key=lambda i: (_price(i), i))
@@ -62,7 +89,8 @@ def probe_models(d: Definition, models: list[str]) -> list[str]:
 
 
 async def check(deps: Deps, d: Definition, api_key: str, extra: dict[str, str], models: list[str]) -> None:
-    """Raises `Rejected` when the provider refused the credential, `NoAnswer` when nobody answers at `api_base`."""
+    """Raises `Rejected` when the provider refused the credential, `NoCredit` when it has no credit left, `NoAnswer`
+    when nobody answers at `api_base`."""
     if not await _accepted(deps, d, api_key, extra, models):
         base = extra.get("api_base")
         if base and not await allowlist.answers(deps, base):
@@ -99,6 +127,8 @@ async def _accepted(deps: Deps, d: Definition, api_key: str, extra: dict[str, st
             return True
         result = r.get("result")
         err = str((result or {}).get("error") if isinstance(result, dict) else result)
+        if no_credit(err):
+            raise NoCredit(d.name)
         if TRANSIENT.search(err) and refused:
             continue
         if TRANSIENT.search(err):

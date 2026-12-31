@@ -511,30 +511,15 @@ An `/api/app/*` call with a missing or malformed `X-KeyConnect-App` SHALL get HT
 - **THEN** the response is HTTP 426
 
 ### Requirement: LiteLLM updates arrive as tested pull requests
-In the project repository Renovate SHALL track LiteLLM `main-stable` and open a pull request pinning the new image digest. Before merge a maintainer MUST run the release dry run on that pull request's branch (recorded-fixture conformance and every stack test) and the live conformance suite locally (protocol-conformance). Merging is followed by a release tag, which runs the recorded suite again before it builds images and installers.
+A maintainer SHALL move the LiteLLM digest by hand while preparing a release, in a pull request. Before the release tag the maintainer MUST run the release dry run on that branch (recorded-fixture conformance and every stack test). The tag runs the recorded suite again before it builds images and installers.
 
 #### Scenario: Conformance passes
-- **WHEN** Renovate opens a pull request with a new LiteLLM digest and both suites pass
-- **THEN** a maintainer can merge it and the next release tag ships that digest
+- **WHEN** the pull request carries a new LiteLLM digest and the dry run passes
+- **THEN** the next release tag ships that digest
 
 #### Scenario: Conformance fails
-- **WHEN** the recorded or live conformance suite fails on that digest
-- **THEN** the maintainer does not merge the pull request and the pinned digest is unchanged
-
-### Requirement: Live conformance test accounts and flakes
-The live conformance suite SHALL use dedicated low-tier subscription test accounts and API key test accounts with a monthly spend cap. Its secrets SHALL stay with the maintainers who run it locally and MUST NOT be stored in any workflow or repository secret. A failing live test SHALL be retried twice before it counts as failed. During a provider outage a maintainer MAY merge a LiteLLM bump anyway; the release notes MUST name the failing provider.
-
-#### Scenario: Renovate pull request waits for approval
-- **WHEN** Renovate opens a pull request with a new LiteLLM digest
-- **THEN** no live test runs in any workflow and no live account secret is present; the pull request waits until a maintainer has run the live suite locally
-
-#### Scenario: Flaky test
-- **WHEN** a live test fails once and passes on the first retry
-- **THEN** the test counts as passed
-
-#### Scenario: Provider outage merge
-- **WHEN** a maintainer merges a LiteLLM bump while a provider's live tests fail
-- **THEN** the next release notes name the failing provider
+- **WHEN** a suite fails on that digest
+- **THEN** it is not merged with that digest
 
 ### Requirement: Deploy after release
 Deployment SHALL follow the release and is manual: an operator deploys a published release with the deployment script from the release's server bundle (`upgrade` per node with the deployment's own setup, health check and `verify`, rollback), after verifying the cosign signature of every release image by digest. No workflow deploys.
@@ -781,3 +766,29 @@ The repository SHALL declare, in one file, the oldest release whose keyconnect-a
 #### Scenario: Upgrade from a release below the floor
 - **WHEN** the previous release is 0.4.0 and the declared minimum is 0.5.0
 - **THEN** the previous-release check is skipped with a notice and the release notes say "restore the pre-upgrade backup"
+
+### Requirement: Live conformance accounts, secrets and flakes
+The live conformance suite SHALL use dedicated low-tier subscription test accounts and API key test accounts with a monthly spend cap. Its secrets SHALL stay with the maintainers who run it locally and MUST NOT be stored in any workflow or repository secret. A failing live test SHALL be retried twice before it counts as failed. During a provider outage a maintainer MAY merge a LiteLLM bump anyway; the release notes MUST name the failing provider.
+
+#### Scenario: LiteLLM update pull request
+- **WHEN** a maintainer opens a pull request with a new LiteLLM digest
+- **THEN** no live test runs in any workflow and no live account secret is present; the pull request waits until a maintainer has run the live suite locally
+
+#### Scenario: Flaky test
+- **WHEN** a live test fails once and passes on the first retry
+- **THEN** the test counts as passed
+
+#### Scenario: Provider outage merge
+- **WHEN** a maintainer merges a LiteLLM bump while a provider's live tests fail
+- **THEN** the next release notes name the failing provider
+
+### Requirement: LiteLLM runs without root
+The LiteLLM service of every shipped setup SHALL run as a user without root rights. A server installed with an earlier release SHALL upgrade to it with the documented commands, without a manual change to its volumes.
+
+#### Scenario: Upgrade from 0.5.1
+- **WHEN** an operator upgrades a 0.5.1 server whose `model-map` volume belongs to root
+- **THEN** every service starts, `verify` passes, and accounts, keys and model settings are unchanged
+
+#### Scenario: Roll back
+- **WHEN** the operator tries to go back to 0.5.1 after the upgrade without restoring the backup
+- **THEN** keyconnect-api 0.5.1 is not a supported target (minimum rollback version 0.5.2), and restoring the backup the upgrade took brings 0.5.1 back with its data
