@@ -1,6 +1,6 @@
 {
   "name": "@blackbelt-technology/pi-keyconnect",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "KeyConnect models in pi and pi-agent-dashboard, with browser sign-in. Install: pi install npm:@blackbelt-technology/pi-keyconnect",
   "type": "module",
   "license": "MIT",
