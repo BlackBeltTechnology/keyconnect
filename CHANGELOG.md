@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.2 (2026-12-31)
 
 - feat(accounts): Z.ai has two entries: **Z.ai GLM Coding Plan** (a coding plan) and **Z.ai API** (pay per use, with a
   weekly budget). People who connected a pay-per-use Z.ai key as a plan should add it again as "Z.ai API".
