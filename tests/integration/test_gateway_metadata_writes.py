@@ -12,9 +12,16 @@ from test_websec_bff import user  # noqa: F401  (fixture)
 
 CHECK = """
 import asyncio
+from datetime import timedelta
+from sqlalchemy import select
 from keyconnect_api.accounts import allowlist, service
+from keyconnect_api.db.models import Account
 async def main():
-    print(",".join(str(a) for a in await allowlist.check_due(service.get())))
+    d = service.get()
+    await allowlist.check_due(d)
+    async with d.sessions() as s:  # checked just now, by this call or by the server's own tick before it
+        q = select(Account.id).where(Account.models_checked_at > d.now_dt() - timedelta(minutes=10))
+        print(",".join(str(a) for a in (await s.execute(q)).scalars()))
 asyncio.run(main())
 """
 PERIOD_S = 3600 + 600  # allowlist.EVERY_S + JITTER_S
