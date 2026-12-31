@@ -1172,7 +1172,7 @@ wheels = [
 
 [[package]]
 name = "keyconnect"
-version = "0.5.1"
+version = "0.5.2"
 source = { virtual = "." }
 
 [package.dev-dependencies]
@@ -1207,7 +1207,7 @@ docs = [{ name = "mkdocs-material", specifier = ">=9.5" }]
 
 [[package]]
 name = "keyconnect-api"
-version = "0.5.1"
+version = "0.5.2"
 source = { editable = "server/api" }
 dependencies = [
     { name = "alembic" },
@@ -1246,7 +1246,7 @@ requires-dist = [
 
 [[package]]
 name = "keyconnect-plugin"
-version = "0.5.1"
+version = "0.5.2"
 source = { editable = "server/plugin" }
 
 [package.dev-dependencies]

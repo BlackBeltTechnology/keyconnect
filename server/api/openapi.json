@@ -6137,7 +6137,7 @@
   },
   "info": {
     "title": "keyconnect-api",
-    "version": "0.5.1"
+    "version": "0.5.2"
   },
   "openapi": "3.1.0",
   "paths": {
