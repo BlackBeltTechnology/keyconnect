@@ -34,3 +34,4 @@ release workflow. The fake provider gets each new usage form, and can have none.
 | 26 | edge | EP | L1 | automated | digest and Python pin apart | version test | fails and names both |
 | 27 | state | state | gate | automated | 0.5.1 install with accounts and root-owned volume | upgrade; restore the upgrade's backup on 0.5.1 | `verify` passes, data unchanged; 0.5.1 runs with its data |
 | 28 | state | manual | none | manual-only | a real plan of Z.ai, Kimi or Gemini, if one is available | usage shown | same numbers as the provider's page |
+| 29 | error | BVA | L2 | automated | the only account opens in 5, 40, 600 s | request in all three formats | 429 `keyconnect_no_room` within 4 s, nothing sent |

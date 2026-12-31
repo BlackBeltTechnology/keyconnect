@@ -90,6 +90,10 @@ The strategy SHALL use the first queue item that can serve the requested model a
 - **THEN** the response is HTTP 429 with type `keyconnect_no_room` and `Retry-After: 1200`
 - **AND** the body is a valid error for Responses, Chat Completions or Messages, matching the request's endpoint
 
+#### Scenario: Room in a few seconds
+- **WHEN** no account has room and the earliest one opens in 40 seconds
+- **THEN** the 429 is answered within 4 seconds, not after waiting for the opening
+
 #### Scenario: Served by a gift from another group
 - **WHEN** Ana's home group has no account serving `gpt-5` and her queue holds a gift on Kenji's "GPT Team" from her ask-only group "design"
 - **THEN** the request is routed to "GPT Team" within the gift

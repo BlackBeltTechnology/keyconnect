@@ -379,7 +379,8 @@ async def test_overloaded_provider_is_named_not_no_room(gw):
     e = litellm.InternalServerError(message="AnthropicException - Overloaded", llm_provider="anthropic", model="m")
     await _fails(gw, e)
     got = await _asked_again(gw)
-    assert got is e and "retry-after" not in e.litellm_response_headers  # an overload closes no account
+    await gw.h.async_post_call_failure_hook({"litellm_call_id": "req-1"}, e, None)
+    assert got is e and not getattr(e, "headers", None)  # an overload closes no account
 
 
 async def test_used_up_credit_is_named_with_the_next_opening(gw):
@@ -387,7 +388,8 @@ async def test_used_up_credit_is_named_with_the_next_opening(gw):
     e = litellm.RateLimitError(message="insufficient_quota: add credit", llm_provider="openai", model="m")
     await _fails(gw, e)
     got = await _asked_again(gw)
-    assert got is e and int(e.litellm_response_headers["retry-after"]) >= 1
+    await gw.h.async_post_call_failure_hook({"litellm_call_id": "req-1"}, e, None)
+    assert got is e and int(e.headers["retry-after"]) >= 1
 
 
 async def test_the_error_litellm_answers_with_is_cleaned_too(gw):
@@ -403,6 +405,15 @@ async def test_a_call_id_that_could_name_another_lane_is_refused(gw, cid):
     with pytest.raises(Exception) as ei:
         await gw.h.async_pre_call_hook(key(), None, request(cid), "aresponses")
     assert ei.value.code == "400" and "x-litellm-call-id" in ei.value.message
+
+
+async def test_a_single_failure_carries_the_end_of_its_cooldown(gw):
+    """With one account LiteLLM does not ask the strategy again."""
+    await call(gw)
+    e = litellm.RateLimitError(message="slow down", llm_provider="openai", model="m")
+    await _fails(gw, e)
+    await gw.h.async_post_call_failure_hook({"litellm_call_id": "req-1"}, e, None)
+    assert int(e.headers["retry-after"]) >= 1
 
 
 async def test_no_provider_asked_stays_no_room(gw):

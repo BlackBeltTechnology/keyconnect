@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from typing import Any
 
+import httpx
+
 from keyconnect_plugin.events import Origin, StatusClass
 from keyconnect_plugin.logscrub import for_client, secrets
 
@@ -103,6 +105,29 @@ def provider_error(e: BaseException, fallback_type: str) -> tuple[str, str]:
 _OWNER_HEADER = re.compile(r"organization|project", re.I)
 
 
+def _relayed(e: BaseException) -> dict[str, Any]:
+    """The provider headers LiteLLM relays with this error: of the error, its response, or its own copy."""
+    for h in (getattr(e, "headers", None), getattr(getattr(e, "response", None), "headers", None)):
+        if h:
+            return dict(h)
+    return dict(getattr(e, "litellm_response_headers", None) or {})
+
+
+def set_headers(e: BaseException, headers: dict[str, Any]) -> None:
+    """Replaces them in every place LiteLLM looks at; `classify` reads the last one."""
+    for o in (e, getattr(e, "response", None)):
+        if getattr(o, "headers", None):
+            with contextlib.suppress(AttributeError):
+                o.headers = httpx.Headers({k: str(v) for k, v in headers.items()})  # type: ignore[union-attr]
+    if getattr(e, "litellm_response_headers", None) is not None or headers:
+        e.litellm_response_headers = headers  # type: ignore[attr-defined]
+
+
+def add_retry_after(e: BaseException, seconds: int) -> None:
+    """On the error itself: LiteLLM relays those as they are, the provider's as `llm_provider-<name>`."""
+    e.headers = {"retry-after": str(seconds)}  # type: ignore[attr-defined]
+
+
 def scrub(e: BaseException, key: str = "") -> None:
     """Cleans a provider's error in place, before LiteLLM retries, logs or answers with it (web-security)."""
 
@@ -118,8 +143,7 @@ def scrub(e: BaseException, key: str = "") -> None:
             with contextlib.suppress(AttributeError):
                 setattr(e, name, cleaned)
     e.args = clean(e.args)
-    if h := getattr(e, "litellm_response_headers", None):  # LiteLLM relays them to the client
-        e.litellm_response_headers = {k: v for k, v in dict(h).items() if not _OWNER_HEADER.search(str(k))}  # type: ignore[attr-defined]
+    set_headers(e, {k: v for k, v in _relayed(e).items() if not _OWNER_HEADER.search(str(k))})
 
 
 def _headers(e: BaseException) -> dict[str, str]:

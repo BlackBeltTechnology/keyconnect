@@ -315,3 +315,13 @@ def test_headers_that_name_the_owner_are_dropped():
     )
     failure.scrub(e)
     assert dict(e.litellm_response_headers) == {"retry-after": "7"}
+
+
+def test_the_headers_of_the_providers_response_are_cleaned_and_carry_retry_after():
+    """LiteLLM relays the headers of `response` before its own copy."""
+    r = httpx.Response(429, headers={"openai-organization": "acme", "x-ratelimit-limit-requests": "3"})
+    e = litellm.RateLimitError(message="x", llm_provider="openai", model="m", response=r)
+    failure.scrub(e)
+    failure.add_retry_after(e, 60)
+    assert dict(e.response.headers) == {"x-ratelimit-limit-requests": "3"} and e.headers == {"retry-after": "60"}
+    assert failure.classify(e, 0, "dep").http_status == 429

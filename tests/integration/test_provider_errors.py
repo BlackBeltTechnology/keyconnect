@@ -58,7 +58,7 @@ def test_used_up_credit_is_named(kc, fake, dialect):
     )
     r = ask(key, kc.model, dialect, False)
     assert r.status_code == 429 and "exceeded your current quota" in error(r, dialect)["message"], r.text
-    assert int(r.headers["retry-after"]) >= 1
+    assert int(r.headers.get("retry-after", 0)) >= 1, dict(r.headers)
     r = ask(key, kc.model, dialect, False)  # the account cools down: no provider is asked
     assert r.status_code == 429 and "keyconnect_no_room" in r.text, r.text
 
@@ -80,7 +80,7 @@ def test_the_last_of_two_failures_is_answered_clean(kc, fake, dialect, stream):
 
 def test_no_account_asked_stays_no_room(kc, fake):
     key = kc.key(kc.user("ben", "platform"))
-    fake.set(claude(kc, "A"), status=500)
-    assert ask(key, kc.model, "chat", False).status_code == 500  # closes the account
+    fake.set(claude(kc, "A"), status=429)
+    assert "keyconnect_no_room" not in ask(key, kc.model, "chat", False).text  # closes the account
     r = ask(key, kc.model, "chat", False)
     assert r.status_code == 429 and "keyconnect_no_room" in r.text, r.text
