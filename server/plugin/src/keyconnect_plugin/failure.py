@@ -23,7 +23,7 @@ from typing import Any
 import httpx
 
 from keyconnect_plugin.events import Origin, StatusClass
-from keyconnect_plugin.logscrub import for_client, secrets
+from keyconnect_plugin.logscrub import for_client, hide, secrets
 
 log = logging.getLogger("keyconnect.failure")
 MAX_COOLDOWN_MS = 31 * 86400 * 1000
@@ -60,6 +60,8 @@ def answer(e: BaseException, f: "Failure", openai: bool) -> Exception:
     from litellm.proxy._types import ProxyException
 
     etype, message = provider_error(e, f.error_type or "api_error")
+    message = for_client(message)
+    hide(message)  # may quote the prompt: for the client, never for a log
     status = (503 if openai else 529) if f.status_class is StatusClass.OVERLOADED else f.http_status
     out = ProxyException(message=message, type=etype, param=None, code=status, headers={ORIGIN_HEADER: "provider"})
     # `classify` takes it for the provider's

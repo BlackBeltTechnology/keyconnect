@@ -337,3 +337,20 @@ def test_the_retry_loop_sees_no_retry_after_the_cooldown_does():
     failure.take_retry_after(copy, shared)
     assert "retry-after" not in original.response.headers and original.litellm_response_headers == {"x": "1"}
     assert failure.classify(copy, 1_000, "dep").reset_ms == 21_000
+
+
+def test_an_answered_provider_text_never_reaches_a_log(caplog):
+    from keyconnect_plugin import logscrub
+
+    logscrub.install()
+    e = litellm.InternalServerError(
+        message="OpenAIException - echo: my secret prompt text", llm_provider="x", model="m"
+    )
+    e.litellm_response_headers = {}
+    out = failure.answer(e, failure.classify(e, 0, "dep"), openai=True)
+    assert "my secret prompt text" in out.message
+    try:
+        raise out
+    except Exception as raised:
+        logging.getLogger("LiteLLM Proxy").error("Exception occured - %s", raised.message, exc_info=True)
+    assert "my secret prompt text" not in caplog.text and logscrub.REDACTED in caplog.text

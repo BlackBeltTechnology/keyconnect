@@ -111,6 +111,7 @@ class Ctx:
     model_refusal: dict[str, Any] | None = None  # every serving account refused the model: the refusal to answer
     failed: tuple[BaseException, failure.Failure] | None = None  # last provider error of this request
     retry_after_s: int | None = None  # when the next account opens, for the answer with that error
+    asked: set[str] = field(default_factory=set)  # accounts this request was sent to
 
 
 def dialect_of(data: dict[str, Any]) -> Dialect:
@@ -414,6 +415,7 @@ class KeyConnectHandler(CustomLogger):
             except RoomTaken:
                 continue  # concurrent holds took the room this decision saw: decide again on a fresh view (7.52)
             ctx.choice = choice
+            ctx.asked.add(choice.account.account_id)
             break
         else:
             msg = "No account with room serves this model for you"
@@ -639,13 +641,15 @@ class KeyConnectHandler(CustomLogger):
         if f.refresh:
             await self._ask_refresh(account_id, now, "401")
 
-    async def _opens_in_s(self, choice: routing.Choice | None) -> int | None:
-        """Seconds until the account that failed opens again; None: it is not closed."""
-        if choice is None:
-            return None
+    async def _opens_in_s(self, ctx: Ctx) -> int | None:
+        """Seconds until the first account this request asked opens again (for its model); None: one is open."""
+        opens: list[int] = []
         with contextlib.suppress(Exception):
-            until = int(await self.r.hget(keys.cooldown(account_id=choice.account.account_id), "until_ms") or 0)
-            if (left := until - await self.now_ms()) > 0:
+            for a in ctx.asked:
+                whole = await self.r.hget(keys.cooldown(account_id=a), "until_ms")
+                model = await self.r.hget(keys.cooldown_model(account_id=a), ctx.model)
+                opens.append(max(int(whole or 0), int(json.loads(model)["until_ms"]) if model else 0))
+            if opens and (left := min(opens) - await self.now_ms()) > 0:
                 return max(1, -(-left // 1000))
         return None
 
@@ -668,8 +672,16 @@ class KeyConnectHandler(CustomLogger):
         r = ctx.model_refusal
         if r is None:
             return None
-        if ctx.model_refused is not None:
-            return ctx.model_refused
+        if r.get("status") and int(r["until_ms"]) > now:
+            ctx.retry_after_s = max(1, -(-(int(r["until_ms"]) - now) // 1000))
+        e = ctx.model_refused or self._stored_refusal(ctx, r, now)
+        if ctx.dialect is not Dialect.MESSAGES:
+            return e
+        # a Messages client gets a Retry-After only with LiteLLM's own error type
+        return failure.answer(e, failure.classify(e, now, "?"), openai=False)
+
+    @staticmethod
+    def _stored_refusal(ctx: Ctx, r: dict[str, Any], now: int) -> BaseException:
         import httpx
         import litellm
 
@@ -785,7 +797,7 @@ class KeyConnectHandler(CustomLogger):
         choice = ctx.choice if ctx is not None else None
         failure.scrub(original_exception, _key_of(choice.account.deployment_id) if choice is not None else "")
         # added last: LiteLLM's retry loop would sleep out a Retry-After below a minute
-        if ctx is not None and (wait := ctx.retry_after_s or await self._opens_in_s(choice)):
+        if ctx is not None and (wait := ctx.retry_after_s or await self._opens_in_s(ctx)):
             if isinstance(headers := getattr(original_exception, "headers", None), dict):
                 headers.setdefault("retry-after", str(wait))  # a Messages client gets only these
             request_data[RETRY_AFTER] = wait  # for the headers hook, which runs next

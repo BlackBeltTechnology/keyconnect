@@ -2,9 +2,12 @@
 account refused"; change shared-plans-and-litellm-1-116 D5, test-plan 16 to 18): the provider's own error, without a
 key or a name of the account's owner, in the format of the request."""
 
+import subprocess
+import uuid
+
 import httpx
 import pytest
-from kcstack import PROXY
+from kcstack import COMPOSE, PROXY
 
 PATHS = {"responses": "/v1/responses", "chat": "/v1/chat/completions", "messages": "/v1/messages"}
 FAKE = "http://fake-provider:9000"
@@ -84,3 +87,30 @@ def test_no_account_asked_stays_no_room(kc, fake):
     assert "keyconnect_no_room" not in ask(key, kc.model, "chat", False).text  # closes the account
     r = ask(key, kc.model, "chat", False)
     assert r.status_code == 429 and "keyconnect_no_room" in r.text, r.text
+
+
+@pytest.mark.parametrize("dialect", list(PATHS))
+def test_a_refused_model_says_when_to_come_back(kc, fake, dialect):
+    """A Claude subscription that refuses one model (429 without its usage headers), first and stored answer."""
+    key = kc.key(kc.user("ben", "platform"))
+    params = {"model": "anthropic/{aid}", "api_base": FAKE, "api_key": KEY}
+    a = kc.account("A", kc.id("ana"), "platform", litellm_params=params, quota_headers="anthropic_unified")
+    fake.set(a, status=429, body={"type": "error", "error": {"type": "rate_limit_error", "message": "Not this model"}})
+    for calls in (1, 1):
+        r = ask(key, kc.model, dialect, False)
+        assert r.status_code == 429 and "Not this model" in error(r, dialect)["message"], r.text
+        assert int(r.headers.get("retry-after", 0)) >= 1, dict(r.headers)
+        assert len(fake.requests()) == calls
+
+
+def test_the_provider_text_is_in_no_log(kc, fake):
+    key = kc.key(kc.user("ben", "platform"))
+    quoted = f"echo of the prompt {uuid.uuid4().hex}"
+    fake.set(claude(kc, "A"), status=500, body={"type": "error", "error": {"type": "api_error", "message": quoted}})
+    for dialect in PATHS:
+        for stream in (False, True):
+            assert ask(key, kc.model, dialect, stream).status_code in (429, 500)
+    out = subprocess.run(
+        [*COMPOSE, "logs", "--no-color", "litellm", "litellm-b"], capture_output=True, text=True, check=True
+    )
+    assert "litellm" in out.stdout and quoted not in out.stdout + out.stderr

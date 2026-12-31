@@ -11,6 +11,7 @@ logscrub (security review 14.2 L1). WP-websec.
 import logging
 import re
 import traceback
+from collections import deque
 from typing import Any
 
 REDACTED = "[provider message redacted]"
@@ -24,7 +25,7 @@ _TOKENS = re.compile(
 # whose account it is: an error may reach members who only share the account
 # (ids hold a digit: `user_location` is a field name); bounded, it runs on the event loop
 _WHO = re.compile(
-    r"\b(?:org|proj|acct|user)[-_](?=[A-Za-z]{0,64}\d)[A-Za-z0-9]{8,64}\b"
+    r"\b(?:org|proj|acct|user)[-_](?=[A-Za-z-]{0,64}\d)[A-Za-z0-9-]{8,80}"
     r"|(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}"
 )
 
@@ -46,7 +47,20 @@ def for_client(text: str, key: str = "") -> str:
     return _WHO.sub(TOKEN_REDACTED, secrets(text))
 
 
+# provider texts answered without LiteLLM's `<Name>Exception - ` marker (`failure.answer`): LiteLLM logs an error right
+# after it is raised, so the last few are enough
+_answered: deque[str] = deque(maxlen=64)
+
+
+def hide(text: str) -> None:
+    if len(text) >= 8:
+        _answered.append(text)
+
+
 def scrub(text: str) -> str:
+    for t in tuple(_answered):
+        if t in text:
+            text = text.replace(t, REDACTED)
     return _TOKENS.sub(_token, _PROVIDER_TEXT.sub(lambda m: m.group(1) + REDACTED, text))
 
 
