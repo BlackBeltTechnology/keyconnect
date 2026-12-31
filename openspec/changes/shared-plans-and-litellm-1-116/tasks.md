@@ -4,14 +4,14 @@ Tests first in every group: seen red, then green. Tests of `test-plan.md` are fo
 
 ## 1. LiteLLM 1.116.0
 
-- [ ] 1.1 Pin the digest and the Python version together, drop `meteorjson.txt` with its tests and hash-check exception, build as root and end as `nonroot`,
+- [x] 1.1 Pin the digest and the Python version together, drop `meteorjson.txt` with its tests and hash-check exception, build as root and end as `nonroot`,
   `model-map-init` as `0:0` in every example (D10, D11). Verify: image builds for both architectures, plugin unit suite runs.
-- [ ] 1.2 Install check on `_custom_strategy` (D6). Verify: test-plan 19, `test_touchpoints`.
-- [ ] 1.3 Thinking guard with LiteLLM's new signature and errors (D7). Verify: test-plan 20, conformance 4.10.
-- [ ] 1.4 Guard: adjacent thinking blocks of a text answer are replayed (D8). Verify: test-plan 21, 22.
-- [ ] 1.5 Classify the new write routes and workspaces (D9, `security-hardening`). Verify: test-plan 24.
-- [ ] 1.6 Adapt the remaining tests to renamed internals; the sweep sees Claude's Messages requests again. Verify: full stack run.
-- [ ] 1.7 Follow-up without its earlier turns refused, no provider called. Verify: test-plan 23.
+- [x] 1.2 Install check on `_custom_strategy` (D6). Verify: test-plan 19, `test_touchpoints`.
+- [x] 1.3 Thinking guard with LiteLLM's new signature and errors (D7). Verify: test-plan 20, conformance 4.10.
+- [x] 1.4 Guard: adjacent thinking blocks of a text answer are replayed (D8). Verify: test-plan 21, 22.
+- [x] 1.5 Classify the new write routes and workspaces (D9, `security-hardening`). Verify: test-plan 24.
+- [x] 1.6 Adapt the remaining tests to renamed internals; the sweep sees Claude's Messages requests again. Verify: full stack run.
+- [x] 1.7 Follow-up without its earlier turns refused, no provider called. Verify: test-plan 23.
 
 ## 2. Usage of Z.ai, Kimi and Gemini
 
@@ -38,7 +38,7 @@ Tests first in every group: seen red, then green. Tests of `test-plan.md` are fo
 
 ## 4. Errors while chatting
 
-- [ ] 4.1 The provider's own error when every tried account failed and wider scrubbing
+- [x] 4.1 The provider's own error when every tried account failed and wider scrubbing
   (D5). Verify: test-plan 16 to 18.
 
 ## 5. Docs and release
@@ -46,5 +46,5 @@ Tests first in every group: seen red, then green. Tests of `test-plan.md` are fo
 - [x] 5.1 Remove `.github/renovate.json`; README, PROJECT.md, docs, `docs/architecture.md` section 5; release steps name the
   LiteLLM pin (`docs-sync`). Verify: docs tests, `ops/docs-impact.py`.
   Ran: `test_docs_site.py` + `test_design_system.py` (13 passed), `ops/docs-impact.py` with the two plugin pages reviewed (exit 0).
-- [ ] 5.2 Upgrade from 0.5.1 and roll back on a real install. Verify: test-plan 27; `.github/rollback-floor` is 0.5.2, `docs/deploy.md` says so.
+- [x] 5.2 Upgrade from 0.5.1 and roll back on a real install. Verify: test-plan 27; `.github/rollback-floor` is 0.5.2, `docs/deploy.md` says so.
 - [ ] 5.3 `code-review` and `code-quality`, dry run green, list of known bugs shown to the user before the tag.

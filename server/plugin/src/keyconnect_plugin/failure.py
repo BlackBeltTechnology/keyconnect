@@ -54,6 +54,20 @@ def refusal(status: int, code: str, message: str, retry_after_s: int | None = No
     )
 
 
+def answer(e: BaseException, f: "Failure", openai: bool) -> Exception:
+    """A (cleaned) provider error as the final answer. As LiteLLM's own type: the only one whose headers reach a
+    Messages client. An overload is 503 in the OpenAI formats, as LiteLLM answers it there."""
+    from litellm.proxy._types import ProxyException
+
+    etype, message = provider_error(e, f.error_type or "api_error")
+    status = (503 if openai else 529) if f.status_class is StatusClass.OVERLOADED else f.http_status
+    out = ProxyException(message=message, type=etype, param=None, code=status, headers={ORIGIN_HEADER: "provider"})
+    # `classify` takes it for the provider's
+    out.failed_deployment_id = getattr(e, "failed_deployment_id", None) or "?"  # type: ignore[attr-defined]
+    out.litellm_response_headers = {}  # type: ignore[attr-defined]
+    return out
+
+
 @dataclass(frozen=True)
 class Failure:
     origin: Origin
@@ -93,7 +107,7 @@ def provider_error(e: BaseException, fallback_type: str) -> tuple[str, str]:
     etype, message = fallback_type, text.strip()
     if "{" in text:
         try:
-            body = json.loads(text[text.index("{") :])
+            body = json.JSONDecoder().raw_decode(text[text.index("{") :])[0]  # a stream's error ends in `'`
             err = body.get("error") if isinstance(body.get("error"), dict) else body
             etype = str(err.get("type") or etype)
             message = str(err.get("message") if err.get("message") is not None else message)
@@ -115,17 +129,23 @@ def _relayed(e: BaseException) -> dict[str, Any]:
 
 def set_headers(e: BaseException, headers: dict[str, Any]) -> None:
     """Replaces them in every place LiteLLM looks at; `classify` reads the last one."""
-    for o in (e, getattr(e, "response", None)):
-        if getattr(o, "headers", None):
-            with contextlib.suppress(AttributeError):
-                o.headers = httpx.Headers({k: str(v) for k, v in headers.items()})  # type: ignore[union-attr]
+    if getattr(e, "headers", None):
+        e.headers = {k: str(v) for k, v in headers.items()}  # type: ignore[attr-defined]
+    response: Any = getattr(e, "response", None)
+    if getattr(response, "headers", None):
+        response.headers = httpx.Headers({k: str(v) for k, v in headers.items()})
     if getattr(e, "litellm_response_headers", None) is not None or headers:
         e.litellm_response_headers = headers  # type: ignore[attr-defined]
 
 
-def add_retry_after(e: BaseException, seconds: int) -> None:
-    """On the error itself: LiteLLM relays those as they are, the provider's as `llm_provider-<name>`."""
-    e.headers = {"retry-after": str(seconds)}  # type: ignore[attr-defined]
+def take_retry_after(e: BaseException, shared: Any) -> None:
+    """LiteLLM's retry loop sleeps out a provider's Retry-After below a minute before it asks for another account; the
+    client waits with it. `e` is the hook's copy of the error: its response and `shared` (its first headers) are the
+    original's too. The copy keeps the value for the cooldown."""
+    for h in (shared, getattr(getattr(e, "response", None), "headers", None)):
+        for name in [k for k in (h or {}) if str(k).lower() == "retry-after"]:
+            with contextlib.suppress(TypeError, KeyError):
+                del h[name]
 
 
 def scrub(e: BaseException, key: str = "") -> None:

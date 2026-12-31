@@ -317,11 +317,23 @@ def test_headers_that_name_the_owner_are_dropped():
     assert dict(e.litellm_response_headers) == {"retry-after": "7"}
 
 
-def test_the_headers_of_the_providers_response_are_cleaned_and_carry_retry_after():
+def test_the_headers_of_the_providers_response_are_cleaned():
     """LiteLLM relays the headers of `response` before its own copy."""
     r = httpx.Response(429, headers={"openai-organization": "acme", "x-ratelimit-limit-requests": "3"})
     e = litellm.RateLimitError(message="x", llm_provider="openai", model="m", response=r)
     failure.scrub(e)
-    failure.add_retry_after(e, 60)
-    assert dict(e.response.headers) == {"x-ratelimit-limit-requests": "3"} and e.headers == {"retry-after": "60"}
+    assert dict(e.response.headers) == {"x-ratelimit-limit-requests": "3"}
     assert failure.classify(e, 0, "dep").http_status == 429
+
+
+def test_the_retry_loop_sees_no_retry_after_the_cooldown_does():
+    shared = {"retry-after": "20", "x": "1"}
+    r = httpx.Response(429, headers=shared)
+    original = litellm.RateLimitError(message="x", llm_provider="openai", model="m", response=r)
+    original.litellm_response_headers = shared
+    copy = litellm.RateLimitError.__new__(litellm.RateLimitError)  # as LiteLLM hands it to the hook
+    copy.__dict__.update(original.__dict__)
+    failure.scrub(copy)
+    failure.take_retry_after(copy, shared)
+    assert "retry-after" not in original.response.headers and original.litellm_response_headers == {"x": "1"}
+    assert failure.classify(copy, 1_000, "dep").reset_ms == 21_000

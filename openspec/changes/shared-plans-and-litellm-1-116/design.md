@@ -81,6 +81,8 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (`spike/litellm-1.116.p
   and in mid-stream. Headers that name an organisation or project go too.
 - **D5a A refusal is final.** 1.116.0 waits out a Retry-After below a minute and asks the strategy again: a client without
   room hung for more than 100 s. What the strategy raises carries `num_retries = 0`, which LiteLLM's retry loop reads.
+  It also sleeps out a provider's own short Retry-After (1.109.1 did too). So the loop never sees one: it is taken out of
+  the error in the deployment hook and put on the answer at the end, from the account's cooldown.
 - **D6 Install check.** `installed()` is `router._core._custom_strategy is self.strategy`, checked again right after
   installing. That is per router object, so the old check of the router's identity goes. Still 503 when it is not ours. The touchpoint test reads the instance, not the class.
 - **D7 Thinking guard.** Take and pass on every further argument (`caller_messages` decides other retries), and use

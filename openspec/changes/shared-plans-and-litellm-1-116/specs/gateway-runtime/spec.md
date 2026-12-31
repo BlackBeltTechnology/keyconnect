@@ -114,6 +114,10 @@ When every candidate account refused the model, the client SHALL receive the pro
 - **WHEN** the only OpenAI account answers 429 `insufficient_quota`
 - **THEN** the client receives 429 with the provider's message about its quota
 
+#### Scenario: Provider asks to wait
+- **WHEN** the only account answers 429 with `Retry-After: 20`
+- **THEN** the client receives the 429 with a `Retry-After` within 6 seconds, not after 20
+
 #### Scenario: No account was asked
 - **WHEN** every account is closed before any provider is called
 - **THEN** the client receives 429 `keyconnect_no_room`

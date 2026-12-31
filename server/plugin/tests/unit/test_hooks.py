@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import litellm
 import pytest
-from keyconnect_plugin import hooks
-from keyconnect_plugin.events import REQUEST_STREAM, SIGNAL_STREAM, RequestEvent, Signal
+from keyconnect_plugin import failure, hooks
+from keyconnect_plugin.events import REQUEST_STREAM, SIGNAL_STREAM, Origin, RequestEvent, Signal
 from keyconnect_plugin.ledger import keys
 
 CLAUDE = "anthropic/claude-sonnet-4-5"
@@ -365,6 +365,13 @@ async def _fails(gw, e, dep_id="dep-A", cid="req-1"):
     )
 
 
+async def _answered(gw, e, cid="req-1"):
+    """Headers of the error answer: LiteLLM runs the failure hook, then the headers hook, on the same data."""
+    data = {"litellm_call_id": cid}
+    await gw.h.async_post_call_failure_hook(data, e, None)
+    return await gw.h.async_post_call_response_headers_hook(data, None, None) or {}
+
+
 async def _asked_again(gw, failed="dep-A", cid="req-1"):
     with pytest.raises(Exception) as ei:
         await gw.router._core._custom_strategy.async_get_available_deployment(
@@ -379,8 +386,8 @@ async def test_overloaded_provider_is_named_not_no_room(gw):
     e = litellm.InternalServerError(message="AnthropicException - Overloaded", llm_provider="anthropic", model="m")
     await _fails(gw, e)
     got = await _asked_again(gw)
-    await gw.h.async_post_call_failure_hook({"litellm_call_id": "req-1"}, e, None)
-    assert got is e and not getattr(e, "headers", None)  # an overload closes no account
+    assert (got.code, got.message) == ("503", "Overloaded")  # a Responses client
+    assert "retry-after" not in await _answered(gw, got) and "retry-after" not in got.headers  # closes no account
 
 
 async def test_used_up_credit_is_named_with_the_next_opening(gw):
@@ -388,8 +395,10 @@ async def test_used_up_credit_is_named_with_the_next_opening(gw):
     e = litellm.RateLimitError(message="insufficient_quota: add credit", llm_provider="openai", model="m")
     await _fails(gw, e)
     got = await _asked_again(gw)
-    await gw.h.async_post_call_failure_hook({"litellm_call_id": "req-1"}, e, None)
-    assert got is e and int(e.headers["retry-after"]) >= 1
+    assert (got.code, got.message) == ("429", "insufficient_quota: add credit")
+    assert "retry-after" not in got.headers  # LiteLLM would sleep it out before answering
+    assert int((await _answered(gw, got))["retry-after"]) >= 1 and int(got.headers["retry-after"]) >= 1
+    assert failure.classify(got).origin is Origin.PROVIDER  # the request counts as the provider's failure
 
 
 async def test_the_error_litellm_answers_with_is_cleaned_too(gw):
@@ -412,8 +421,7 @@ async def test_a_single_failure_carries_the_end_of_its_cooldown(gw):
     await call(gw)
     e = litellm.RateLimitError(message="slow down", llm_provider="openai", model="m")
     await _fails(gw, e)
-    await gw.h.async_post_call_failure_hook({"litellm_call_id": "req-1"}, e, None)
-    assert int(e.headers["retry-after"]) >= 1
+    assert int((await _answered(gw, e))["retry-after"]) >= 1
 
 
 async def test_no_provider_asked_stays_no_room(gw):
