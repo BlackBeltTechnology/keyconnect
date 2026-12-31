@@ -49,7 +49,8 @@ def test_added_column_allows_version_revert(tmp_path):
 
 def test_dropped_column_means_restore(tmp_path):
     out = notes(tmp_path, {"20250201_drop": 'ALTER TABLE "A" DROP COLUMN "b";\n'})
-    assert RESTORE in out and "20250201_drop" in out
+    assert RESTORE in out and "changed LiteLLM's database" in out
+    assert "20250201_drop" not in out and "DROP" not in out and len(out.splitlines()) == 2  # SQL: build log only
 
 
 def test_postgres_major_means_restore(tmp_path):
@@ -59,6 +60,54 @@ def test_postgres_major_means_restore(tmp_path):
 def test_keycloak_minor_allows_version_revert(tmp_path):
     assert RESTORE not in notes(tmp_path, {}, kc=("26.0.5", "26.1.0"))
     assert RESTORE in notes(tmp_path / "x", {}, kc=("25.0.6", "26.0.0"))
+
+
+# ---- the changelog in the release text
+
+
+CHANGES = """# Changelog
+
+## Unreleased
+
+- next: thing
+
+## 1.2.0 (2026-01-02)
+
+### Breaking changes
+- One provider is
+  no longer offered.
+
+### Fixed
+- A bug.
+
+## 1.1.0 (2026-01-01)
+
+- old
+"""
+
+
+def _section(tmp_path: Path, version: str, text: str = CHANGES) -> str:
+    (tmp_path / "CHANGELOG.md").write_text(text)
+    r = py("changelog_section.py", version, "--file", str(tmp_path / "CHANGELOG.md"))
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def test_release_text_is_the_changelog_section_of_the_version(tmp_path):
+    """Lines are joined: GitHub shows a line break inside a list entry of a release as a break."""
+    want = "### Breaking changes\n- One provider is no longer offered.\n\n### Fixed\n- A bug.\n"
+    assert _section(tmp_path, "1.2.0") == want
+    assert _section(tmp_path, "1.1.0") == "- old\n"
+
+
+def test_release_text_of_a_version_not_stamped_yet_is_the_unreleased_section(tmp_path):
+    assert _section(tmp_path, "1.3.0-rc.1") == "- next: thing\n"
+    assert _section(tmp_path, "9.9.9", "# Changelog\n") == "No changes listed.\n"
+
+
+def test_release_notes_start_with_the_changelog():
+    sh = (SCRIPTS / "release-notes.sh").read_text()
+    assert sh.index('echo "## KeyConnect') < sh.index("/changelog_section.py") < sh.index("/rollback_notes.py")
 
 
 # ---- audit gate (13.37)
