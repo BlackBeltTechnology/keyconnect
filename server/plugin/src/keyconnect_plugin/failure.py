@@ -206,6 +206,17 @@ _UNREACHABLE = re.compile(  # with a space: every `APIConnectionError`, also Lit
 )
 
 
+# a pooled connection the provider closed while the request went out (aiohttp, httpx; the
+# OpenAI client says "Connection error" to all of them): it saw no request
+_DROPPED = re.compile(r"Server disconnected|Connection (?:reset|error)|RemoteProtocolError", re.I)
+
+
+def dropped(e: BaseException) -> bool:
+    """The connection ended without a byte of an answer: worth one more try on the same account."""
+    text = str(getattr(e, "message", None) or e)
+    return getattr(e, "litellm_response_headers", None) is None and _DROPPED.search(text) is not None
+
+
 def _status(e: BaseException) -> int:
     for attr in ("status_code", "code"):
         try:

@@ -83,6 +83,9 @@ Facts, from the code and from a trial of LiteLLM 1.116.0 (full stack, 823 tests)
   `classify` took it for LiteLLM's own error: no cooldown and "No account with room". It is told by its text now, and the
   address is taken out of the message. Any other error of an attempt that LiteLLM makes itself is named too, but closes no
   account.
+- **D5c A dropped connection.** LiteLLM keeps connections open and reuses them; a provider that closes an idle one just then
+  leaves the request without an answer ("Server disconnected"). The same account is asked once more and not closed; a
+  second time it is a failure. A failed attempt counts once, though LiteLLM reports translated calls twice.
 - **D5a A refusal is final.** 1.116.0 waits out a Retry-After below a minute and asks the strategy again: a client without
   room hung for more than 100 s. What the strategy raises carries `num_retries = 0`, which LiteLLM's retry loop reads.
   It also sleeps out a provider's own short Retry-After (1.109.1 did too). So the loop never sees one: it is taken out of

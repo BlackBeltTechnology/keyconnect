@@ -390,6 +390,37 @@ async def test_overloaded_provider_is_named_not_no_room(gw):
     assert "retry-after" not in await _answered(gw, got) and "retry-after" not in got.headers  # closes no account
 
 
+async def test_one_failed_attempt_reported_twice_counts_once(gw):
+    await call(gw)
+    for _ in range(2):  # the inner chat call and the Messages route around it
+        await _fails(gw, litellm.RateLimitError(message="x", llm_provider="openai", model="m"))
+    assert await gw.r.hget(keys.cooldown(account_id="A"), "streak_429") == "1"
+
+
+async def test_a_dropped_connection_is_tried_once_more_on_the_same_account(gw):
+    await call(gw)
+
+    def drop():
+        e = litellm.InternalServerError(
+            message="OpenAIException - Server disconnected", llm_provider="openai", model="m"
+        )
+        e.litellm_response_headers = None
+        return e
+
+    async def fails(e):
+        data = {"metadata": {"model_info": {"id": "dep-A"}}, "litellm_call_id": "req-1"}
+        await gw.h.async_post_call_failure_deployment_hook(data, e, "x")
+
+    await fails(drop())
+    again = {"litellm_call_id": "req-1", "metadata": {"previous_models": [{"deployment_id": "dep-A"}]}}
+    pick = gw.router._core._custom_strategy.async_get_available_deployment
+    assert (await pick(CLAUDE, request_kwargs=again))["model_info"]["id"] == "dep-A"
+    assert await gw.r.hget(keys.cooldown(account_id="A"), "until_ms") is None
+    await fails(drop())  # a second time: a failure like any other
+    got = await _asked_again(gw)
+    assert "Server disconnected" in got.message and await gw.r.hget(keys.cooldown(account_id="A"), "until_ms")
+
+
 async def test_used_up_credit_is_named_with_the_next_opening(gw):
     await call(gw)
     e = litellm.RateLimitError(message="insufficient_quota: add credit", llm_provider="openai", model="m")

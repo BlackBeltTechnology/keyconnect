@@ -112,6 +112,8 @@ class Ctx:
     failed: tuple[BaseException, failure.Failure] | None = None  # last provider error of this request
     retry_after_s: int | None = None  # when the next account opens, for the answer with that error
     asked: set[str] = field(default_factory=set)  # accounts this request was sent to
+    reported: bool = False  # the running attempt's failure is counted
+    again: set[str] = field(default_factory=set)  # deployments whose connection dropped once: asked a second time
 
 
 def dialect_of(data: dict[str, Any]) -> Dialect:
@@ -369,6 +371,9 @@ class KeyConnectHandler(CustomLogger):
         router = _router()
         candidates = list(router.registry().deployments(model) or []) if router is not None else []
         excluded = previous_deployments(request_kwargs)
+        if excluded:
+            await self._attempt_reported(ctx)
+            excluded -= ctx.again
         by_id = {_deployment_id(d): d for d in candidates}
         if ctx.no_retry is not None:
             # LiteLLM retries 401/403 on multi-deployment groups and its retry loop re-invokes the strategy after
@@ -416,6 +421,7 @@ class KeyConnectHandler(CustomLogger):
                 continue  # concurrent holds took the room this decision saw: decide again on a fresh view (7.52)
             ctx.choice = choice
             ctx.asked.add(choice.account.account_id)
+            ctx.failed, ctx.reported = None, False
             break
         else:
             msg = "No account with room serves this model for you"
@@ -602,9 +608,16 @@ class KeyConnectHandler(CustomLogger):
         now = await self.now_ms()
         f = failure.classify(exception, now, dep)
         ctx = self.ctx.get(str(request_data.get("litellm_call_id") or ""))
+        if ctx is not None and dep:
+            if ctx.reported:  # LiteLLM reports a translated call twice: the inner call, then the route's
+                return
+            ctx.reported = True
         if ctx is not None and dep and f.origin is not Origin.GATEWAY:
             ctx.failed = (exception, f)
         if f.origin is not Origin.PROVIDER or not dep:
+            return
+        if ctx is not None and failure.dropped(exception) and str(dep) not in ctx.again:
+            ctx.again.add(str(dep))
             return
         account_id = await self.r.get(keys.deployment_account(deployment_id=str(dep)))
         if account_id and f.cooldown == "429":  # a Claude subscription may have refused just this model
@@ -653,13 +666,18 @@ class KeyConnectHandler(CustomLogger):
                 return max(1, -(-left // 1000))
         return None
 
+    @staticmethod
+    async def _attempt_reported(ctx: Ctx) -> None:
+        """LiteLLM reports a failed attempt (deployment hook) while it already asks again."""
+        for _ in range(20):
+            if ctx.failed is not None or ctx.choice is None:
+                return
+            await asyncio.sleep(0.05)
+
     async def _last_error(self, ctx: Ctx, retry_after_s: int | None) -> BaseException | None:
         """The last provider error of this request, None when no account was asked. An account it closed says when the
         next one opens."""
-        for _ in range(20):  # LiteLLM reports the failed attempt while it asks again
-            if ctx.failed is not None or ctx.choice is None:
-                break
-            await asyncio.sleep(0.05)
+        await self._attempt_reported(ctx)
         if ctx.failed is None:
             return None
         e, f = ctx.failed

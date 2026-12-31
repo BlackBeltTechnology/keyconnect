@@ -13,6 +13,7 @@
 - fix(gateway): when every account tried failed, the provider's own error is shown, without keys, organisation ids or
   email addresses of the account's owner. It comes at once, also when the provider asks to wait, and says when to try
   again.
+- fix(gateway): a connection the provider had just closed is tried again on the same account instead of failing the request.
 - fix(gateway): two thinking blocks in a row (Claude 5.6 writes them) are kept over Responses.
 - fix(gateway): a follow-up that only names an earlier answer is refused on providers without a Responses API, instead
   of starting a new conversation.

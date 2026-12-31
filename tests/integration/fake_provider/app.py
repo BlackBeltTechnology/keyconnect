@@ -12,11 +12,13 @@ Code: a `/v1/messages` request whose first system block (after a billing-header 
 line gets 429 `rate_limit_error` "Error" with no `anthropic-ratelimit-unified-*` headers.
 `require_header: "x-opencode-session"` refuses a request without that header as OpenCode does (400 `MissingSessionID`);
 no other session header will do.
+Port 9001 is the same provider with a bad line: `drop: n` closes the next n connections of the model without a byte.
 GET /_requests returns every request received (path, headers, body), also to unknown paths (answered 404); POST
 /_reset clears rules and log.
 """
 
 import asyncio
+import contextlib
 import json
 import time
 import uuid
@@ -25,7 +27,38 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-app = FastAPI()
+
+async def _bad_line(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    try:
+        head = await reader.readuntil(b"\r\n\r\n")
+        size = next((int(x.split(b":")[1]) for x in head.split(b"\r\n") if x.lower().startswith(b"content-length:")), 0)
+        body = await reader.readexactly(size)
+        rule = _rule_for(json.loads(body or b"{}").get("model", "")) or {}
+        if rule.get("drop", 0) > 0:
+            rule["drop"] -= 1
+            return
+        head = b"\r\n".join(x for x in head.split(b"\r\n") if not x.lower().startswith(b"connection:"))
+        up_reader, up = await asyncio.open_connection("127.0.0.1", 9000)
+        up.write(head[:-2] + b"Connection: close\r\n\r\n" + body)
+        while chunk := await up_reader.read(65536):
+            writer.write(chunk)
+            await writer.drain()
+        up.close()
+    finally:
+        writer.close()
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(_: FastAPI):
+    server = None
+    with contextlib.suppress(OSError):  # unit tests serve several of these on one machine
+        server = await asyncio.start_server(_bad_line, port=9001)
+    yield
+    if server is not None:
+        server.close()
+
+
+app = FastAPI(lifespan=_lifespan)
 RULES: dict[str, dict] = {}
 LOG: list[dict] = []
 

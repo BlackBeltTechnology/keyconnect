@@ -20,6 +20,26 @@ A Responses request that names a `previous_response_id` whose earlier turns can'
 
 ## MODIFIED Requirements
 
+### Requirement: Gateway retry only with strategy re-invocation
+If a spike shows LiteLLM re-invokes the KeyConnect strategy on retry with the failed deployment excluded, `num_retries` SHALL be 1 for a provider 401 after refresh, 429 or 5xx, before the first byte only. When the connection ended without a byte of an answer, the retry SHALL go to the same account once, which is not closed for it. Otherwise `num_retries` SHALL be 0: the provider error goes to the client and the next request routes elsewhere because the ledger cooldown is set.
+
+#### Scenario: Retry enabled
+- **WHEN** retry is enabled and Claude account A returns HTTP 500 before any byte is streamed while Claude account B in the caller's queue serves the same model
+- **THEN** the request is retried once on account B
+
+#### Scenario: Retry disabled
+- **WHEN** retry is disabled and Claude account A returns HTTP 500 before any byte is streamed
+- **THEN** the client receives the provider error
+- **AND** the caller's next request is routed to another account because A is in cooldown
+
+#### Scenario: Provider closed an idle connection
+- **WHEN** the connection to the only account's provider drops as the request goes out, and works right after
+- **THEN** the client receives the answer and the account has no cooldown
+
+#### Scenario: Connection drops twice
+- **WHEN** it drops again on the second try
+- **THEN** the client receives the provider error and the account backs off as after a 5xx
+
 ### Requirement: Unmodified LiteLLM image
 The gateway image SHALL be built `FROM` the official LiteLLM image pinned by digest, adding only the keyconnect-plugin package and configuration. It MUST NOT contain a fork or a source patch. KeyConnect MUST NOT import or enable `litellm-enterprise` and MUST use no licensed LiteLLM feature; the official image may ship that package under its own licence, and its licence review is an open question.
 

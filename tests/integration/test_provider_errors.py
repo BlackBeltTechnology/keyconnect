@@ -124,3 +124,26 @@ def test_an_unreachable_provider_is_named_and_closes_the_account(kc, fake, diale
     r = ask(key, kc.model, dialect, False)
     assert r.status_code == 500 and "Cannot connect to the provider" in error(r, dialect)["message"], r.text
     assert "fake-provider" not in r.text and int(kc.r.hget(f"kc:cool:{a}", "until_ms") or 0) > kc.now_ms()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("dialect", list(PATHS))
+def test_a_dropped_connection_is_tried_once_more(kc, fake, dialect, stream):
+    """The provider closed an idle connection as the request went out: nobody notices, the account stays open."""
+    key = kc.key(kc.user("ben", "platform"))
+    params = {"model": "openai/{aid}", "api_base": "http://fake-provider:9001/v1", "api_key": KEY}
+    a = kc.account("A", kc.id("ana"), "platform", litellm_params=params)
+    fake.set(a, drop=1)
+    r = ask(key, kc.model, dialect, stream)
+    assert r.status_code == 200 and "fake" in r.text and "answer" in r.text, r.text
+    assert not kc.r.exists(f"kc:cool:{a}")
+
+
+def test_a_line_that_stays_bad_is_a_failure(kc, fake):
+    key = kc.key(kc.user("ben", "platform"))
+    params = {"model": "openai/{aid}", "api_base": "http://fake-provider:9001/v1", "api_key": KEY}
+    a = kc.account("A", kc.id("ana"), "platform", litellm_params=params)
+    fake.set(a, drop=9)
+    r = ask(key, kc.model, "chat", False)
+    assert r.status_code == 500 and "no_room" not in r.text, r.text
+    assert int(kc.r.hget(f"kc:cool:{a}", "until_ms") or 0) > kc.now_ms()

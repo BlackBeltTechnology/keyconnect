@@ -266,7 +266,7 @@ A conversation SHALL move only to another account of the same provider family se
 - **AND** the response is HTTP 429 `keyconnect_no_room` with `Retry-After` set to the earliest reset among the caller's Claude accounts
 
 ### Requirement: Gateway retry only with strategy re-invocation
-If a spike shows LiteLLM re-invokes the KeyConnect strategy on retry with the failed deployment excluded, `num_retries` SHALL be 1 for a provider 401 after refresh, 429 or 5xx, before the first byte only. Otherwise `num_retries` SHALL be 0: the provider error goes to the client and the next request routes elsewhere because the ledger cooldown is set.
+If a spike shows LiteLLM re-invokes the KeyConnect strategy on retry with the failed deployment excluded, `num_retries` SHALL be 1 for a provider 401 after refresh, 429 or 5xx, before the first byte only. When the connection ended without a byte of an answer, the retry SHALL go to the same account once, which is not closed for it. Otherwise `num_retries` SHALL be 0: the provider error goes to the client and the next request routes elsewhere because the ledger cooldown is set.
 
 #### Scenario: Retry enabled
 - **WHEN** retry is enabled and Claude account A returns HTTP 500 before any byte is streamed while Claude account B in the caller's queue serves the same model
@@ -276,6 +276,14 @@ If a spike shows LiteLLM re-invokes the KeyConnect strategy on retry with the fa
 - **WHEN** retry is disabled and Claude account A returns HTTP 500 before any byte is streamed
 - **THEN** the client receives the provider error
 - **AND** the caller's next request is routed to another account because A is in cooldown
+
+#### Scenario: Provider closed an idle connection
+- **WHEN** the connection to the only account's provider drops as the request goes out, and works right after
+- **THEN** the client receives the answer and the account has no cooldown
+
+#### Scenario: Connection drops twice
+- **WHEN** it drops again on the second try
+- **THEN** the client receives the provider error and the account backs off as after a 5xx
 
 ### Requirement: Model-conditional queue errors
 The strategy SHALL use the first queue item that can serve the requested model and has room. The accounts that can serve are those of the caller's home group and the accounts behind gifts the caller received (ask-only groups). If none serves the model, it SHALL return HTTP 404 `keyconnect_model_not_available`. If accounts exist but none has room, and this request reached no provider (else see "Provider refusal answered when every account refused"), it SHALL return HTTP 429 with type `keyconnect_no_room` and `Retry-After` set to the earliest reset, in the error format of the request's dialect.
