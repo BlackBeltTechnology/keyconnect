@@ -558,9 +558,14 @@ Before a release, on a branch: set the newest LiteLLM `main-stable` digest (`ARG
 run the dry run and the live conformance suite on it.
 
 Re-running a failed run stamps nothing twice (the stamp commit is deterministic; an already-stamped tag is reused).
-GITHUB_TOKEN cannot move `master` over commits that change `.github/workflows/`: then either add a repository
-secret `RELEASE_PUSH_TOKEN` (fine-grained token, contents + workflows write) or push master yourself
-(`git push origin vX.Y.Z^{commit}:master`) and re-run. Pull `develop` after a release (CI merged into it).
+Pull `develop` after a release (CI merged into it).
+
+Both branches are protected by repository rulesets (Settings > Rules > Rulesets), for admins too. Nobody can push to
+`master`; `develop` takes only pull requests with green CI checks (no approval needed); neither can be deleted or
+force-pushed. The one exception is the deploy key `release run (branches job)`, whose private half is the secret
+`RELEASE_DEPLOY_KEY` of the `release` environment, so only a tag run can read it. If the job `branches` is refused,
+the version is already published: replace the key (new deploy key with write access, new secret) and re-run the job.
+Add no other deploy key with write access: the exception covers all of them.
 
 Dry run (no tag, no commit, no push, no release; each job stamps only its own workspace, so it builds what the tag
 would): `gh workflow run release.yml --ref develop -f dry_run=true -f version=X.Y.Z`.

@@ -90,6 +90,7 @@ NOT_LOCATIONS = {
     "client/RELEASE-CHECKLIST.md",
     "docs/deploy.md",
     "docs/members/desktop-app.md",
+    "ops/litellm/Dockerfile",
     "server/plugin/src/keyconnect_plugin/compat/prompt_cache.py",
     "server/plugin/tests/unit/test_compat_wire.py",
 }
