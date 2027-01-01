@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New
+- The Mac app is signed and notarized by Apple: it starts without the quarantine workaround. After this update macOS may
+  ask once whether KeyConnect may use its Keychain entry; choose **Always Allow**. You may have to sign in again.
+
 ## 0.5.2 (2026-12-31)
 
 ### Breaking changes

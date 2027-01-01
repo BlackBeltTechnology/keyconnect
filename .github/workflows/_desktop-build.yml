@@ -3,8 +3,9 @@
 # .deb (x64, arm64), each with its update file + Tauri `.sig` when the updater key is present. Called by
 # release.yml (signing: true), ci-desktop.yml (on-demand, unsigned) and nightly.yml. It never publishes: the
 # installers leave only as artifacts `desktop-<platform>-<arch><suffix>` in release names (collect-bundle.sh).
-# Signing: every signing step runs only when its secret exists in the `release` environment (signing: true);
-# without one the leg builds unsigned (macOS: ad-hoc signed bundle) and says so in its step summary.
+# Signing (signing: true, `release` environment): a macOS leg fails before the build unless all six APPLE_* secrets
+# exist; Windows and the updater .sig only when their secret exists, else unsigned and said so in the step summary.
+# signing: false: no secrets, macOS ad-hoc signed bundle.
 # Post-build checks on every leg: binary scan, startup smoke (`--smoke`); macOS codesign --verify --deep --strict,
 # minimum macOS, launch from the DMG; Linux AppImage + .deb in ubuntu:22.04 (glibc floor); Windows NSIS silent
 # install / branding / launch / uninstall, then upgrade over the previous release's Setup.exe.
@@ -104,13 +105,28 @@ jobs:
         id: keys
         env:
           HAS_UPDATER: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
-          HAS_APPLE: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
-          HAS_NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+          SIGNING: ${{ inputs.signing }}
+          HAS_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+          HAS_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+          HAS_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
+          HAS_APPLE_ID: ${{ secrets.APPLE_ID != '' }}
+          HAS_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD != '' }}
+          HAS_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID != '' }}
           HAS_WINDOWS: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
         run: |
-          os_signed=false
-          case $PLATFORM in darwin) [ "$HAS_APPLE" = true ] && os_signed=true ;; win32) [ "$HAS_WINDOWS" = true ] && os_signed=true ;; esac
-          notarized=false; [ "$PLATFORM" = darwin ] && [ "$os_signed" = true ] && [ "$HAS_NOTARY" = true ] && notarized=true
+          missing=""
+          for n in CERTIFICATE CERTIFICATE_PASSWORD SIGNING_IDENTITY ID PASSWORD TEAM_ID; do
+            has=HAS_APPLE_$n; [ "${!has}" = true ] || missing="$missing APPLE_$n"
+          done
+          if [ "$PLATFORM" = darwin ] && [ "$SIGNING" = true ] && [ -n "$missing" ]; then
+            echo "::error::a release needs signed and notarized macOS apps; missing in the release environment:$missing"
+            exit 1
+          fi
+          os_signed=false; notarized=false
+          case $PLATFORM in
+            darwin) if [ -z "$missing" ]; then os_signed=true; notarized=true; fi ;;
+            win32) if [ "$HAS_WINDOWS" = true ]; then os_signed=true; fi ;;
+          esac
           { echo "updater=$HAS_UPDATER"; echo "os_signed=$os_signed"; echo "notarized=$notarized"; } | tee -a "$GITHUB_OUTPUT"
       - name: Windows code-signing certificate
         if: runner.os == 'Windows' && steps.keys.outputs.os_signed == 'true'

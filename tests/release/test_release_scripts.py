@@ -365,3 +365,27 @@ def test_collect_bundle_macos_and_linux_release_names(tmp_path):
         "KeyConnect-0.9.0-x64.AppImage.sig",
         "keyconnect_0.9.0_amd64.deb",
     }
+
+
+def test_macos_dmg_eject_waits_while_macos_still_holds_the_image(tmp_path):
+    """Right after the app ran from the DMG `hdiutil detach` answers 16 (busy) for a moment: retried, with a limit."""
+    script = (ROOT / ".github/scripts/macos-dmg-checks.sh").read_text()
+    eject = re.search(r"^eject\(\) \{.*?^\}$", script, re.M | re.S)
+    assert eject, "no eject() in macos-dmg-checks.sh"
+    body = script.replace(eject.group(0), "")
+    assert [line for line in body.splitlines() if "hdiutil detach" in line and not line.startswith("trap ")] == []
+
+    def run(busy: int) -> tuple[int, int]:
+        calls = tmp_path / f"calls-{busy}"
+        calls.write_text("")
+        stubs = (
+            "sleep() { :; }\n"
+            f'hdiutil() {{ echo x >> "{calls}"; [ "$(wc -l < "{calls}")" -gt {busy} ] || return 16; }}\n'
+        )
+        code = f"set -euo pipefail\nmnt=/x\n{stubs}{eject.group(0)}\neject"
+        done = subprocess.run(["bash", "-c", code], capture_output=True, check=False)
+        return done.returncode, len(calls.read_text().splitlines())
+
+    assert run(0) == (0, 1)
+    assert run(3) == (0, 4)
+    assert run(99) == (1, 10)

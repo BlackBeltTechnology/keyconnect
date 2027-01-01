@@ -3,7 +3,9 @@
 runs the fast tests on push / PR, release.yml every stack test and the install tests on every OS."""
 
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -297,6 +299,55 @@ def test_desktop_build_refuses_an_empty_updater_pubkey():
     assert check < run.index("tauri build")
     conf = json.loads((ROOT / "client/src-tauri/tauri.conf.json").read_text())
     assert conf["plugins"]["updater"]["pubkey"].strip()
+
+
+APPLE_SECRETS = (
+    "APPLE_CERTIFICATE",
+    "APPLE_CERTIFICATE_PASSWORD",
+    "APPLE_SIGNING_IDENTITY",
+    "APPLE_ID",
+    "APPLE_PASSWORD",
+    "APPLE_TEAM_ID",
+)
+
+
+def test_release_refuses_a_mac_build_without_every_apple_secret(tmp_path):
+    """release-deployment "Apple signing secrets are mandatory": with `signing`, a macOS leg stops before the build and
+    names each missing secret. A dry run (signing: false), Windows and Linux never stop. The step sees no value."""
+    steps = desktop_build()["build"]["steps"]
+    names = [s.get("name") for s in steps]
+    step = steps[names.index("Signing material present")]
+    assert names.index("Signing material present") < names.index("Build (sign and notarize when the secrets exist)")
+    assert step["env"]["SIGNING"] == "${{ inputs.signing }}"
+    for name, value in step["env"].items():
+        if "secrets." in value:
+            assert re.fullmatch(r"\$\{\{ secrets\.\w+ != '' \}\}", value), name
+
+    def run(missing: tuple[str, ...] = (), signing: str = "true", platform: str = "darwin") -> tuple[int, str, str]:
+        env = {"PATH": os.environ["PATH"], "PLATFORM": platform, "SIGNING": signing}
+        for name, value in step["env"].items():
+            secret = re.search(r"secrets\.(\w+)", value)
+            if secret:
+                env[name] = str(secret.group(1) not in missing).lower()
+        out = tmp_path / "out"
+        out.write_text("")
+        env["GITHUB_OUTPUT"] = str(out)
+        cmd = ["bash", "-eo", "pipefail", "-c", step["run"]]
+        done = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
+        return done.returncode, done.stdout, out.read_text()
+
+    code, _, out = run()
+    assert code == 0 and "os_signed=true" in out and "notarized=true" in out
+    for secret in APPLE_SECRETS:
+        code, log, _ = run((secret,))
+        error = next(line for line in log.splitlines() if line.startswith("::error::"))
+        assert code == 1 and [n for n in APPLE_SECRETS if n in re.findall(r"\w+", error)] == [secret], error
+    code, log, _ = run(APPLE_SECRETS)
+    assert code == 1 and all(n in log for n in APPLE_SECRETS)
+    code, _, out = run(APPLE_SECRETS, signing="false")
+    assert code == 0 and "os_signed=false" in out and "notarized=false" in out
+    for platform in ("win32", "linux"):
+        assert run(APPLE_SECRETS, platform=platform)[0] == 0
 
 
 def test_release_builds_the_server_artifacts_before_publishing():

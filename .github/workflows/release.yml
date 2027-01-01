@@ -1,6 +1,7 @@
 # Release on a version tag (release-deployment, design D16). Signing secrets live only in the protected `release`
 # environment (deployment policy: tags v*): cosign keyless via OIDC; APPLE_*, WINDOWS_*, GPG_*, TAURI_SIGNING_*,
-# each used only when set (an absent one = that part unsigned, named in the release notes). Order: stamp (the tag
+# APPLE_* mandatory (a missing one fails the macOS legs), the others used only when set (an absent one = that part
+# unsigned, named in the release notes). Order: stamp (the tag
 # is the whole release: version files + CHANGELOG committed by CI, tag moved to the stamp commit; every later job
 # builds that sha; master/develop move only in the last job, `branches`, after publish succeeded) -> version + enterprise scan + dependency audit; desktop installers (_desktop-build.yml, 6 native legs) -> sign-set (GPG when
 # the key exists, SHA256SUMS, file-set check); integration (the whole stack test set: L2 shards + overlays, recorded
@@ -446,8 +447,8 @@ jobs:
           retention-days: 3
 
   desktop:
-    # _desktop-build.yml with the `release` environment's signing secrets (each signing step only when its secret
-    # exists; otherwise unsigned and labelled so in the release notes). Version from the tag.
+    # _desktop-build.yml with the `release` environment's signing secrets (all APPLE_* mandatory; Windows only
+    # when its secret exists, otherwise unsigned and labelled so in the release notes). Version from the tag.
     needs: prepare
     uses: ./.github/workflows/_desktop-build.yml
     secrets: inherit
