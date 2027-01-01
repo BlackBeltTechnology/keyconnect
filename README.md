@@ -79,7 +79,8 @@ LiteLLM itself: [github.com/BerriAI/litellm](https://github.com/BerriAI/litellm)
 
 A `v<version>` tag runs `.github/workflows/release.yml`: dependency audit, recorded conformance, multi-arch images
 signed with cosign, desktop installers from `.github/workflows/_desktop-build.yml` on 6 native runners (macOS .dmg
-arm64/x64, Windows NSIS Setup.exe + portable .zip x64/ARM64, Linux AppImage + .deb x64/arm64; signed and notarized
-where the signing secrets exist, otherwise published as unsigned), Tauri update signatures, `SHA256SUMS`, and the
+arm64/x64, Windows NSIS Setup.exe + portable .zip x64/ARM64, Linux AppImage + .deb x64/arm64; the macOS apps
+are always signed and notarized, Windows and Linux files are signed where their secrets exist, otherwise published as
+unsigned), Tauri update signatures, `SHA256SUMS`, and the
 `keyconnect-installers` image the server serves them from; deployment is manual ([Deploy and operate](docs/deploy.md)).
 Test builds of any branch: the release dry run (Actions > release > Run workflow), which also runs every stack test.

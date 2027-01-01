@@ -559,6 +559,21 @@ Before a release, on a branch: set the newest LiteLLM `main-stable` digest (`ARG
 run the dry run and the live conformance suite on it. Write `## Unreleased` in `CHANGELOG.md` for the people who upgrade:
 short, in plain words, `### Breaking changes` first (leave it out when there are none), then `### New` and `### Fixed`.
 
+macOS signing is mandatory: a version tag fails before the macOS apps are built, and publishes nothing, when one of these
+secrets of the `release` environment is missing (the error names it). Add it and re-run the failed jobs; no new tag.
+
+| Secret | Value |
+|---|---|
+| `APPLE_CERTIFICATE` | the Developer ID Application certificate with its private key (`.p12`), base64 on one line |
+| `APPLE_CERTIFICATE_PASSWORD` | password of the `.p12` |
+| `APPLE_SIGNING_IDENTITY` | full name of the certificate, `Developer ID Application: … (TEAMID)` |
+| `APPLE_ID` | Apple account used for notarization, a member of the team |
+| `APPLE_PASSWORD` | app-specific password of that account (account.apple.com), not its login password |
+| `APPLE_TEAM_ID` | team ID |
+
+The certificate expires on 2028-01-10: replace the first three secrets before then. Published apps stay valid. A dry run
+has no secrets, so only a tag tests signing: push a pre-release tag (`vX.Y.Z-rc.N`) first after changing one.
+
 Re-running a failed run stamps nothing twice (the stamp commit is deterministic; an already-stamped tag is reused).
 Pull `develop` after a release (CI merged into it).
 
