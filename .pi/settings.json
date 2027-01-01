@@ -1,9 +1,9 @@
 {
   "worktreeInit": {
-    "gate": "test ! -d .venv || test ! -d node_modules",
+    "gate": "test ! -d .venv || test ! -d server/web/node_modules || test ! -d client/node_modules",
     "run": {
       "type": "script",
-      "command": "sh -c 'set -e; [ ! -f pyproject.toml ] || uv sync; [ ! -f package-lock.json ] || npm ci'"
+      "command": "sh -c 'set -e; uv sync --all-packages --all-groups; npm ci --prefix server/web; npm ci --prefix client'"
     }
   }
 }
